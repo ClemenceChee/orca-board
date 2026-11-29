@@ -79,7 +79,7 @@ test('the compact overview fetches each source on its own; a failing source only
   const seen: string[] = []
   globalThis.fetch = (async (url: string) => {
     seen.push(String(url))
-    if (String(url).startsWith('https://down.example.ts.net')) throw new TypeError('fetch failed')
+    if (new URL(String(url)).host === 'down.example.ts.net') throw new TypeError('fetch failed')
     return new Response(JSON.stringify(raw), { status: 200 })
   }) as typeof fetch
   try {
@@ -97,7 +97,7 @@ test('the compact overview fetches each source on its own; a failing source only
     assert.deepEqual(tree.map((t) => [t.key, t.label, t.description?.split(' · ')[0]]), [
       ['source:s1', 'Desktop', 'live'], ['source:s2', 'Remote', 'unreachable'], ['source:s3', 'Bad', 'unreachable']
     ])
-    assert.match(tree[1].description!, /https:\/\/down\.example\.ts\.net/)
+    assert.equal(tree[1].description, 'unreachable · https://down.example.ts.net')
     assert.equal(tree[0].children![0].key, 's1/run:run_a')
     assert.ok(collectKeys(tree).includes('s1/task:t1'))
   } finally {

@@ -181,7 +181,7 @@ test('one unreachable source is marked with its address, retried, and never brea
   assert.equal(desktop.status, 'live')
   assert.equal(remote.status, 'unreachable')
   assert.match(remote.detail, /not reachable at https:\/\/board\.example\.ts\.net.*Board sources/)
-  assert.match(net.hint(), /board\.example\.ts\.net/)
+  assert.equal(net.hint(), remote.detail, 'the page error names the same address')
 
   // A stream on Desktop is open; Remote's retry timer runs and finds it back: its runs reach the rail.
   const es = new net.EventSource('/api/events?run=s1~run_a')
@@ -328,7 +328,7 @@ test('a changed Board sources setting reloads the view', async () => {
 })
 
 test('the page loads d3 by a relative path and has one inline script, as the server CSP expects', () => {
-  assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' src="vendor/d3.min.js"', ''])
+  assert.deepEqual([...html.matchAll(/<script([^>]*)>/gi)].map((m) => m[1]), [' src="vendor/d3.min.js"', ''])
   const calls = html.match(/(?<![.\w])fetch\(|new EventSource\(/g) ?? []
   assert.deepEqual(calls, [], 'every API call goes through net.fetch / net.EventSource')
 })

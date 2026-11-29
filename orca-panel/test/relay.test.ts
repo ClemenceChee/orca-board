@@ -288,7 +288,7 @@ test('streams of two sources are independent: one failing leaves the other relay
   const servers = new Map<string, ReturnType<typeof sseServer>>()
   const ok = sseServer()
   const fetchImpl = async (url: string, init?: RequestInit) => {
-    if (url.startsWith('https://down.example.ts.net')) throw new TypeError('getaddrinfo ENOTFOUND')
+    if (new URL(url).host === 'down.example.ts.net') throw new TypeError('getaddrinfo ENOTFOUND')
     return ok.fetchImpl(url, init)
   }
   servers.set('ok', ok)
