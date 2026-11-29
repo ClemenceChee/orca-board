@@ -17,7 +17,7 @@ if (!block) throw new Error('orca-adapter markers not found in index.html')
 
 /** Loads boardTransport into a fresh context, with the page helper it uses. */
 function load(win: any) {
-  const ctx = vm.createContext({ URL, JSON, Map, Set, Promise, console, Date, Math, String, Object, Array, TypeError, window: win })
+  const ctx = vm.createContext({ URL, URLSearchParams, JSON, Map, Set, Promise, console, Date, Math, String, Object, Array, TypeError, window: win })
   vm.runInContext('const asArray = (v) => Array.isArray(v) ? v : [];\n' + block![1] + '\nthis.boardTransport = boardTransport;', ctx)
   const net = (ctx as any).boardTransport(win)
   // Values made in the vm context are other-realm objects; compare them as plain JSON.
@@ -49,7 +49,7 @@ function snapshotOf(source: string, run: string, lastActivity: string) {
  * A fake Orca frame over a fake worker with two sources, Desktop (s1) and Remote (s2). `down` makes a
  * source unreachable; requests, timers and intervals are recorded so the test can drive them.
  */
-function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Record<string, string> } = {}) {
+function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Record<string, string>; serverSources?: Record<string, any[]> } = {}) {
   const requests: { name: string; input: any }[] = []
   const listeners = new Map<string, Set<(p: any) => void>>()
   const timers: { fn: () => void; ms: number }[] = []
@@ -66,6 +66,10 @@ function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Recor
       const src = input.baseUrl ? 'pinned' : input.source
       if (down.has(src)) return { status: 0, text: '', error: `board server not reachable at ${address[src]} (fetch failed). Check that Orca Board runs there, or change it in Settings → Plugins → Orca Board → Board sources.` }
       const who = label[src] ?? 'Pinned'
+      if (input.path === '/api/sources') {
+        const list = opts.serverSources?.[src]
+        return list ? { status: 200, text: JSON.stringify({ sources: list }) } : { status: 404, text: '{"error": "not found"}' }
+      }
       if (input.path === '/api/health') return { status: 200, text: JSON.stringify({ ok: true, schema_ok: src !== 's2', missing: src === 's2' ? ['x.y'] : [] }) }
       if (input.path === '/api/history') return { status: 200, text: JSON.stringify({ run: { id: input.query.run }, events: [{ kind: 'task_created', data: { id: 't1', run_id: input.query.run } }] }) }
       if (input.query.run !== 'active' && input.query.run !== 'run_a' && input.query.run !== `run_${who}`) return { status: 404, text: '{"error": "unknown run"}' }
@@ -101,22 +105,44 @@ function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Recor
   return { win, requests, push, timers, intervals, down }
 }
 
-const gets = (requests: { name: string; input: any }[]) => requests.filter((q) => q.name === 'board.get').map((q) => q.input)
+/** The board.get calls, without the one-time GET /api/sources each source is asked (see the expansion tests). */
+const gets = (requests: { name: string; input: any }[]) =>
+  requests.filter((q) => q.name === 'board.get' && q.input.path !== '/api/sources').map((q) => q.input)
 
-test('without window.orca the page keeps the browser transport, untouched, and shows no sources', () => {
+test('without window.orca the page keeps the browser transport, untouched, and shows no sources', async () => {
   const fetchCalls: unknown[] = []
   class NativeES {}
-  const win: any = { document: fakeDocument(), fetch(this: unknown, ...a: unknown[]) { fetchCalls.push(this); return a }, EventSource: NativeES }
+  const win: any = {
+    document: fakeDocument(),
+    fetch(this: unknown, url: string) { fetchCalls.push([this, url]); return Promise.resolve({ ok: false, status: 404, json: async () => ({}) }) },
+    EventSource: NativeES
+  }
   const net = load(win)
   assert.equal(net.inOrca, false)
   assert.equal(net.EventSource, NativeES)
-  assert.equal(net.ready, null)
   assert.equal(net.sources, null, 'no source UI in a browser')
   assert.equal(net.hint(), '')
+  assert.deepEqual(JSON.parse(JSON.stringify(await net.ready)), { run: null }, 'an older server (no /api/sources) stays as before')
+  assert.equal(net.EventSource, NativeES, 'still the native EventSource')
+  assert.equal(net.sources, null)
   net.fetch('/api/health')
-  assert.equal(fetchCalls[0], win, 'fetch is called on the window, as the page did before')
+  assert.equal((fetchCalls[0] as unknown[])[0], win, 'fetch is called on the window, as the page did before')
+  assert.deepEqual(fetchCalls.map((c) => (c as unknown[])[1]), ['/api/sources', '/api/health'])
   assert.equal(win.document.classes.size, 0, 'no Orca classes in a browser')
   assert.equal(load({ ...win, orca: { tagName: 'DIV' } }).inOrca, false, 'an element with id="orca" is not Orca')
+})
+
+test('a browser on a server with one source (no --source) keeps the plain transport', async () => {
+  class NativeES {}
+  const win: any = {
+    document: fakeDocument(),
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ sources: [{ label: 'This machine', kind: 'local', status: 'live' }] }) }),
+    EventSource: NativeES
+  }
+  const net = load(win)
+  await net.ready
+  assert.equal(net.EventSource, NativeES)
+  assert.equal(net.sources, null, 'one source: no source UI, the page looks as before')
 })
 
 test('inside Orca the frame gets the Orca classes; colours follow Orca only when its variables exist', async () => {
@@ -338,4 +364,117 @@ test('the editor boot script points at the real board page in the plugin folder'
   const boot = require('../editor/boot.js')
   const resolved = new URL(boot.BOARD_PAGE, new URL('../editor/index.html', import.meta.url))
   assert.equal(resolved.href, PAGE.href)
+})
+
+test('a board server with sources of its own is expanded into them, without listing a source twice', async () => {
+  const f = fakeFrame({
+    serverSources: {
+      s1: [
+        { label: 'This machine', kind: 'local', status: 'live', error: null, address: null },
+        { label: 'Remote', kind: 'remote', status: 'live', error: null, address: 'https://board.example.ts.net' },
+        { label: 'Lab', kind: 'remote', status: 'unreachable', error: 'Lab: not reachable (connection refused)', address: 'https://lab.example.ts.net' }
+      ]
+    }
+  })
+  const net = load(f.win)
+  await net.ready
+  assert.deepEqual(net.sources().map((s: any) => [s.id, s.label, s.status]), [
+    ['s1', 'Desktop · This machine', 'connecting'],
+    ['s1.1', 'Desktop · Lab', 'unreachable'],
+    ['s2', 'Remote', 'connecting']
+  ], 'Remote is the plugin\'s own s2 already, so the server\'s Remote is not listed again')
+  assert.equal(net.sources()[1].address, 'https://lab.example.ts.net', 'the rail shows the address the server reads')
+  assert.equal(net.sources()[1].detail, 'Lab: not reachable (connection refused)')
+  const r = await net.fetch('/api/snapshot?run=active&messages=500')
+  assert.equal(r.status, 200)
+  const asked = gets(f.requests).filter((g) => g.query.messages === '500').map((g) => [g.source, g.query.source])
+  assert.deepEqual(asked, [['s1', 'This machine'], ['s2', undefined]],
+    'each source is asked through its own server; Lab, which its server reports as down, is not asked at all')
+  assert.equal(net.sources()[1].status, 'unreachable')
+  // A run of the expanded source is followed through the same server, with its label.
+  const es = new net.EventSource('/api/events?run=' + encodeURIComponent('s1.1~run_a'))
+  await settle()
+  const open = f.requests.find((q) => q.name === 'board.stream.open')!.input
+  assert.equal(open.source, 's1')
+  assert.equal(open.boardSource, 'Lab')
+  assert.equal(open.run, 'run_a')
+  es.close()
+})
+
+test('one plugin source on a server with sources: the server\'s own labels, nothing else', async () => {
+  const f = fakeFrame({
+    sources: [{ id: 's1', label: 'Desktop', address: 'http://127.0.0.1:8519' }],
+    serverSources: { s1: [{ label: 'This machine', kind: 'local' }, { label: 'Remote', kind: 'remote', address: 'https://board.example.ts.net' }] }
+  })
+  const net = load(f.win)
+  await net.ready
+  assert.deepEqual(net.sources().map((s: any) => s.label), ['This machine', 'Remote'])
+})
+
+test('a browser on a server with --source shows every source and routes each call to it', async () => {
+  const calls: string[] = []
+  const streams: any[] = []
+  class FakeES {
+    url: string
+    listeners = new Map<string, (e: any) => void>()
+    onerror: null | (() => void) = null
+    closed = false
+    constructor(url: string) { this.url = url; streams.push(this) }
+    addEventListener(name: string, fn: (e: any) => void) { this.listeners.set(name, fn) }
+    close() { this.closed = true }
+  }
+  const list = [
+    { label: 'This machine', kind: 'local', status: 'live', error: null, address: null },
+    { label: 'Remote', kind: 'remote', status: 'live', error: null, address: 'https://board.example.ts.net' }
+  ]
+  const answer = (url: string) => {
+    const u = new URL(url, 'http://127.0.0.1:8531')
+    if (u.pathname === '/api/sources') return { status: 200, body: { sources: list } }
+    const who = u.searchParams.get('source') === 'Remote' ? 'Remote' : 'Local'
+    if (u.pathname === '/api/health') return { status: 200, body: { ok: true, schema_ok: true, missing: [] } }
+    if (u.searchParams.get('source') === 'Remote' && u.searchParams.get('messages') === '500' && u.searchParams.get('run') === 'gone') return { status: 502, body: { error: 'Remote: not reachable (connection refused)' } }
+    return { status: 200, body: snapshotOf(who, u.searchParams.get('run') || 'active', who === 'Remote' ? '2026-11-29 12:00:00' : '2026-11-29 09:00:00') }
+  }
+  const win: any = {
+    document: fakeDocument(),
+    location: { origin: 'http://127.0.0.1:8531', reload() {} },
+    setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+    fetch: async (url: string) => {
+      calls.push(url)
+      const a = answer(url)
+      return { ok: a.status === 200, status: a.status, text: async () => JSON.stringify(a.body), json: async () => a.body }
+    },
+    EventSource: FakeES
+  }
+  const net = load(win)
+  await net.ready
+  const srcs = () => JSON.parse(JSON.stringify(net.sources()))  // set after load(): other-realm objects
+  assert.equal(win.document.classes.size, 0, 'a browser gets no Orca layout')
+  assert.deepEqual(srcs().map((s: any) => [s.label, s.address]), [['This machine', 'http://127.0.0.1:8531'], ['Remote', 'https://board.example.ts.net']])
+  const r = await net.fetch('/api/snapshot?run=active&messages=500')
+  const j = await r.json()
+  assert.equal(j.run.objective, 'Remote run', 'the newest activity wins, here the remote one')
+  assert.equal(j.run.id, 'b.1~run_a')
+  assert.ok(calls.includes('/api/snapshot?run=active&messages=500&source=This+machine'))
+  assert.ok(calls.includes('/api/snapshot?run=active&messages=500&source=Remote'))
+  const es = new net.EventSource('/api/events?run=' + encodeURIComponent(j.run.id) + '&since=3')
+  await settle()
+  assert.equal(streams[0].url, '/api/events?run=run_a&since=3&source=Remote', 'the page asks its own server, never the remote')
+  const got: any[] = []
+  es.addEventListener('message', (e: any) => got.push(JSON.parse(e.data)))
+  streams[0].listeners.get('message')({ data: JSON.stringify({ id: 'm9', run_id: 'run_a', sequence: 9 }) })
+  assert.equal(got[0].run_id, 'b.1~run_a', 'relayed rows carry the namespaced run id')
+  let failed = 0
+  es.onerror = () => failed++
+  streams[0].onerror()
+  assert.equal(failed, 1, 'an EventSource error reaches the page, which reconnects')
+  assert.equal(srcs()[1].status, 'reconnecting')
+  const h = await net.fetch('/api/history?run=' + encodeURIComponent('b~run_a'))
+  assert.equal(h.status, 200)
+  assert.ok(calls.includes('/api/history?run=run_a&source=This+machine'))
+  // A source the server cannot reach: its error text is shown, not the board's own address.
+  assert.equal((await net.fetch('/api/snapshot?run=' + encodeURIComponent('b.1~gone') + '&messages=500')).status, 502)
+  assert.equal(srcs()[1].status, 'unreachable')
+  assert.equal(srcs()[1].detail, 'Remote: not reachable (connection refused)')
+  assert.equal(srcs()[0].status, 'live', 'the other source is untouched')
 })

@@ -40,11 +40,19 @@ def _home_spec(path):
     return path
 
 
-def systemd_unit(port, db):
+def source_args(label=None, sources=()):
+    """The --label / --source arguments that start the board with the same sources."""
+    args = ["--label", label] if label else []
+    for name, origin in sources:
+        args += ["--source", "%s=%s" % (name, origin)]
+    return args
+
+
+def systemd_unit(port, db, label=None, sources=()):
     """A systemd user unit for the running executable, hardened as systemd/orca-board.service."""
     db = os.path.abspath(db)
     cmd = _exec_start()
-    exec_start = " ".join(_quote_unit_arg(a) for a in cmd)
+    exec_start = " ".join(_quote_unit_arg(a) for a in cmd + source_args(label, sources))
     extra = ""
     if cmd[1:] == ["-m", "orca_board"]:
         # Started from a source tree rather than an install: make the package importable there.

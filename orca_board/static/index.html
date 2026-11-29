@@ -93,7 +93,7 @@ header {
 .run-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 3px 0 0 15px; color: var(--muted); font-size: 11px; align-items: center; }
 .run-meta code { font-family: var(--mono); font-size: 11px; }
 .cnt { display: inline-flex; align-items: center; gap: 3px; }
-/* board sources (inside Orca only): a heading per source with its status, then its runs */
+/* board sources (with several, in Orca or from a server with --source): a heading per source with its status, then its runs */
 #runs .src-h { display: flex; align-items: center; gap: 6px; padding: 8px 8px 3px; font-size: 11px; color: var(--muted); }
 #runs .src-h i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--s-pending); }
 #runs .src-h.live i { background: var(--s-completed); }
@@ -367,20 +367,39 @@ const taskTitle = (t) => t ? (t.title || t.display_name || t.id) : '';
 // ------------------------------------------------------------ transport
 // orca-adapter:begin
 // In a browser the board reads its own server with fetch and EventSource, unchanged, and shows no
-// source UI. Inside Orca (the plugin's sidebar panel or .orcaboard tab) the page runs in a plugin
-// frame that has no network; window.orca is defined there, and the same calls go through the
-// plugin's own worker (orca-panel/src/relay.ts). There the board can read several board servers at
-// once (the plugin's "Board sources" setting): run ids become "<source id>~<run id>", the run rail
-// groups runs by source with a status dot, and a run is drawn, followed and replayed from its own
-// source. One unreachable source shows as such and keeps being retried; the others carry on.
-function boardTransport(win) {
+// source UI, unless that server lists more than one source (`orca-board --source`, GET /api/sources).
+// Inside Orca (the plugin's sidebar panel or .orcaboard tab) the page runs in a plugin frame that has
+// no network; window.orca is defined there, and the same calls go through the plugin's own worker
+// (orca-panel/src/relay.ts). There the board can read several board servers at once (the plugin's
+// "Board sources" setting). With several sources, in Orca or in a browser, run ids become
+// "<source id>~<run id>", the run rail groups runs by source with a status dot, and a run is drawn,
+// followed and replayed from its own source. One unreachable source shows as such and keeps being
+// retried; the others carry on. A board server that has sources of its own is expanded into them:
+// its calls carry `source=<label>`, and the server reads that source for the page.
+function boardTransport(win, relay) {
   const orca = win.orca;
-  const plugin = orca && typeof orca === 'object' ? orca.plugin : null;
-  if (!plugin || typeof plugin.request !== 'function' || typeof plugin.on !== 'function') {
-    return { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {} };
+  const orcaPlugin = orca && typeof orca === 'object' ? orca.plugin : null;
+  const inOrca = !!(orcaPlugin && typeof orcaPlugin.request === 'function' && typeof orcaPlugin.on === 'function');
+  if (!inOrca && !relay) {
+    const plain = { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {} };
+    // One look at /api/sources: an older server (404) or one without --source stays exactly as before.
+    plain.ready = (async () => {
+      let list = [];
+      try {
+        const r = await plain.fetch('/api/sources', { cache: 'no-store' });
+        if (r && r.ok) list = asArray((await r.json()).sources);
+      } catch (e) { /* no source list: this server's own database only */ }
+      if (list.length < 2) return { run: null };
+      const multi = boardTransport(win, serverRelay(win));
+      const cfg = await multi.ready;
+      Object.assign(plain, multi);
+      return cfg;
+    })();
+    return plain;
   }
+  const plugin = inOrca ? orcaPlugin : relay;
   // The sidebar layout applies in any Orca frame; colours follow Orca only when Orca put its variables on the page.
-  try {
+  if (inOrca) try {
     const root = win.document.documentElement;
     root.classList.add('orca-frame');
     if (win.getComputedStyle(root).getPropertyValue('--orca-background').trim()) root.classList.add('in-orca');
@@ -415,14 +434,15 @@ function boardTransport(win) {
     u.searchParams.forEach((v, k) => { query[k] = v; });
     return { path: u.pathname, query };
   };
-  const target = (src) => (src.pinned ? { baseUrl: src.address } : { source: src.id });
+  const target = (src) => (src.pinned ? { baseUrl: src.address } : { source: src.pid });
+  let alone = true;  // one plugin source (always so in a browser): a server's sources keep their own labels
   const resp = (status, text) => ({ ok: status >= 200 && status < 300, status, text: async () => text, json: async () => JSON.parse(text) });
 
   function schedule(src, ms) {
     win.clearTimeout(src.timer);
     src.timer = win.setTimeout(() => poll(src), ms != null ? ms : RETRY_MS[Math.min(Math.max(src.fails - 1, 0), RETRY_MS.length - 1)]);
   }
-  function markUp(src) { src.fails = 0; setStatus(src, 'live'); schedule(src, POLL_MS); }
+  function markUp(src) { src.fails = 0; setStatus(src, 'live'); schedule(src, POLL_MS); if (!src.probed) expand(src); }
   function markDown(src, msg) { lastError = msg; src.fails++; setStatus(src, 'unreachable', msg); schedule(src); }
   function updateRuns(src, runs, inject) {
     src.runs = new Map(asArray(runs).map((r) => [String(r.id), tagRun(src, r)]));
@@ -430,6 +450,7 @@ function boardTransport(win) {
   }
   async function get(src, path, query) {
     let a;
+    if (src.sub != null) query = Object.assign({}, query, { source: src.sub });
     try { a = await plugin.request('board.get', Object.assign({ path, query }, target(src))); }
     catch (e) { markDown(src, (e && e.message) || String(e)); throw e; }
     if (!a || !a.status) { const msg = (a && a.error) || 'board server not reachable'; markDown(src, msg); throw new TypeError(msg); }
@@ -437,8 +458,38 @@ function boardTransport(win) {
     if (a.more) {
       for (let i = 1; i < a.more.chunks; i++) text += (await plugin.request('board.get.chunk', { id: a.more.id, index: i })).text;
     }
-    if (a.status >= 500) markDown(src, src.label + ' (' + src.address + ') answered ' + a.status);
+    if (a.status >= 500) {
+      // A board server that relays a source names the problem in its error (for example "not reachable").
+      let why = '';
+      try { why = String(JSON.parse(text).error || ''); } catch (e) { /* not JSON */ }
+      markDown(src, why && src.sub != null ? why : src.label + ' (' + src.address + ') answered ' + a.status + (why ? ': ' + why : ''));
+    }
     return { status: a.status, text };
+  }
+  // A board server with sources of its own (GET /api/sources lists more than one) becomes one entry
+  // per source: its own database keeps this entry (and its run ids), each other source gets a new
+  // one. A source the plugin already lists under the same address is not listed twice.
+  async function expand(src) {
+    if (src.probed || !src.address) return;
+    src.probed = true;
+    let r;
+    try { r = await get(src, '/api/sources', {}); } catch (e) { src.probed = false; return; }
+    if (r.status !== 200) return;  // an older board server: its own database only
+    let list = [];
+    try { list = asArray(JSON.parse(r.text).sources).filter((s) => s && typeof s.label === 'string'); } catch (e) { return; }
+    if (list.length < 2) return;
+    const local = list.find((s) => s.kind === 'local') || list[0];
+    const known = new Set(sources.map((s) => s.address).filter(Boolean));
+    const name = (s) => (alone ? s.label : src.label + ' · ' + s.label);
+    const extra = list.filter((s) => s !== local && !(s.address && known.has(String(s.address)))).map((s, k) => ({
+      id: src.id + '.' + (k + 1), pid: src.pid, label: name(s), address: src.address, pinned: src.pinned, sub: s.label,
+      shown: s.address ? String(s.address) : '', status: s.status === 'unreachable' ? 'unreachable' : 'connecting',
+      detail: s.status === 'unreachable' && s.error ? String(s.error) : '', runs: new Map(), fails: 0, timer: null, probed: true }));
+    src.sub = local.label;
+    src.label = name(local);
+    sources.splice(sources.indexOf(src) + 1, 0, ...extra);
+    for (const s of extra) schedule(s, 0);
+    notify();
   }
   // Keeps every source's run list and status current; a source with an open stream is kept current by it.
   async function poll(src) {
@@ -446,11 +497,23 @@ function boardTransport(win) {
     if (current && !current.closed && current.src === src) { schedule(src, POLL_MS); return; }
     if (src.status === 'unreachable') setStatus(src, 'reconnecting', src.detail);
     try {
+      // A source a board server reads for the page: its status first, so a source that is down costs
+      // no failed request (the server keeps checking it and reports it live again).
+      if (src.shown) {
+        const st = await serverStatus(src);
+        if (st && st.status === 'unreachable') { markDown(src, 'not reachable' + (st.error ? ' (' + st.error + ')' : '')); return; }
+      }
       const r = await get(src, '/api/snapshot', { run: 'active', messages: '0' });
       if (r.status !== 200) { if (r.status < 500) markDown(src, src.address + ' answered ' + r.status); return; }
       updateRuns(src, JSON.parse(r.text).runs, true);
       markUp(src);
     } catch (e) { /* get() marked the source and scheduled the retry */ }
+  }
+  async function serverStatus(src) {
+    let a;
+    try { a = await plugin.request('board.get', Object.assign({ path: '/api/sources', query: {} }, target(src))); } catch (e) { return null; }
+    if (!a || a.status !== 200) return null;
+    try { return asArray(JSON.parse(a.text).sources).find((s) => s && s.label === src.sub) || null; } catch (e) { return null; }
   }
   function merge(src, j) {
     if (j.run) j.run = tagRun(src, j.run);
@@ -460,6 +523,14 @@ function boardTransport(win) {
   }
   async function snapshotFrom(src, run, messages) {
     let r;
+    if (src.shown && src.status !== 'live') {  // see poll(): a source its server reports as down is not asked
+      const st = await serverStatus(src);
+      if (st && st.status === 'unreachable') {
+        const msg = 'not reachable' + (st.error ? ' (' + st.error + ')' : '');
+        markDown(src, msg);
+        return { status: 502, text: JSON.stringify({ error: msg }) };
+      }
+    }
     try { r = await get(src, '/api/snapshot', { run, messages }); } catch (e) { return null; }
     if (r.status !== 200) return { status: r.status, text: r.text };
     const j = JSON.parse(r.text);
@@ -497,7 +568,8 @@ function boardTransport(win) {
     return resp(200, JSON.stringify(j));
   }
   async function health() {
-    const got = (await Promise.all(usable().map((src) => get(src, '/api/health', {}).then((r) => (r.status === 200 ? JSON.parse(r.text) : null), () => null)))).filter(Boolean);
+    // Health is advisory: a source its server already reports as down is not asked.
+    const got = (await Promise.all(usable().filter((s) => !(s.shown && s.status === 'unreachable')).map((src) => get(src, '/api/health', {}).then((r) => (r.status === 200 ? JSON.parse(r.text) : null), () => null)))).filter(Boolean);
     if (!got.length) throw new TypeError(lastError || 'no board source is reachable');
     const missing = [...new Set([].concat(...got.map((h) => asArray(h.missing))))];
     return resp(200, JSON.stringify({ ok: true, schema_ok: got.every((h) => h.schema_ok !== false), missing }));
@@ -524,6 +596,7 @@ function boardTransport(win) {
       this.sub = plugin.on('board.sse', (p) => this.push(p));
       if (!this.src) { win.setTimeout(() => this.fail('no board source'), 0); return; }
       const open = Object.assign({ stream: this.id }, target(this.src));
+      if (this.src.sub != null) open.boardSource = this.src.sub;
       if (query.run != null) open.run = want ? want.id : query.run;
       if (query.since != null) open.since = query.since;
       plugin.request('board.stream.open', open).then(() => {
@@ -593,7 +666,7 @@ function boardTransport(win) {
     const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
     return { run: str(j.run), source: str(j.source), baseUrl: str(j.baseUrl) };
   };
-  const doc = orca.document;
+  const doc = inOrca ? orca.document : null;
   const ready = (async () => {
     if (doc && typeof doc.get === 'function') {
       try {
@@ -619,20 +692,75 @@ function boardTransport(win) {
       }
     }
     for (const s of list) {
-      sources.push({ id: String(s.id), label: String(s.label), address: s.address || null, pinned: !!s.pinned,
+      sources.push({ id: String(s.id), pid: String(s.id), label: String(s.label), address: s.address || null, pinned: !!s.pinned,
         status: s.address ? 'connecting' : 'unreachable', detail: s.address ? '' : String(s.error || 'address refused'),
-        runs: new Map(), fails: 0, timer: null });
+        runs: new Map(), fails: 0, timer: null, probed: false, sub: null, shown: s.shown ? String(s.shown) : '' });
     }
     if (!usable().length && !lastError) lastError = sources.length ? sources[0].detail : 'no board sources';
+    // Board servers with sources of their own: asked once here (a slow one is expanded when it answers).
+    alone = sources.length === 1;
+    await Promise.race([Promise.all(usable().map(expand)), new Promise((r) => win.setTimeout(r, 3000))]);
     // The setting changed: start over with the new list.
     plugin.on('board.sources.changed', () => win.location.reload());
     notify();
     return cfg;
   })();
   return {
-    inOrca: true, fetch: relayFetch, EventSource: RelayEventSource, ready, hint: () => lastError,
-    sources: () => sources.map((s) => ({ id: s.id, label: s.label, address: s.address, status: s.status, detail: s.detail })),
+    inOrca, fetch: relayFetch, EventSource: RelayEventSource, ready, hint: () => lastError,
+    sources: () => sources.map((s) => ({ id: s.id, label: s.label, address: s.shown || s.address, status: s.status, detail: s.detail })),
     onSources: (fn) => { listeners.push(fn); },
+  };
+}
+
+// In a browser whose board server has sources: the same requests the plugin's worker answers in Orca
+// (board.get, board.stream.*), answered by this page's own server with fetch and EventSource. The
+// server reads each source for the page; the page never talks to another address (connect-src 'self').
+function serverRelay(win) {
+  const handlers = new Map(), streams = new Map();
+  const EVENTS = ['hello', 'message', 'task', 'dispatch', 'gate', 'run', 'stats'];
+  const emit = (name, p) => { for (const fn of [...(handlers.get(name) || [])]) fn(p); };
+  const qs = (query) => {
+    const u = new URLSearchParams();
+    for (const [k, v] of Object.entries(query || {})) if (v != null) u.set(k, String(v));
+    const text = u.toString();
+    return text ? '?' + text : '';
+  };
+  return {
+    on(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, new Set());
+      handlers.get(name).add(fn);
+      return { dispose: () => handlers.get(name).delete(fn) };
+    },
+    async request(name, input) {
+      input = input || {};
+      if (name === 'board.sources') return { sources: [{ id: 'b', label: 'This board', address: String(win.location.origin) }] };
+      if (name === 'board.get') {
+        try {
+          const r = await win.fetch(input.path + qs(input.query), { cache: 'no-store' });
+          return { status: r.status, text: await r.text() };
+        } catch (e) { return { status: 0, text: '', error: 'the board server does not answer (' + ((e && e.message) || e) + ')' }; }
+      }
+      if (name === 'board.stream.open') {
+        const es = new win.EventSource('/api/events' + qs({ run: input.run, since: input.since, source: input.boardSource }));
+        streams.set(input.stream, es);
+        for (const ev of EVENTS) es.addEventListener(ev, (e) => emit('board.sse', { stream: input.stream, events: [{ event: ev, data: e.data }] }));
+        es.onerror = () => {
+          es.close();
+          if (streams.get(input.stream) !== es) return;
+          streams.delete(input.stream);
+          emit('board.sse', { stream: input.stream, events: [], error: 'the event stream ended' });
+        };
+        return { stream: input.stream };
+      }
+      if (name === 'board.stream.keep') return { alive: streams.has(input.stream) };
+      if (name === 'board.stream.close') {
+        const es = streams.get(input.stream);
+        streams.delete(input.stream);
+        if (es) es.close();
+        return { closed: !!es };
+      }
+      throw new TypeError('not a board request: ' + name);
+    },
   };
 }
 // orca-adapter:end
@@ -690,7 +818,7 @@ function renderRail() {
   const curId = S.run ? S.run.id : null;
   const sources = net.sources ? net.sources() : null;
   if (!sources) { ul.replaceChildren(...runs.map((r) => railRun(r, curId))); return; }
-  // Inside Orca: runs grouped under their board source, each with its status and address.
+  // Several sources: runs grouped under their board source, each with its status and address.
   const items = [];
   for (const src of sources) {
     const h = el('li', 'src-h ' + src.status);
@@ -1333,7 +1461,13 @@ function connect() {
     try { data = JSON.parse(e.data); } catch (err) { console.warn('bad SSE payload', name); return; }
     fn(data);
   });
-  on('hello', () => { setConn('live'); backoff = 1000; });
+  let hellos = 0;
+  on('hello', () => {
+    setConn('live'); backoff = 1000;
+    // A second hello on one stream: the server reopened a source's stream after it dropped. Catch up
+    // on rows that changed meanwhile, as after a reconnect.
+    if (++hellos > 1) loadSnapshot(S.runId || 'active').catch((e) => console.warn(e));
+  });
   on('message', (m) => applyMessage(m, true));
   on('task', (t) => applyTask(t, true));
   on('dispatch', (d) => applyDispatch(d, true));
@@ -1373,7 +1507,7 @@ async function focusRun(id) {
   S.runId = id;
   setConn('connecting');
   try { await loadSnapshot(id); connect(); }
-  catch (e) { console.warn(e); $('#empty').textContent = 'Cannot reach the Orca Board API.' + (net.inOrca && net.hint() ? ' ' + net.hint() : ''); scheduleReconnect(); }
+  catch (e) { console.warn(e); $('#empty').textContent = 'Cannot reach the Orca Board API.' + (net.hint() ? ' ' + net.hint() : ''); scheduleReconnect(); }
 }
 function syncUrl() {
   const p = new URLSearchParams(location.search);
@@ -1656,8 +1790,7 @@ function start() {
   checkHealth();
   focusRun(S.runId).then(() => { if (params.get('replay') === '1') startReplay(); });
 }
-if (net.ready) net.ready.then((cfg) => { if (cfg.run) S.runId = cfg.run; net.onSources(renderRail); renderRail(); start(); });
-else start();
+net.ready.then((cfg) => { if (cfg.run) S.runId = cfg.run; net.onSources(renderRail); renderRail(); start(); });
 })();
 </script>
 </body>

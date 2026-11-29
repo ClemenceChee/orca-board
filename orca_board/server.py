@@ -2,10 +2,11 @@
 
 Runs on Linux, macOS and Windows; see orca_board/paths.py for where the database is looked for.
 
-Implements docs/reference/api.md: /api/snapshot, /api/events (SSE), /api/history, /api/health, plus
-static serving of index.html and /vendor/* from the package's static/ folder. Standard library only.
-All SQL lives in board_sql.py; this file has none. There is no endpoint that writes and no call to
-Orca.
+Implements docs/reference/api.md: /api/snapshot, /api/events (SSE), /api/history, /api/health,
+/api/sources, plus static serving of index.html and /vendor/* from the package's static/ folder.
+Standard library only. All SQL lives in board_sql.py; this file has none. There is no endpoint that
+writes and no call to Orca. With --source, the same endpoints can also be answered by another board
+server (sources.py), on `source=<label>`.
 
     orca-board                     # serve on 127.0.0.1:${ORCA_BOARD_PORT:-8510}
     orca-board --once              # print one snapshot (active run) as JSON and exit
@@ -20,6 +21,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import queue
 import re
 import select
 import signal
@@ -30,9 +32,9 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
-from . import __version__, board_sql, paths, redact, service, units
+from . import __version__, board_sql, paths, redact, service, sources, units
 
 # Static files are found relative to this package, never through the working directory.
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -135,6 +137,15 @@ def health(path):
         out["ok"] = False
         out["error"] = str(exc)
     return out
+
+
+def source_list(server):
+    """GET /api/sources: the board's own database first, then each --source, with its status."""
+    h = health(server.db_path)
+    local = {"label": server.sources.local_label, "kind": "local",
+             "status": "live" if h["ok"] else "unreachable", "error": None if h["ok"] else h.get("error"),
+             "address": None}
+    return {"sources": [local] + [r.info() for r in server.sources.remotes]}
 
 
 def _sig(obj):
@@ -240,6 +251,8 @@ STATIC_FILES = {
     "/index.html": "index.html",
     "/vendor/d3.min.js": "vendor/d3.min.js",
 }
+# The endpoints that take `source=<label>` (--source); /api/sources lists the labels.
+API_PATHS = ("/api/health", "/api/snapshot", "/api/history", "/api/events")
 SAFE_PATH = re.compile(r"/[A-Za-z0-9._/\-]*")  # no %, no backslash, no NUL; ".." is refused separately
 MAX_TARGET = 2048  # request path plus query string, in bytes
 MAX_SSE_CLIENTS = 16
@@ -498,6 +511,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path in STATIC_FILES:
                 return self._file(os.path.join(STATIC, *STATIC_FILES[path].split("/")))
+            if path == "/api/sources":
+                return self._json(200, source_list(self.server))
+            if path in API_PATHS and q.get("source") is not None:
+                try:
+                    remote = self.server.sources.find(q["source"])
+                except KeyError:
+                    raise NotFound("unknown source")
+                if remote is not None:
+                    return self._relay(remote, path, q)
             if path == "/api/health":
                 return self._json(200, health(self.server.db_path))
             if path == "/api/snapshot":
@@ -531,6 +553,128 @@ class Handler(BaseHTTPRequestHandler):
 
     def _conn(self):
         return _Closing(board_sql.connect(self.server.db_path))
+
+    # -- another board server (--source)
+
+    def _relay(self, remote, path, q):
+        """Answer an allowlisted GET from a remote source: only the documented parameters are sent on,
+        and its JSON answer is passed back (redacted again here unless --no-redact)."""
+        try:
+            query_string = sources.query_for(path, q)
+        except ValueError as exc:
+            raise BadRequest(str(exc))
+        if path == "/api/events":
+            return self._relay_events(remote, query_string)
+        try:
+            status, data = remote.get(path, query_string)
+        except sources.SourceError as exc:
+            return self._json(exc.status, {"error": str(exc)})
+        return self._json(status, data)
+
+    def _relay_events(self, remote, query_string):
+        if self.command == "HEAD":
+            return self._send(200, b"", "text/event-stream; charset=utf-8")
+        # A relayed stream is one of the 16 like any other, and one source can hold at most 8 of them.
+        if not self.server.sse_slots.acquire(blocking=False):
+            self.close_connection = True
+            return self._json(503, {"error": "too many event streams"},
+                              (("Retry-After", "10"), ("Connection", "close")))
+        try:
+            if not remote.streams.acquire(blocking=False):
+                self.close_connection = True
+                return self._json(503, {"error": "too many event streams for source %s" % remote.label},
+                                  (("Retry-After", "10"), ("Connection", "close")))
+            try:
+                self._relay_stream(remote, dict(parse_qs(query_string)))
+            finally:
+                remote.streams.release()
+        finally:
+            self.server.sse_slots.release()
+
+    def _wait_or_gone(self, seconds):
+        """Sleep up to `seconds`, pinging the client; False when the client left or the server stops."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if self.server.stopping.is_set() or self._client_gone():
+                return False
+            self.wfile.write(b": ping\n\n")
+            self.wfile.flush()
+            self.server.stopping.wait(min(POLL_SECONDS, max(0.0, end - time.monotonic())))
+        return not self.server.stopping.is_set()
+
+    def _reopen(self, remote, params, last_seq):
+        """The source's stream dropped: reopen it from the last message seen, a few times. Returns the
+        new reader, or None (gave up, the run is gone, or the client left)."""
+        if last_seq is not None:
+            params = dict(params, since=[str(last_seq)])
+        query_string = urlencode({k: v[-1] for k, v in params.items()})
+        for delay in sources.RECONNECT_DELAYS:
+            if not self._wait_or_gone(delay):
+                return None
+            try:
+                opened = remote.open_stream(query_string)
+            except sources.SourceError:
+                continue
+            return None if isinstance(opened, tuple) else opened
+        remote.failed(remote.error or "event stream ended")
+        return None
+
+    def _relay_stream(self, remote, params):
+        try:
+            opened = remote.open_stream(urlencode({k: v[-1] for k, v in params.items()}))
+        except sources.SourceError as exc:
+            return self._json(exc.status, {"error": str(exc)})
+        if isinstance(opened, tuple):  # e.g. 404 unknown run, or 503 from the source
+            return self._json(*opened)
+        reader = opened
+        last_seq = int(params["since"][-1]) if params.get("since") else None
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.close_connection = True
+            self.wfile.flush()
+            last_ping = time.monotonic()
+            while reader is not None and not self.server.stopping.is_set():
+                if self._client_gone():
+                    break
+                try:
+                    item = reader.items.get(timeout=POLL_SECONDS)
+                except queue.Empty:
+                    item = None
+                if item is not None and item[0] == "end":
+                    reader.close()
+                    remote.failed(item[1], "reconnecting")
+                    # After a reopen the source sends a new `hello`; the page then reloads the
+                    # snapshot, so rows that changed while the stream was down are caught up.
+                    reader = self._reopen(remote, params, last_seq)
+                    last_ping = time.monotonic()
+                    continue
+                if item is not None:
+                    _kind, name, data = item
+                    try:
+                        obj = json.loads(data)
+                    except ValueError:
+                        obj = None
+                    if name in sources.SSE_EVENTS and obj is not None:  # anything else is dropped
+                        if name == "hello" and isinstance(obj, dict):
+                            seq = (obj.get("cursor") or {}).get("message_seq")
+                            last_seq = seq if isinstance(seq, int) else last_seq
+                        elif name == "message" and isinstance(obj, dict) and isinstance(obj.get("sequence"), int):
+                            last_seq = max(last_seq or 0, obj["sequence"])
+                        self._event(name, obj)
+                if time.monotonic() - last_ping >= PING_SECONDS:
+                    self.wfile.write(b": ping\n\n")
+                    last_ping = time.monotonic()
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
+            pass
+        finally:
+            if reader is not None:
+                reader.close()
 
     # -- SSE
 
@@ -636,8 +780,9 @@ class BoardServer(ThreadingHTTPServer):
     allow_reuse_address = False  # set per OS in server_bind()
 
     def __init__(self, addr, db, handler=Handler, allowed_hosts=(), redact=True,
-                 max_sse=MAX_SSE_CLIENTS):
+                 max_sse=MAX_SSE_CLIENTS, board_sources=None):
         self.db_path = db
+        self.sources = board_sources if board_sources is not None else sources.Sources()
         self.stopping = threading.Event()
         self.redact = redact
         self.sse_slots = threading.BoundedSemaphore(max_sse)
@@ -646,6 +791,7 @@ class BoardServer(ThreadingHTTPServer):
         self.hosts = HostPolicy(self.server_address[1], allowed_hosts)
         self._refused = set()
         self._refused_lock = threading.Lock()
+        self.sources.start_probing(self.stopping)
 
     def note_refused(self, kind, value):
         """One stderr line the first time each unknown Host or Origin is refused (at most 100 kept)."""
@@ -789,14 +935,15 @@ def print_once(conn, run_param, redacted=True):
     return 0
 
 
-def serve(path, port, host=HOST, allowed_hosts=(), redacted=True):
+def serve(path, port, host=HOST, allowed_hosts=(), redacted=True, board_sources=None):
     """Serve the board until interrupted. Returns the exit status."""
     if port_in_use(host, port):
         sys.stderr.write("orca-board: port %d on %s is already in use; use --port or set "
                          "ORCA_BOARD_PORT to a free port\n" % (port, host))
         return 2
     try:
-        httpd = BoardServer((host, port), path, allowed_hosts=allowed_hosts, redact=redacted)
+        httpd = BoardServer((host, port), path, allowed_hosts=allowed_hosts, redact=redacted,
+                            board_sources=board_sources)
     except OSError as exc:
         codes = {exc.errno, getattr(exc, "winerror", None)}
         if codes & ADDR_IN_USE:
@@ -810,6 +957,9 @@ def serve(path, port, host=HOST, allowed_hosts=(), redacted=True):
     sys.stderr.write("orca-board: serving http://%s:%d/ (db %s, read-only)\n" % (host, port, path))
     if allowed_hosts:
         sys.stderr.write("orca-board: also answering Host: %s\n" % ", ".join(allowed_hosts))
+    if httpd.sources.remotes:
+        sys.stderr.write("orca-board: sources: %s (this database), %s\n" % (
+            httpd.sources.local_label, ", ".join("%s (%s)" % (r.label, r.origin) for r in httpd.sources.remotes)))
     if not redacted:
         sys.stderr.write("orca-board: WARNING: --no-redact: tokens and passwords in Orca data are shown "
                          "and sent over the API as they are\n")
@@ -849,6 +999,13 @@ def build_parser():
                     help="also answer requests for this Host (name or name:port), e.g. for an SSH tunnel on "
                          "another port or a VPN name; repeatable; adds to $%s (comma-separated)"
                          % ALLOWED_HOSTS_ENV)
+    ap.add_argument("--source", action="append", default=[], metavar="LABEL=URL",
+                    help="also show another orca-board server, e.g. Remote=https://board.example.ts.net; URL is "
+                         "http://127.0.0.1:<port> (or localhost, [::1]) or https://<host name>[:port], no path; "
+                         "repeatable; adds to $%s (comma- or newline-separated)" % sources.SOURCES_ENV)
+    ap.add_argument("--label", default=None,
+                    help="name of this board's own database next to its sources (default: $%s or %r)"
+                         % (sources.LABEL_ENV, sources.DEFAULT_LABEL))
     ap.add_argument("--no-redact", action="store_true",
                     help="show secrets found in Orca data (tokens, keys, passwords) instead of masking them")
     ap.add_argument("--version", action="version", version="orca-board " + __version__)
@@ -876,13 +1033,24 @@ def main(argv=None):
         sys.stderr.write("orca-board: %s\n" % exc)
         return 2
 
+    try:
+        label = sources.parse_label(args.label if args.label is not None
+                                    else os.environ.get(sources.LABEL_ENV) or sources.DEFAULT_LABEL)
+        remotes = sources.parse_sources([os.environ.get(sources.SOURCES_ENV, "")] + args.source,
+                                        local_label=label, own_port=port)
+    except ValueError as exc:
+        sys.stderr.write("orca-board: %s\n" % exc)
+        return 2
+    # What a service needs to start the board with the same sources (None when there are none).
+    extra = {"label": label if (remotes or label != sources.DEFAULT_LABEL) else None, "sources": remotes}
+
     if args.print_systemd_unit or args.print_launchd_plist or args.print_windows_task:
         if args.print_systemd_unit:
-            text = units.systemd_unit(port, path)
+            text = units.systemd_unit(port, path, **extra)
         elif args.print_launchd_plist:
-            text = service.launchd_plist(port, path)
+            text = service.launchd_plist(port, path, **extra)
         else:
-            text = service.windows_task(port, path)
+            text = service.windows_task(port, path, **extra)
         if not args.print_windows_task:
             # A unit or plist is read on Linux or macOS: keep LF line ends even when printed on Windows.
             _reconfigure(sys.stdout, newline="\n")
@@ -897,7 +1065,8 @@ def main(argv=None):
             return print_once(conn, args.run, redacted=not args.no_redact)
     finally:
         conn.close()
-    return serve(path, port, allowed_hosts=allowed, redacted=not args.no_redact)
+    return serve(path, port, allowed_hosts=allowed, redacted=not args.no_redact,
+                 board_sources=sources.Sources(label, remotes))
 
 
 if __name__ == "__main__":

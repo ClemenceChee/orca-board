@@ -8,7 +8,10 @@
 //   board.stream.close stop following
 //
 // Only the GET endpoints of docs/reference/api.md are reachable, only with their documented
-// query parameters, and only on a loopback http server. Answers are passed through as the
+// query parameters, and only on a loopback http or https board address. `source` (and
+// /api/sources) address the sources of a board server started with --source; that server reads
+// them itself, with the same list of endpoints and parameters (orca_board/sources.py FORWARD_GET,
+// checked against this one by tests/test_sources.py). Answers are passed through as the
 // server sent them: the server has already redacted them, and nothing here can turn that off.
 
 export const DEFAULT_BASE_URL = 'http://127.0.0.1:8510'
@@ -16,12 +19,14 @@ export const DEFAULT_BASE_URL = 'http://127.0.0.1:8510'
 /** Endpoint -> the query parameters it takes, and the pattern each value must match. */
 const RUN = /^[A-Za-z0-9_.:-]{1,128}$/
 const INT = /^[0-9]{1,9}$/
+const LABEL = /^[A-Za-z0-9 _.-]{1,40}$/
 export const GET_ENDPOINTS: Record<string, Record<string, RegExp>> = {
-  '/api/health': {},
-  '/api/snapshot': { run: RUN, messages: INT },
-  '/api/history': { run: RUN }
+  '/api/health': { source: LABEL },
+  '/api/snapshot': { run: RUN, messages: INT, source: LABEL },
+  '/api/history': { run: RUN, source: LABEL },
+  '/api/sources': {}
 }
-export const EVENTS_PARAMS: Record<string, RegExp> = { run: RUN, since: INT }
+export const EVENTS_PARAMS: Record<string, RegExp> = { run: RUN, since: INT, source: LABEL }
 
 /** Characters per chunk: well under the 1 MiB answer cap even when JSON escaping doubles them. */
 export const CHUNK_CHARS = 200_000
@@ -285,12 +290,14 @@ export class Relay {
   }
 
   /** Opens (or replaces) stream `stream` for the frame `target`. Returns once it is set up, not connected. */
-  async open(input: { stream?: unknown; run?: unknown; since?: unknown; source?: unknown; baseUrl?: unknown } | undefined, target: string | undefined): Promise<{ stream: string }> {
+  async open(input: { stream?: unknown; run?: unknown; since?: unknown; source?: unknown; boardSource?: unknown; baseUrl?: unknown } | undefined, target: string | undefined): Promise<{ stream: string }> {
     const id = input?.stream
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw refuse('stream id must be 1-64 letters, digits, _ or -')
     const query: Record<string, string> = {}
     if (input?.run !== undefined) query.run = input.run as string
     if (input?.since !== undefined && input.since !== null) query.since = String(input.since)
+    // A source of the board server itself (orca-board --source), by its label.
+    if (input?.boardSource !== undefined && input.boardSource !== null) query.source = input.boardSource as string
     const where = resolveTarget(input, await this.sources())
     const url = buildUrl(where.address, '/api/events', query, { '/api/events': EVENTS_PARAMS })
     this.close({ stream: id })

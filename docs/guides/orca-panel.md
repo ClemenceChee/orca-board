@@ -221,6 +221,20 @@ Some people use the Orca desktop app for local workspaces **and** an Orca server
 
 The run rail then lists the runs of both, each under its label; one being down never hides the other.
 
+**Recommended instead: let the desktop's board read the remote one.** Start the desktop board with the remote as a
+source, `orca-board --source "Remote=https://board.example.ts.net"` ([sources](../reference/configuration.md#sources)),
+and leave Board sources at the default `This desktop = http://127.0.0.1:8510`. The plugin asks each board server for
+its sources (`/api/sources`) and lists them all: the run rail shows **This machine** and **Remote**, the same as a
+browser on <http://127.0.0.1:8510>, and the remote address is set in one place for both. How the two mechanisms
+combine:
+
+- A board server with sources becomes one entry per source. With a single Board sources entry, the entries keep the
+  server's labels; with several, they are named `<Board sources label> · <server label>`.
+- A source the server lists under an address Board sources already has (the same origin) is shown once, under the
+  Board sources entry.
+- Sources are not transitive: a remote board's own sources are not followed.
+- The compact panel shows each Board sources entry's own database only; use the full board for a server's sources.
+
 Watch for a port clash: when the desktop board holds local `8510`, a Ports-tab forward of the remote `8510` lands on
 another local port (and the remote board needs `--allow-host 127.0.0.1:<that port>`). The VPN or proxy name avoids
 this, so prefer it for the remote source.
@@ -232,7 +246,8 @@ this, so prefer it for the remote source.
   `orca.plugin.request('board.get', …)`; the worker pushes the live event stream back to the frame. In a browser,
   where `window.orca` does not exist, the page uses `fetch` and `EventSource` exactly as before.
 - The worker (`orca-panel/src/relay.ts`) reaches only the board's documented GET endpoints (`/api/health`,
-  `/api/snapshot`, `/api/history`, and `/api/events` as a stream), only with their documented query parameters, and
+  `/api/snapshot`, `/api/history`, `/api/sources`, and `/api/events` as a stream), only with their documented query
+  parameters (including `source=<label>` for a board server's own sources), and
   only on the addresses in Board sources (or an `.orcaboard` file's `baseUrl`), under the address rules above. It is
   not a general proxy. Every request names its source; inside the page, run ids are kept apart per source, so two
   boards may even have runs with the same id.

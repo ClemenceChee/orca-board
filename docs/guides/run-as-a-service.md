@@ -9,7 +9,13 @@ you run them from one.
 
 Each printer only prints. It writes no file and registers nothing; you save or run what it prints. All three take
 `--port` and `--db`, and the printed service uses those values (default: port `8510` and the database the board finds,
-see [where the board looks](install.md#where-the-board-looks-for-orcas-database)).
+see [where the board looks](install.md#where-the-board-looks-for-orcas-database)). They also carry `--label` and
+every `--source` (from the flags or `ORCA_BOARD_SOURCES`) into the service's command line, so a desktop board with a
+remote source keeps it after a restart:
+
+```sh
+orca-board --source "Remote=https://board.example.ts.net:8510" --print-windows-task > orca-board-task.cmd
+```
 
 | OS | Printer | Starts | Restarts after a crash |
 |---|---|---|---|

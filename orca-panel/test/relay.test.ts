@@ -312,3 +312,34 @@ test('streams of two sources are independent: one failing leaves the other relay
   assert.equal(relay.streams.size, 0)
   relay.stop()
 })
+
+test('a board server with --source: /api/sources and source=<label> pass, nothing else is added', async () => {
+  const seen: string[] = []
+  const server = sseServer()
+  const { relay } = relayWith(async (url, init) => (seen.push(url), url.includes('/api/events') ? server.fetchImpl(url, init) : json({})))
+  await relay.get({ path: '/api/sources' })
+  await relay.get({ path: '/api/snapshot', query: { run: 'active', messages: '0', source: 'Remote' } })
+  await relay.get({ path: '/api/history', query: { run: 'run_a', source: 'This machine' } })
+  await relay.get({ path: '/api/health', query: { source: 'Remote' } })
+  await relay.open({ stream: 'es1', run: 'run_a', boardSource: 'Remote' }, 'frame-1')
+  await tick()
+  assert.deepEqual(seen, [
+    `${BASE}/api/sources`,
+    `${BASE}/api/snapshot?run=active&messages=0&source=Remote`,
+    `${BASE}/api/history?run=run_a&source=This+machine`,
+    `${BASE}/api/health?source=Remote`,
+    `${BASE}/api/events?run=run_a&source=Remote`
+  ])
+  for (const bad of [
+    { path: '/api/sources', query: { source: 'Remote' } },
+    { path: '/api/snapshot', query: { source: 'a&b=c' } },
+    { path: '/api/snapshot', query: { source: '../x' } },
+    { path: '/api/snapshot', query: { source: 'x'.repeat(41) } },
+    { path: '/api/snapshot', query: { source: 'https://evil.example' } }
+  ]) {
+    await assert.rejects(relay.get(bad as any), isRefusal, JSON.stringify(bad))
+  }
+  await assert.rejects(relay.open({ stream: 'es2', boardSource: 'a/b' }, 'frame-1'), isRefusal)
+  assert.equal(seen.length, 5, 'a refused request never reaches the network')
+  relay.stop()
+})

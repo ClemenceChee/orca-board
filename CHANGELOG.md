@@ -29,6 +29,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   address tried and Settings → Plugins → Orca Board → Board sources.
 - `dev/orca_frame_sim.mjs`: tries the plugin's full-board views in a browser with a stand-in `window.orca`, over
   two board sources; `dev/mock_api.py --name` tells two mocks apart.
+- One board for several Orcas: `orca-board --source LABEL=URL` (repeatable, or `ORCA_BOARD_SOURCES`) adds other
+  board servers, for example a remote `orca serve` host's board on a VPN name, next to this board's own database
+  (named by `--label` / `ORCA_BOARD_LABEL`, default `This machine`). Source URLs follow the plugin's address rules
+  (loopback `http` or `https` with a host name, no path); anything else stops startup with exit status `2`.
+- `GET /api/sources` and a `source=<label>` parameter on `/api/health`, `/api/snapshot`, `/api/history` and
+  `/api/events`. For a remote source the server sends only the documented GET endpoints and parameters on and passes
+  the answer back (redacted again unless `--no-redact`); `/api/events` is streamed through and reopened from the last
+  message after a short drop. Without `source`, every endpoint answers as before.
+- In a browser, a board with sources shows the same grouped run rail as the plugin (labels, status dots, the error
+  of an unreachable source, which keeps being retried), and routes every call for a run to its source; the page
+  still talks to its own server only (`connect-src 'self'`). With one source the page is unchanged.
+- In the plugin, a board server that has sources is expanded into them, and a source the plugin already lists under
+  the same address is not listed twice. The relay allowlist adds `/api/sources` and `source=`.
+- `--print-systemd-unit`, `--print-launchd-plist` and `--print-windows-task` carry `--source` and `--label`.
 
 ### Changed
 
