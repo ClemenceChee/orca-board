@@ -1,3 +1,3 @@
 """Orca Board: a read-only live view of Orca orchestration."""
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"

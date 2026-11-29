@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-29
+
+Fresh installs work on older Pythons and say what is wrong when the board cannot be reached.
+
+- Python 3.9+ is supported, including the Python that comes with the macOS Command Line Tools.
+- A 45 s stream watchdog in the plugin and the browser page reconnects a silent event stream instead of showing
+  stale "live" data.
+- Error messages name the cause (nothing running, no answer, other) and what to do.
+- A first-run setup card shows how to start the board server instead of a red error.
+- Neutral mock agent name and a larger demo GIF.
+
+### Changed
+
 - Python 3.9 is the minimum (was 3.11), so the Python that comes with the macOS Command Line Tools runs the board;
   CI tests 3.9 and 3.14 on Linux, macOS and Windows and 3.10 to 3.13 on Linux.
 - docs: neutral mock agent name, larger demo GIF
@@ -149,6 +162,8 @@ First public release.
 - Hardened systemd user unit.
 - Documentation, licence (MIT) and community files.
 
-[Unreleased]: https://github.com/ClemenceChee/orca-board/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ClemenceChee/orca-board/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/ClemenceChee/orca-board/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/ClemenceChee/orca-board/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ClemenceChee/orca-board/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ClemenceChee/orca-board/releases/tag/v0.1.0
