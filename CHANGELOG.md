@@ -7,6 +7,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+On the desktop you now install only the Orca plugin: no Python, no server. Anyone can try the board without Orca.
+
+- The plugin reads this desktop's Orca database itself. Board sources defaults to `This desktop = local`; board
+  servers for remote Orcas work as before and merge with the local runs.
+- `uvx orca-board --demo` serves a synthetic run that keeps moving, so you can see the board without Orca.
+- A new README with three install paths, and `examples/` with ready-made `.orcaboard` files, Board sources
+  settings, health thresholds and a remote-server walkthrough.
+- The server and the plugin share the same SQL files, redaction patterns and golden answers.
+
+### Updating from 0.3
+
+1. Board server (only for remote Orcas, or a server on this desktop on purpose): update with the tool you installed
+   it with, then restart it: `uvx orca-board@latest`, `uv tool upgrade orca-board`, `pipx upgrade orca-board` or
+   `pip install -U orca-board`.
+2. Plugin: in a terminal that talks to your desktop Orca, run `orca plugin update clemencechee.board-panel` (on
+   Linux the command is `orca-ide`).
+3. A Board sources setting saved with 0.3 (`This desktop = http://127.0.0.1:8510`) is kept as it is; switch it to
+   `This desktop = local` to stop needing the server on this desktop.
+
+### Changed
+
 - docs: README refresh, examples/. The README leads with what you see and three install paths (the Orca plugin,
   `uvx orca-board`, one board for several Orcas), how it works and how to update; Orca's own menu wording
   "Add plugin → From a Git URL…" in the README and guides. New `examples/`: `.orcaboard` files, Board sources
@@ -185,7 +208,8 @@ First public release.
 - Hardened systemd user unit.
 - Documentation, licence (MIT) and community files.
 
-[Unreleased]: https://github.com/ClemenceChee/orca-board/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/ClemenceChee/orca-board/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ClemenceChee/orca-board/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/ClemenceChee/orca-board/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ClemenceChee/orca-board/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ClemenceChee/orca-board/compare/v0.1.0...v0.2.0
