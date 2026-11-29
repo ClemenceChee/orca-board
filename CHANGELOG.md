@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- docs: README refresh, examples/. The README leads with what you see and three install paths (the Orca plugin,
+  `uvx orca-board`, one board for several Orcas), how it works and how to update; Orca's own menu wording
+  "Add plugin → From a Git URL…" in the README and guides. New `examples/`: `.orcaboard` files, Board sources
+  settings, health thresholds, a remote-server walkthrough and the service printers' output (regenerate with
+  `python3 dev/make_examples.py`), checked by `tests/test_examples.py` and `orca-panel/test/examples.test.ts`.
 - feat(plugin): built-in local source, no server needed on the desktop. The plugin's worker reads this desktop's
   `orchestration.db` itself (`node:sqlite`, read-only plus `query_only`, one read transaction per snapshot and per
   poll) from the folder Orca names in `ORCA_USER_DATA_PATH`, with the server's own SQL files, redaction patterns and

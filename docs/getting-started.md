@@ -56,8 +56,12 @@ Escape closes it.
 
 ## 3. Point it at your Orca
 
-Stop the demo (Ctrl+C) and start the board without `--demo`. It reads `~/.orca/orchestration.db`, which Orca creates the first
-time you run an orchestration.
+**In the Orca desktop app**, install the plugin: **Settings → Plugins → Add plugin → From a Git URL…**, enter
+`https://github.com/ClemenceChee/orca-board`, approve it, and open **Orca Board** in the right sidebar. Details in
+the [Orca plugin guide](guides/orca-panel.md).
+
+**In a browser**, stop the demo (Ctrl+C) and start the board without `--demo`. It reads `~/.orca/orchestration.db`,
+which Orca creates the first time you run an orchestration.
 
 ```sh
 uvx orca-board          # or: python3 server.py in the clone

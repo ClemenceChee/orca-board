@@ -59,7 +59,7 @@ The plugin installs as `board-panel` (shown as **Orca Board**). It adds:
 
 ### From the Git URL
 
-In Orca: **Settings → Plugins → Install plugin → Git URL**, then enter
+In Orca: **Settings → Plugins → Add plugin → From a Git URL…**, then enter
 
 ```text
 https://github.com/ClemenceChee/orca-board
@@ -79,7 +79,7 @@ re-run with `--approve <fingerprint>`). Git URL installs show as **Unverified** 
 because the plugin is not listed in an Orca catalog.
 
 The whole repository is the plugin folder: `orca-plugin.json` sits at its root, and its panels point at the board's
-own `orca_board/static/` files. A Git install copies the repository's committed files (about 125 files, 3.8 MB, most
+own `orca_board/static/` files. A Git install copies the repository's committed files (about 145 files, 4 MB, most
 of it the screenshots and demo GIF in `docs/`); Orca's limit is 2,000 files and 50 MiB. Orca has no way to leave
 files out of a plugin folder.
 
