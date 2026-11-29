@@ -58,6 +58,8 @@ uvx orca-board            # one command, nothing to clone
 pipx run orca-board       # the same with pipx
 ```
 
+Try it without Orca: `uvx orca-board --demo`
+
 To keep it installed: `uv tool install orca-board` or `pipx install orca-board`, then run `orca-board`.
 
 From source:

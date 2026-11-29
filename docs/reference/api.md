@@ -208,7 +208,8 @@ status stays current without a client. After a failure, requests for that source
 ## `GET /api/health`
 
 `{"ok": true, "db": "<path>", "read_only": true, "schema_ok": bool, "missing": [str]}`: `schema_ok` is false when a column the SQL
-module needs is missing from the live schema, and `missing` names those columns.
+module needs is missing from the live schema, and `missing` names those columns. A server started with `--demo` adds
+`"demo": true` (and `db` is `"(demo, synthetic data)"`); the page then shows its **demo data** badge.
 
 The plugin's built-in local source adds `"db_exists": false` when `orchestration.db` does not exist yet (Orca has not
 run an orchestration on this desktop). That is not an error there: `ok` and `schema_ok` stay true, `/api/snapshot`

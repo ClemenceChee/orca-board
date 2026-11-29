@@ -5,16 +5,22 @@ and then point it at your own Orca.
 
 ## 1. Run the board on synthetic data
 
-You need Python 3.9 or newer and nothing else. In a clone of the repo:
+You need Python 3.9 or newer and nothing else, not even Orca:
 
 ```sh
-python3 dev/mock_api.py
+uvx orca-board --demo     # or: pipx run orca-board --demo
 ```
 
-Open <http://127.0.0.1:8519>. The mock serves the same page as the real server, with a scripted run that never touches
-an Orca database. Within a minute you will see every effect the board has.
+Open <http://127.0.0.1:8510>. The real server serves the board on a built-in synthetic run that keeps moving, and never
+looks for or opens an Orca database. A small **demo data** badge in the header says so. Within a minute you will see
+every effect the board has; after ten minutes the run starts over.
 
-![The board on the mock](screenshots/board-1440.png)
+If a board already runs on port 8510, pick another port: `uvx orca-board --demo --port 8519`.
+
+In a clone of the repo, `python3 dev/mock_api.py` serves the same synthetic run on <http://127.0.0.1:8519>, without the
+badge (it is what the screenshots are taken from).
+
+![The board on --demo, with the demo data badge in the header](screenshots/demo-1440.png)
 
 ## 2. Read the board
 
@@ -50,7 +56,7 @@ Escape closes it.
 
 ## 3. Point it at your Orca
 
-Stop the mock (Ctrl+C) and start the real server. It reads `~/.orca/orchestration.db`, which Orca creates the first
+Stop the demo (Ctrl+C) and start the board without `--demo`. It reads `~/.orca/orchestration.db`, which Orca creates the first
 time you run an orchestration.
 
 ```sh

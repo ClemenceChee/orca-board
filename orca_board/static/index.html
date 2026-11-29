@@ -67,6 +67,7 @@ header {
 .spacer { flex: 1; }
 .badge-h { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; font-size: 12px; }
 .badge-h i { width: 8px; height: 8px; border-radius: 50%; background: var(--s-pending); display: inline-block; }
+.badge-h.demo { color: var(--muted); border-style: dashed; font-size: 11px; }
 #conn.live i { background: var(--s-completed); }
 #conn.connecting i, #conn.reconnecting i { background: var(--m-amber); }
 #conn.offline i { background: var(--s-failed); }
@@ -341,6 +342,7 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
   <div id="runTitle"></div>
   <div id="runSrc" hidden></div>
   <div class="spacer"></div>
+  <span id="demo" class="badge-h demo" hidden title="orca-board --demo: a built-in synthetic run, not read from Orca">demo data</span>
   <span id="health" class="badge-h" hidden></span>
   <span id="conn" class="badge-h connecting" role="status" aria-live="polite"><i></i><span>connecting</span></span>
 </header>
@@ -901,7 +903,9 @@ function boardTransport(win, relay) {
     const got = (await Promise.all(usable().filter((s) => !(s.shown && s.status === 'unreachable')).map((src) => get(src, '/api/health', {}).then((r) => (r.status === 200 ? JSON.parse(r.text) : null), () => null)))).filter(Boolean);
     if (!got.length) throw new TypeError(lastError || 'no board source is reachable');
     const missing = [...new Set([].concat(...got.map((h) => asArray(h.missing))))];
-    return resp(200, JSON.stringify({ ok: true, schema_ok: got.every((h) => h.schema_ok !== false), missing }));
+    const out = { ok: true, schema_ok: got.every((h) => h.schema_ok !== false), missing };
+    if (got.some((h) => h.demo === true)) out.demo = true;  // a source on orca-board --demo
+    return resp(200, JSON.stringify(out));
   }
   async function relayFetch(input) {
     const { path, query } = split(input);
@@ -1249,6 +1253,7 @@ async function checkHealth() {
     const r = await net.fetch('/api/health');
     const j = await r.json();
     const h = $('#health');
+    $('#demo').hidden = !(j && j.demo === true);  // synthetic data (orca-board --demo): say so on every screenshot
     if (j && j.schema_ok === false) {
       h.hidden = false; h.className = 'badge-h bad';
       h.textContent = 'schema: ' + asArray(j.missing).length + ' missing';

@@ -56,12 +56,13 @@ Run them before you open a pull request; CI runs the same commands.
 | `orca_board/sql/` | Every SQL statement, one query per file (shared with the plugin's local reader, `orca-panel/src/local/`) |
 | `orca_board/redact.json` | The redaction patterns, portable between Python and JavaScript; `redact.py` applies them |
 | `orca_board/server.py` | The HTTP server, SSE loop and CLI; no SQL |
+| `orca_board/demo.py` | The synthetic run of `--demo` and the mock (timeline and health flags in its docstring) |
 | `orca_board/units.py` | The unit `--print-systemd-unit` prints |
 | `orca_board/static/index.html` | The whole front end (HTML, CSS, JavaScript) |
 | `orca_board/static/vendor/` | d3 7.9.0 and its licence; do not edit |
 | `server.py` | Shim so `python3 server.py` runs the package from a clone |
 | `pyproject.toml` | Packaging for `uvx` / `pipx` (hatchling) |
-| `dev/mock_api.py` | The synthetic mock server |
+| `dev/mock_api.py` | The mock: the real server on `demo.py`'s run, port 8519, no badge |
 | `dev/make_goldens.py` | Rewrites the golden API answers in `tests/golden/` |
 | `tests/` | The Python test suite |
 | `orca-plugin.json` | The Orca plugin's manifest (the repository root is the plugin folder) |
