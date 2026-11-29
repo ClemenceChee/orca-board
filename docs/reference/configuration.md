@@ -88,7 +88,7 @@ orca-board --label Desktop --source "Build=https://build.example.ts.net" --sourc
 ## Health thresholds
 
 The page shows health flags on cards, as a count in the stats strip and as a list in the side panel
-([how they work](../explanation/architecture.md#health-flags)). The board only shows them; it never acts on them.
+([how they work](../explanation/architecture.md#the-live-loop)). The board only shows them; it never acts on them.
 Each threshold is either set here, derived from the source's own history (`GET /api/profiles` returns both the value
 and where it came from), or a default. In a browser on a board with `--source`, and in the Orca plugin, each source
 is judged with its own server's thresholds; the plugin's built-in local source uses the defaults and the derived values
