@@ -264,6 +264,44 @@ this, so prefer it for the remote source.
 - For an `https` source the worker uses Node's certificate store; Orca passes `NODE_EXTRA_CA_CERTS` and the related
   TLS settings through when its own environment sets them, for a private certificate authority.
 
+## Troubleshooting
+
+### First run: "Start Orca Board on this computer"
+
+The plugin does not read Orca's database itself yet: it shows what a board server sends. On a fresh install, when
+the only board source is the default `This desktop = http://127.0.0.1:8510` and nothing has ever answered there, the
+full board shows a short setup card instead of an error. Start a board server in a terminal on the same computer:
+
+```sh
+uvx orca-board
+```
+
+The same command works on macOS, Linux and Windows; it needs [uv](https://docs.astral.sh/uv/getting-started/installation/)
+(`pipx run orca-board` works too, see [install](install.md)). Keep the terminal open, or run the board as a
+[service](run-as-a-service.md) so it survives closing the terminal and restarts at logon. The board connects by
+itself as soon as the server answers; the card does not come back once the source has answered.
+
+### Error messages
+
+The views show these messages under the source in the run rail, on the empty board, and in the compact panel's
+callout. The ones about a server that does not answer end with a link to this section.
+
+| Message starts with | Cause | Fix |
+|---|---|---|
+| `Orca Board is not running at 127.0.0.1:8510 (nothing accepts connections there)` | Nothing listens at that address (connection refused): the board server was never started, or it exited, for example because the terminal it ran in was closed | Start it: `uvx orca-board`, or run it as a [service](run-as-a-service.md). If it runs on another port, change the address in **Board sources** |
+| `Orca Board is not running at <host> … Start it on that machine` | The same for a remote `https` source: the host answers, but nothing accepts the connection | Start the board on that host, and check the proxy or VPN serve in front of it |
+| `The board server at … accepted the connection but did not answer for 20 s` | A process holds the port but does not answer: the job is suspended (`Ctrl+Z`, a stopped process), the process hangs, or the database stays locked for a long time | Bring the job back (`fg`) or restart the board. If it keeps happening, run it with `ORCA_BOARD_LOG=1` and check its output |
+| `no data from the board server at … for 45 s` | An open live stream stopped bringing data. The server pings every 15 s, so three missed pings mean it stopped or the connection broke (a suspended job, a laptop that slept, a dropped tunnel) | Nothing to do if it recovers: the board reconnects by itself and catches up. If it repeats, see the line above |
+| `board server not reachable at … (fetch failed: ENOTFOUND)` | The host name does not resolve | Check the address in **Board sources** and that the VPN is up |
+| `board server not reachable at … (<other detail>)` | Any other network error, such as a certificate the desktop does not trust | The detail names it. For a private certificate authority see [How it works](#how-it-works-and-what-it-can-reach) |
+| `address not allowed: "…"` | The Board sources entry breaks the [address rules](#board-sources) | Fix the entry in **Board sources** |
+| `… answered 421` | The board server refuses the `Host` the plugin uses | Start it with `--allow-host <host[:port]>` ([remote access](remote-access.md)) |
+| `… answered 503` / `too many event streams` | The server holds its maximum of 16 event streams | Close unused board tabs; with `ORCA_BOARD_LOG=1` the server logs each stream opened and closed with the number open |
+
+In a browser (no plugin) the board page checks a quiet live stream the same way: after 45 s without an event it asks
+`/api/health`, and if that does not answer within 10 s it reconnects, so a stopped server does not keep showing
+"live".
+
 ## Develop and check
 
 ```sh

@@ -37,7 +37,7 @@ The three printers only print: they write no file and register nothing. Only one
 |---|---|---|
 | `ORCA_BOARD_PORT` | `8510` | Port to listen on. |
 | `ORCA_BOARD_DB` | Orca's data folder, see `--db` | Database to read. |
-| `ORCA_BOARD_LOG` | unset | `1` logs each request to stderr. |
+| `ORCA_BOARD_LOG` | unset | `1` logs each request to stderr, and one line per event stream opened or closed with the number open (`event stream opened (3 of 16 open)`). |
 | `ORCA_BOARD_ALLOWED_HOSTS` | unset | Comma-separated extra hosts, as for `--allow-host`; both are combined. Example: `ORCA_BOARD_ALLOWED_HOSTS=board.example,localhost:8511`. |
 | `ORCA_BOARD_SOURCES` | unset | `LABEL=URL` entries separated by commas or new lines, as for `--source`; both are combined. Example: `ORCA_BOARD_SOURCES=Remote=https://board.example.ts.net`. |
 | `ORCA_BOARD_LABEL` | `This machine` | As `--label`; the flag wins. |

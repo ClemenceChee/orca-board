@@ -32,9 +32,17 @@ export const EVENTS_PARAMS: Record<string, RegExp> = { run: RUN, since: INT, sou
 /** Characters per chunk: well under the 1 MiB answer cap even when JSON escaping doubles them. */
 export const CHUNK_CHARS = 200_000
 const CHUNK_TTL_MS = 60_000
-const REQUEST_TIMEOUT_MS = 20_000
+export const REQUEST_TIMEOUT_MS = 20_000
 /** A stream whose frame has not called board.stream.keep for this long is closed. */
 export const STREAM_LEASE_MS = 45_000
+/**
+ * A stream that brings no byte for this long is ended with an error (the frame reconnects). The board
+ * server sends `: ping` every 15 s, so this is three missed pings: a server that accepted the connection
+ * but stopped answering (a suspended job, a hung process) is not shown as live.
+ */
+export const STREAM_SILENCE_MS = 45_000
+/** How often open streams are checked for their lease and for silence. */
+export const SWEEP_MS = 5_000
 export const MAX_STREAMS = 8
 /** Pushes are batched: at most one post per stream per FLUSH_MS, each under MAX_POST_CHARS. */
 export const FLUSH_MS = 250
@@ -140,9 +148,94 @@ export function resolveTarget(input: { source?: unknown; baseUrl?: unknown } | u
   return { address: source.address, label: source.label, fix: `change it in ${SETTINGS_PATH}` }
 }
 
-/** The error text when a source does not answer: the address tried and where to change it. */
-export function unreachable(target: Target, detail: string): string {
-  return `board server not reachable at ${target.address} (${detail}). Check that Orca Board runs there, or ${target.fix}.`
+/** Where the views send people when a board server does not answer. */
+export const GUIDE_URL = 'https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md#troubleshooting'
+/** The one command that starts a board server on this computer (macOS, Linux and Windows). */
+export const START_COMMAND = 'uvx orca-board'
+
+/** Why a request to a board server failed: nothing listening, no answer in time, or something else. */
+export type FailureKind = 'refused' | 'timeout' | 'other'
+
+const errCode = (e: unknown): string => {
+  const code = (e as { code?: unknown } | null | undefined)?.code
+  return typeof code === 'string' ? code : ''
+}
+
+/**
+ * Reads the cause of a failed fetch. Node's fetch (undici) rejects with TypeError("fetch failed") and puts
+ * the socket error in `cause` (`cause.code` ECONNREFUSED; an AggregateError's `errors` when several
+ * addresses were tried); a timeout rejects with a DOMException named TimeoutError.
+ */
+export function failureCause(err: unknown): { kind: FailureKind; detail: string } {
+  if (typeof err === 'string') return { kind: /ECONNREFUSED/.test(err) ? 'refused' : 'other', detail: err }
+  const e = err as { name?: unknown; message?: unknown; cause?: unknown } | null | undefined
+  const message = typeof e?.message === 'string' ? e.message : String(err)
+  const cause = e?.cause as { name?: unknown; errors?: unknown } | undefined
+  const codes = [errCode(e), errCode(cause), ...(Array.isArray(cause?.errors) ? cause!.errors.map(errCode) : [])].filter(Boolean)
+  if (e?.name === 'TimeoutError' || cause?.name === 'TimeoutError') return { kind: 'timeout', detail: message }
+  if (codes.includes('ECONNREFUSED') || /ECONNREFUSED/.test(message)) return { kind: 'refused', detail: message }
+  const code = codes[0]
+  return { kind: 'other', detail: code && !message.includes(code) ? `${message}: ${code}` : message }
+}
+
+const isLoopback = (address: string): boolean => {
+  try {
+    return LOOPBACK.includes(new URL(address).hostname)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The error text when a source does not answer, keyed on the cause, and what to do about it: the address
+ * tried, how to start the server or where to change the address, and the troubleshooting guide.
+ */
+export function unreachable(target: Target, err: unknown): string {
+  const { kind, detail } = failureCause(err)
+  const host = target.address.replace(/^https?:\/\//, '')
+  if (kind === 'refused') {
+    const start = isLoopback(target.address) ? `Start it with \`${START_COMMAND}\` in a terminal` : 'Start it on that machine'
+    return `Orca Board is not running at ${host} (nothing accepts connections there). ${start}, or ${target.fix}. Help: ${GUIDE_URL}`
+  }
+  if (kind === 'timeout') {
+    return `The board server at ${host} accepted the connection but did not answer for ${REQUEST_TIMEOUT_MS / 1000} s. ` +
+      `It may be stopped (a closed terminal, a suspended job) or busy; restart it, or ${target.fix}. Help: ${GUIDE_URL}`
+  }
+  return `board server not reachable at ${target.address} (${detail}). Check that Orca Board runs there, or ${target.fix}. Help: ${GUIDE_URL}`
+}
+
+/** The error a stream ends with when it brought no byte for STREAM_SILENCE_MS. */
+export function silent(target: Target): string {
+  return `no data from the board server at ${target.address.replace(/^https?:\/\//, '')} for ${STREAM_SILENCE_MS / 1000} s ` +
+    `(it pings every 15 s). It may be stopped or busy; reconnecting. Help: ${GUIDE_URL}`
+}
+
+/**
+ * A timer that fires `onSilent` once when `touch()` was not called for `ms`. For event-stream readers
+ * that see every byte: touch on each read. `timers` is injectable for tests.
+ */
+export function silenceWatch(ms: number, onSilent: () => void,
+  timers: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout } = globalThis): { touch(): void; stop(): void } {
+  let handle: ReturnType<typeof setTimeout> | null = null
+  let stopped = false
+  const arm = () => {
+    if (stopped) return
+    if (handle) timers.clearTimeout(handle)
+    handle = timers.setTimeout(() => {
+      handle = null
+      if (!stopped) (stopped = true, onSilent())
+    }, ms)
+    ;(handle as { unref?: () => void } | null)?.unref?.()
+  }
+  arm()
+  return {
+    touch: arm,
+    stop: () => {
+      stopped = true
+      if (handle) timers.clearTimeout(handle)
+      handle = null
+    }
+  }
 }
 
 /** Builds the URL for an allowlisted request, or throws invalid_params. */
@@ -213,6 +306,8 @@ interface Stream {
   where: Target
   abort: AbortController
   keptAt: number
+  /** When the stream last brought a byte (or was opened). */
+  heardAt: number
   queue: SseEvent[]
   timer: ReturnType<typeof setTimeout> | null
 }
@@ -262,7 +357,7 @@ export class Relay {
     try {
       res = await this.fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     } catch (err) {
-      return { status: 0, text: '', error: unreachable(where, (err as Error).message) }
+      return { status: 0, text: '', error: unreachable(where, err) }
     }
     const text = await res.text()
     if (text.length <= CHUNK_CHARS) return { status: res.status, text }
@@ -303,7 +398,7 @@ export class Relay {
     const url = buildUrl(where.address, '/api/events', query, { '/api/events': EVENTS_PARAMS })
     this.close({ stream: id })
     if (this.streams.size >= MAX_STREAMS) this.closeOldest()
-    const stream: Stream = { id, target, where, abort: new AbortController(), keptAt: this.now(), queue: [], timer: null }
+    const stream: Stream = { id, target, where, abort: new AbortController(), keptAt: this.now(), heardAt: this.now(), queue: [], timer: null }
     this.streams.set(id, stream)
     this.startSweeper()
     void this.pump(stream, url)
@@ -338,10 +433,16 @@ export class Relay {
     this.stopSweeper()
   }
 
-  /** Closes streams whose frame stopped calling board.stream.keep (closed tab, reloaded frame). */
+  /**
+   * Closes streams whose frame stopped calling board.stream.keep (closed tab, reloaded frame), and ends
+   * with an error the streams that brought no byte for STREAM_SILENCE_MS, so their frames reconnect.
+   */
   sweep(): void {
     const now = this.now()
-    for (const stream of [...this.streams.values()]) if (now - stream.keptAt > STREAM_LEASE_MS) this.close({ stream: stream.id })
+    for (const stream of [...this.streams.values()]) {
+      if (now - stream.keptAt > STREAM_LEASE_MS) this.close({ stream: stream.id })
+      else if (now - stream.heardAt >= STREAM_SILENCE_MS) this.fail(stream, silent(stream.where))
+    }
   }
 
   private closeOldest(): void {
@@ -352,7 +453,7 @@ export class Relay {
 
   private startSweeper(): void {
     if (this.sweeper) return
-    this.sweeper = setInterval(() => this.sweep(), 15_000)
+    this.sweeper = setInterval(() => this.sweep(), SWEEP_MS)
     ;(this.sweeper as { unref?: () => void }).unref?.()
   }
 
@@ -371,6 +472,7 @@ export class Relay {
       for (;;) {
         const { value, done } = await reader.read()
         if (done) break
+        stream.heardAt = this.now()
         buffer += decoder.decode(value, { stream: true })
         const { events, rest } = parseSse(buffer)
         buffer = rest
@@ -380,7 +482,7 @@ export class Relay {
     } catch (err) {
       if (stream.abort.signal.aborted || this.streams.get(stream.id) !== stream) return
       const e = err as Error & { answered?: boolean }
-      this.fail(stream, e.answered || e.message === 'event stream ended' ? e.message : unreachable(stream.where, e.message))
+      this.fail(stream, e.answered || e.message === 'event stream ended' ? e.message : unreachable(stream.where, err))
     }
   }
 

@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Python 3.9 is the minimum (was 3.11), so the Python that comes with the macOS Command Line Tools runs the board;
   CI tests 3.9 and 3.14 on Linux, macOS and Windows and 3.10 to 3.13 on Linux.
 - docs: neutral mock agent name, larger demo GIF
+- plugin: a relayed event stream with no data for 45 s ends and reconnects instead of showing stale "live" data (also the compact panel and the board page in a browser); "not reachable" errors now say the cause (nothing running, no answer in 20 s, other) and what to do; a fresh install shows how to start the board server instead of a red error; `ORCA_BOARD_LOG=1` also logs event streams opened and closed with the count. Troubleshooting table in the plugin guide.
 
 ## [0.3.0] - 2026-11-29
 

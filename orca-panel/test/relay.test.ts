@@ -2,7 +2,8 @@
 // answers, and the SSE relay (events forwarded in batches, errors that make the page reconnect).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boardOrigin, buildUrl, callerId, CHUNK_CHARS, GET_ENDPOINTS, parseSources, parseSse, Relay, RelayError, resolveTarget, STREAM_LEASE_MS, type BoardSource } from '../src/relay.ts'
+import { boardOrigin, buildUrl, callerId, CHUNK_CHARS, failureCause, GET_ENDPOINTS, GUIDE_URL, parseSources, parseSse, Relay, RelayError, resolveTarget, silenceWatch, STREAM_LEASE_MS, STREAM_SILENCE_MS, type BoardSource } from '../src/relay.ts'
+import { Watcher } from '../src/worker.ts'
 
 const BASE = 'http://127.0.0.1:8519'
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -17,6 +18,14 @@ function relayWith(fetchImpl: (url: string, init?: RequestInit) => Promise<Respo
   })
   return { relay, posts }
 }
+
+/** The shapes Node's fetch (undici) rejects with, as checked against a real closed port and a timeout. */
+const refused = () => new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8519'), { code: 'ECONNREFUSED' }) })
+const refusedBoth = () => new TypeError('fetch failed', {
+  cause: Object.assign(new AggregateError([Object.assign(new Error('a'), { code: 'ECONNREFUSED' }), Object.assign(new Error('b'), { code: 'ECONNREFUSED' })]), { code: 'ECONNREFUSED' })
+})
+const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+const notFound = () => new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo ENOTFOUND down.example.ts.net'), { code: 'ENOTFOUND' }) })
 
 const isRefusal = (err: unknown) => err instanceof RelayError && err.code === 'invalid_params'
 
@@ -249,10 +258,10 @@ test('a server error and a refused connection both end the stream with an error 
   await relay.open({ stream: 'es1' }, 'f')
   await tick(10)
   assert.match(posts[0].payload.error, /503/)
-  const down = relayWith(async () => { throw new TypeError('connect ECONNREFUSED') })
+  const down = relayWith(async () => { throw refused() })
   await down.relay.open({ stream: 'es1' }, 'f')
   await tick(10)
-  assert.match(down.posts[0].payload.error, /not reachable at http:\/\/127\.0\.0\.1:8519 \(connect ECONNREFUSED\).*Board sources/)
+  assert.match(down.posts[0].payload.error, /^Orca Board is not running at 127\.0\.0\.1:8519 .*uvx orca-board.*Board sources/)
 })
 
 test('closing or reopening a stream aborts its connection; streams nobody keeps are swept', async () => {
@@ -267,11 +276,14 @@ test('closing or reopening a stream aborts its connection; streams nobody keeps 
   assert.equal(server.signals[1].aborted, true)
   assert.equal(relay.close({ stream: 'es1' }).closed, false)
 
-  await relay.open({ stream: 'kept' }, 'f')
   await relay.open({ stream: 'dropped' }, 'g')
+  await relay.open({ stream: 'kept' }, 'f')
+  await tick()
   now += STREAM_LEASE_MS - 1000
   relay.keep({ stream: 'kept' })
   now += 2000
+  server.write(': ping\n\n') // the kept stream is not silent either
+  await tick()
   relay.sweep()
   assert.deepEqual([...relay.streams.keys()], ['kept'])
   assert.equal(posts.filter((p) => p.payload.error).length, 0, 'closing is silent; only failures post an error')
@@ -346,4 +358,165 @@ test('a board server with --source: /api/sources and source=<label> pass, nothin
   await assert.rejects(relay.open({ stream: 'es2', boardSource: 'a/b' }, 'frame-1'), isRefusal)
   assert.equal(seen.length, 5, 'a refused request never reaches the network')
   relay.stop()
+})
+
+test('the error text is keyed on the cause and says what to do', async () => {
+  assert.equal(failureCause(refused()).kind, 'refused')
+  assert.equal(failureCause(refusedBoth()).kind, 'refused', 'localhost tried on ::1 and 127.0.0.1')
+  assert.equal(failureCause(timedOut()).kind, 'timeout')
+  assert.deepEqual(failureCause(notFound()), { kind: 'other', detail: 'fetch failed: ENOTFOUND' })
+  assert.deepEqual(failureCause(new TypeError('fetch failed')), { kind: 'other', detail: 'fetch failed' })
+
+  const local = relayWith(async () => { throw refused() })
+  const a = await local.relay.get({ path: '/api/health' })
+  assert.equal(a.status, 0)
+  assert.equal(a.error, `Orca Board is not running at 127.0.0.1:8519 (nothing accepts connections there). Start it with \`uvx orca-board\` in a terminal, or change it in Settings → Plugins → Orca Board → Board sources. Help: ${GUIDE_URL}`)
+
+  const slow = relayWith(async () => { throw timedOut() })
+  const b = await slow.relay.get({ path: '/api/health' })
+  assert.match(b.error!, /^The board server at 127\.0\.0\.1:8519 accepted the connection but did not answer for 20 s\. It may be stopped .* or busy; restart it, or change it in Settings/)
+
+  const remote = relayWith(async (url) => { throw new URL(url).host === 'down.example.ts.net' ? notFound() : refused() }, undefined,
+    'Remote = https://down.example.ts.net\nOther = https://up.example.ts.net')
+  const c = await remote.relay.get({ path: '/api/health', source: 's1' })
+  assert.match(c.error!, /^board server not reachable at https:\/\/down\.example\.ts\.net \(fetch failed: ENOTFOUND\)\. Check that Orca Board runs there/)
+  const d = await remote.relay.get({ path: '/api/health', source: 's2' })
+  assert.match(d.error!, /^Orca Board is not running at up\.example\.ts\.net .*Start it on that machine, or change it/, 'no local command for a remote host')
+  assert.doesNotMatch(d.error!, /uvx/)
+
+  const pinned = await local.relay.get({ path: '/api/health', baseUrl: 'http://127.0.0.1:8520' })
+  assert.match(pinned.error!, /not running at 127\.0\.0\.1:8520.*change baseUrl in this \.orcaboard file/)
+  for (const r of [a, b, c, d]) assert.ok(r.error!.endsWith(`Help: ${GUIDE_URL}`))
+})
+
+test('a stream that brings no byte for 45 s ends with one error; pings keep it open', async () => {
+  let now = 1_000_000
+  const server = sseServer()
+  const { relay, posts } = relayWith(server.fetchImpl, () => now)
+  await relay.open({ stream: 'es1' }, 'f')
+  await tick()
+  server.write('event: hello\ndata: {}\n\n')
+  await tick(300)
+  for (let i = 0; i < 6; i++) {  // 90 s of pings every 15 s: never silent
+    now += 15_000
+    server.write(': ping\n\n')
+    await tick()
+    relay.keep({ stream: 'es1' })
+    relay.sweep()
+  }
+  assert.equal(posts.filter((p) => p.payload.error).length, 0, 'no error while pings arrive')
+  now += STREAM_SILENCE_MS - 1000
+  relay.keep({ stream: 'es1' })
+  relay.sweep()
+  assert.equal(relay.keep({ stream: 'es1' }).alive, true, 'not yet')
+  now += 1000
+  relay.sweep()
+  const errors = posts.filter((p) => p.payload.error)
+  assert.equal(errors.length, 1)
+  assert.equal(errors[0].target, 'f')
+  assert.match(errors[0].payload.error, /^no data from the board server at 127\.0\.0\.1:8519 for 45 s/)
+  assert.equal(server.signals[0].aborted, true, 'the silent connection is aborted')
+  assert.equal(relay.keep({ stream: 'es1' }).alive, false)
+  relay.sweep()
+  await tick(10)
+  assert.equal(posts.filter((p) => p.payload.error).length, 1, 'exactly one error post')
+  relay.stop()
+})
+
+test('a server that accepts the connection but never answers is caught by the same watchdog', async () => {
+  let now = 5_000_000
+  const signals: AbortSignal[] = []
+  // Like a suspended server: the connection is accepted, no headers ever come; only an abort ends it.
+  const hang = (_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    signals.push(init!.signal!)
+    init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+  })
+  const { relay, posts } = relayWith(hang, () => now)
+  await relay.open({ stream: 'es1' }, 'f')
+  now += STREAM_SILENCE_MS
+  relay.keep({ stream: 'es1' })
+  relay.sweep()
+  await tick(10)
+  assert.equal(signals[0].aborted, true)
+  assert.deepEqual(posts.map((p) => /no data .* for 45 s/.test(p.payload.error)), [true])
+  relay.stop()
+})
+
+/** setTimeout/clearTimeout over a clock the test moves. */
+function fakeTimers() {
+  let now = 0, seq = 0
+  const due = new Map<number, { at: number; fn: () => void }>()
+  return {
+    setTimeout: ((fn: () => void, ms: number) => (due.set(++seq, { at: now + ms, fn }), seq)) as unknown as typeof setTimeout,
+    clearTimeout: ((id: number) => { due.delete(id) }) as unknown as typeof clearTimeout,
+    advance(ms: number) {
+      const end = now + ms
+      for (;;) {
+        const next = [...due.entries()].sort((a, b) => a[1].at - b[1].at)[0]
+        if (!next || next[1].at > end) break
+        due.delete(next[0])
+        now = next[1].at
+        next[1].fn()
+      }
+      now = end
+    },
+    pending: () => due.size
+  }
+}
+
+test('silenceWatch fires once after the limit without a touch, and never after stop', () => {
+  const timers = fakeTimers()
+  let fired = 0
+  const w = silenceWatch(45_000, () => fired++, timers)
+  timers.advance(30_000); w.touch(); timers.advance(30_000)
+  assert.equal(fired, 0)
+  timers.advance(15_000)
+  assert.equal(fired, 1)
+  w.touch(); timers.advance(100_000)
+  assert.equal(fired, 1, 'once')
+  const v = silenceWatch(45_000, () => fired++, timers)
+  v.stop(); timers.advance(100_000)
+  assert.equal(fired, 1)
+})
+
+test('the compact panel\'s watcher: a silent stream is ended, reported and retried; pings keep it', async () => {
+  const timers = fakeTimers()
+  const server = sseServer()
+  const posts: { event: string; payload: any }[] = []
+  const orca = { panels: { post: (event: string, payload: any) => posts.push({ event, payload }) } }
+  const w = new Watcher(orca as any, parseSources(`Local = ${BASE}`)[0], { fetch: server.fetchImpl as typeof fetch, timers })
+  w.watch('active')
+  await tick()
+  assert.deepEqual(posts.at(-1), { event: 'board.stream', payload: { source: 's1', connected: true, error: null } })
+  for (let i = 0; i < 4; i++) {
+    server.write(': ping\n\n')
+    await tick()
+    timers.advance(15_000)
+  }
+  assert.equal(posts.length, 1, 'pings keep it connected')
+  timers.advance(STREAM_SILENCE_MS)
+  await tick()
+  assert.equal(server.signals[0].aborted, true)
+  assert.equal(posts.length, 2)
+  assert.equal(posts[1].payload.connected, false)
+  assert.match(posts[1].payload.error, /^no data from the board server at 127\.0\.0\.1:8519 for 45 s/)
+  timers.advance(1000)  // first retry
+  await tick()
+  assert.equal(server.urls.length, 2, 'reconnected')
+  w.stop()
+  timers.advance(STREAM_SILENCE_MS * 2)
+  await tick()
+  assert.equal(posts.filter((p) => p.payload.connected === false).length, 1, 'a stopped watcher reports nothing')
+})
+
+test('the compact panel\'s watcher reports a refused connection by its cause', async () => {
+  const timers = fakeTimers()
+  const posts: { event: string; payload: any }[] = []
+  const orca = { panels: { post: (event: string, payload: any) => posts.push({ event, payload }) } }
+  const w = new Watcher(orca as any, parseSources(`Local = ${BASE}`)[0], { fetch: (async () => { throw refused() }) as typeof fetch, timers })
+  w.watch('active')
+  await tick()
+  assert.equal(posts[0].payload.connected, false)
+  assert.match(posts[0].payload.error, /^Orca Board is not running at 127\.0\.0\.1:8519/)
+  w.stop()
 })

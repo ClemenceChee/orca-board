@@ -12,7 +12,9 @@ asserts nothing about its content, and checks that the live file's mtime and siz
 """
 
 import ast
+import contextlib
 import http.client
+import io
 import json
 import os
 import queue
@@ -26,6 +28,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from urllib.parse import quote
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -566,6 +569,33 @@ class SSETests(unittest.TestCase):
             self.assertIn("message", got)
             self.assertTrue(all(m["run_id"] == F.RUN_DONE for m in got["message"]))
             self.assertEqual([m["sequence"] for m in got["message"]][:4], [1, 2, 3, 4])
+        finally:
+            conn.close()
+
+    def test_stream_open_and_close_are_logged_with_the_count(self):
+        count = server.StreamCount(16)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"ORCA_BOARD_LOG": "1"}), contextlib.redirect_stderr(err):
+            self.assertEqual(count.change(1, "127.0.0.1", "opened"), 1)
+            self.assertEqual(count.change(1, "127.0.0.1", "opened, source Remote"), 2)
+            self.assertEqual(count.change(-1, "127.0.0.1", "closed"), 1)
+        self.assertEqual(err.getvalue().splitlines(), [
+            "127.0.0.1 - event stream opened (1 of 16 open)",
+            "127.0.0.1 - event stream opened, source Remote (2 of 16 open)",
+            "127.0.0.1 - event stream closed (1 of 16 open)",
+        ])
+        quiet = io.StringIO()
+        env = {k: v for k, v in os.environ.items() if k != "ORCA_BOARD_LOG"}
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stderr(quiet):
+            self.assertEqual(count.change(-1, "127.0.0.1", "closed"), 0)
+        self.assertEqual(quiet.getvalue(), "", "quiet without ORCA_BOARD_LOG")
+        # A real stream through the server is counted while it is open (it is counted down when the server
+        # notices the client left, which can take until the next ping).
+        sse_server = next(h for h in STATE["servers"] if h.server_address[1] == STATE["sse_port"])
+        conn, events = self._open_stream("/api/events?run=all")
+        try:
+            self.assertEqual(events.get(timeout=SSE_WAIT)[0], "hello")
+            self.assertGreaterEqual(sse_server.stream_count.open, 1)
         finally:
             conn.close()
 
