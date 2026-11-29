@@ -3,7 +3,7 @@
 For anyone installing Orca Board on Linux, macOS or Windows. The board is one Python package with no dependencies;
 every install method below gives you the same `orca-board` command.
 
-You need Python 3.11 or newer and an Orca install that has run at least one orchestration.
+You need Python 3.9 or newer (the Python that comes with the macOS Command Line Tools works) and an Orca install that has run at least one orchestration.
 
 ## Where the board looks for Orca's database
 
@@ -64,7 +64,8 @@ orca-board
 ```
 
 uv and pipx are both in Homebrew: `brew install uv` or `brew install pipx`, then `pipx ensurepath`. The Python that
-ships with the Xcode command-line tools may be older than 3.11; `uv` fetches a suitable Python by itself.
+comes with the macOS Command Line Tools (`/usr/bin/python3`, 3.9) works; without them, `uv` fetches a Python by
+itself.
 
 Without uv or pipx:
 
