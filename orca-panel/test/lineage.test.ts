@@ -95,7 +95,7 @@ test('the compact overview fetches each source on its own; a failing source only
     assert.equal(seen.length, 2, 'a refused address is never fetched')
     const remote = o.sources[1].snapshot
     if (remote.ok) throw new Error('expected an error')
-    assert.match(remote.error, /not reachable at https:\/\/down\.example\.ts\.net.*Settings → Plugins → Orca Board → Board sources/)
+    assert.match(remote.error, /not reachable at https:\/\/down\.example\.ts\.net.*Settings → Plugins → Podwatch → Board sources/)
     // one tree item per source, keys kept apart, the failing source labelled unreachable with its address
     const tree = sourceTree(o.sources, { s1: true })
     assert.deepEqual(tree.map((t) => [t.key, t.label, t.description?.split(' · ')[0]]), [

@@ -46,9 +46,9 @@ async function mountBoard(win, pageUrl) {
 
 if (typeof window !== 'undefined' && window.document) {
   mountBoard(window, new URL(BOARD_PAGE, window.location.href).href).catch((err) => {
-    console.error('Orca Board:', err)
+    console.error('Podwatch:', err)
     const p = document.createElement('p')
-    p.textContent = 'Orca Board could not start: ' + err.message
+    p.textContent = 'Podwatch could not start: ' + err.message
     document.body.appendChild(p)
   })
 }

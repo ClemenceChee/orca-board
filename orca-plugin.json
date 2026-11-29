@@ -2,9 +2,9 @@
   "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
   "id": "board-panel",
-  "name": "Orca Board",
+  "name": "Podwatch",
   "version": "0.4.3",
-  "description": "The Orca Board inside Orca: the live task tree, workers, gates, messages and replay of orchestration runs, read from this desktop's own Orca (no server needed) and from any number of board servers, as a sidebar panel and as a .orcaboard tab.",
+  "description": "Watch your pod of Orca agents work: the live task tree, workers, gates, messages and replay of orchestration runs, read from this desktop's own Orca (no server needed) and from any number of board servers, as a sidebar panel and as a .orcaboard tab.",
   "author": {
     "name": "Contextum AI & Data Solutions GmbH"
   },
@@ -13,7 +13,7 @@
   "icon": "docs/plugin/icon.png",
   "cover": {
     "path": "docs/plugin/cover.png",
-    "alt": "Orca Board: the live task tree of an orchestration run, with the run rail, stats strip and health flags"
+    "alt": "Podwatch: the live task tree of an orchestration run, with the run rail, stats strip and health flags"
   },
   "screenshots": [
     {
@@ -47,14 +47,14 @@
     "panels": [
       {
         "id": "board",
-        "title": "Orca Board",
+        "title": "Podwatch",
         "icon": "layers",
         "entry": "orca_board/static/index.html",
         "ui": "html"
       },
       {
         "id": "compact",
-        "title": "Orca Board (compact)",
+        "title": "Podwatch (compact)",
         "icon": "blocks",
         "entry": "orca-panel/src/panel.tsx",
         "ui": "components"
@@ -63,7 +63,7 @@
     "customEditors": [
       {
         "id": "board",
-        "title": "Orca Board",
+        "title": "Podwatch",
         "extensions": [
           ".orcaboard"
         ],

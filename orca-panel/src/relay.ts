@@ -66,7 +66,7 @@ const refuse = (message: string) => new RelayError('invalid_params', message)
 
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
 /** Where the person changes the sources, named in every error that is about an address. */
-export const SETTINGS_PATH = 'Settings → Plugins → Orca Board → Board sources'
+export const SETTINGS_PATH = 'Settings → Plugins → Podwatch → Board sources'
 export const ADDRESS_RULE = 'use http://127.0.0.1:<port> (or localhost, [::1]) or https://<host name>, with no path'
 /** The same for a Board sources entry, which may also be `local`. */
 export const SOURCE_RULE = 'use local (this desktop\'s own Orca data), http://127.0.0.1:<port> (or localhost, [::1]) or https://<host name>, with no path'

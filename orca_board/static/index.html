@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Orca Board</title>
+<title>Podwatch</title>
 <link rel="icon" href="data:,">
 <style>
 :root {
@@ -361,7 +361,7 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
 </head>
 <body>
 <header>
-  <div class="brand">Orca Board</div>
+  <div class="brand">Podwatch</div>
   <div id="runTitle"></div>
   <div id="runSrc" hidden></div>
   <div class="spacer"></div>
@@ -1085,7 +1085,7 @@ function boardTransport(win, relay) {
         const want = cfg.source.toLowerCase();
         const hit = list.filter((s) => String(s.label).toLowerCase() === want || s.id === cfg.source);
         list = hit.length ? hit : [{ id: 'missing', label: cfg.source, address: null,
-          error: 'no board source named "' + cfg.source + '" in Settings → Plugins → Orca Board → Board sources' }];
+          error: 'no board source named "' + cfg.source + '" in Settings → Plugins → Podwatch → Board sources' }];
       }
     }
     for (const s of list) {
@@ -2201,7 +2201,7 @@ function probeHealth() {
 // local source instead, when this Orca can run it).
 // Offered when net.localHint() says so: a Board sources line for a server here that never answered, where the
 // plugin could read this desktop itself.
-const LOCAL_HINT = 'Or switch Board sources to This desktop = local (no server needed): Settings → Plugins → Orca Board → Board sources.';
+const LOCAL_HINT = 'Or switch Board sources to This desktop = local (no server needed): Settings → Plugins → Podwatch → Board sources.';
 function showNoServer() {
   if (S.run) return;
   const box = $('#empty');

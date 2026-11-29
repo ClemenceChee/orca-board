@@ -125,7 +125,7 @@ export async function fetchOverview(sources: BoardSource[], choice: string, fetc
     const view = { id: source.id, label: source.label, address: source.address }
     if (!source.address) return { ...view, snapshot: { ok: false, baseUrl: '', error: `${source.label}: ${source.error}` } }
     const run = picked.source === source.id ? picked.run : 'active'
-    const where = { address: source.address, label: source.label, fix: 'change it in Settings → Plugins → Orca Board → Board sources' }
+    const where = { address: source.address, label: source.label, fix: 'change it in Settings → Plugins → Podwatch → Board sources' }
     return { ...view, snapshot: await fetchSnapshot(where, run, fetchFn) }
   }))
   return { sources: views }
@@ -187,7 +187,7 @@ export class Watcher {
     this.abort = abort
     const url = `${this.source.address}/api/events?run=${encodeURIComponent(this.run === 'active' ? 'all' : this.run)}`
     const source = this.source.id
-    const where = { address: this.source.address!, label: this.source.label, fix: 'change it in Settings → Plugins → Orca Board → Board sources' }
+    const where = { address: this.source.address!, label: this.source.label, fix: 'change it in Settings → Plugins → Podwatch → Board sources' }
     // No byte for STREAM_SILENCE_MS (three missed pings): end the stream and reconnect, as after an error.
     let quiet = false
     let reader: ReadableStreamDefaultReader<Uint8Array> | null = null

@@ -17,14 +17,15 @@ the data differs: the plugin reads this desktop's Orca itself, and any other Orc
 
 ## What the plugin adds
 
-The plugin installs as `board-panel` (shown as **Orca Board**). It adds:
+The plugin installs as `board-panel` and is listed as **Podwatch** (its name in Orca's plugin directory; Orca keeps
+names starting with "Orca" for its own plugins). It adds:
 
-- **Orca Board**, a right-sidebar panel with the full board.
-- **Orca Board (compact)**, a right-sidebar panel with a compact tree drawn with Orca's own controls: one section
+- **Podwatch**, a right-sidebar panel with the full board.
+- **Podwatch (compact)**, a right-sidebar panel with a compact tree drawn with Orca's own controls: one section
   per board source, each with the coordinator, tasks, workers, gates, counts and the newest message subjects. Handy
   when the sidebar is narrow.
 - **An editor for `.orcaboard` files**: open such a file and the full board fills a main-area tab.
-- **A setting, Board sources** (Settings → Plugins → Orca Board): where the board reads runs from. The default,
+- **A setting, Board sources** (Settings → Plugins → Podwatch): where the board reads runs from. The default,
   `This desktop = local`, is this desktop's own Orca, read by the plugin itself. See [Board sources](#board-sources).
 
 ## Requirements
@@ -48,9 +49,9 @@ The plugin installs as `board-panel` (shown as **Orca Board**). It adds:
   ```text
   Runs its own code in a separate Node.js process on the Orca host, with your user account's access to that machine.
     - Read and change the plugin's own settings
-    adds panels: Orca Board
-    adds panels: Orca Board (compact)
-    adds customEditors: Orca Board
+    adds panels: Podwatch
+    adds panels: Podwatch (compact)
+    adds customEditors: Podwatch
   ```
 
   Nothing else: no storage, terminals, agents or workspace access.
@@ -126,7 +127,7 @@ Load a regular clone, not a Git worktree. A folder counts every file in it excep
 
 ## Board sources
 
-Where the board reads runs from. List the sources in **Settings → Plugins → Orca Board → Board sources**, one per
+Where the board reads runs from. List the sources in **Settings → Plugins → Podwatch → Board sources**, one per
 line as `label = address`:
 
 ```text
@@ -172,7 +173,7 @@ A board server must accept the address you reach it by: for anything other than 
 The plugin never rewrites your setting. If Board sources holds the 0.3 default, `This desktop = http://127.0.0.1:8510`
 (or another `http://127.0.0.1:<port>` line), the plugin keeps reading that board server, as before. When that is
 the only source and nothing has ever answered there, the setup card (or the empty board) adds one line: **Or switch Board sources to This desktop = local
-(no server needed): Settings → Plugins → Orca Board → Board sources.** It appears only when this Orca can run the
+(no server needed): Settings → Plugins → Podwatch → Board sources.** It appears only when this Orca can run the
 built-in reader, never for a remote `https` source or after a fallback. To switch, open **Settings → Plugins → Orca
 Board → Board sources** and change the line to `This desktop = local` (or clear the setting to get the default); stop
 the server if nothing else needs it. Other lines, such as remote boards, stay as they are.
@@ -191,7 +192,7 @@ the server if nothing else needs it. Other lines, such as remote boards, stay as
 
 ### In the right sidebar
 
-Open the right sidebar and pick **Orca Board** (the full board) or **Orca Board (compact)**. The full board opens the
+Open the right sidebar and pick **Podwatch** (the full board) or **Podwatch (compact)**. The full board opens the
 most recently active run across all sources. Its run rail lists the runs of every source under the source's label
 and status; pick a run and the board draws it, follows it live and replays it from that source. The stats strip and
 the side panel belong to the selected run. In a narrow sidebar the runs and the stats become scrolling strips, so the
@@ -235,7 +236,7 @@ address in **Board sources** must be one the desktop can reach.
 2. Put HTTPS in front of it on that host, bound to the VPN only: for example your VPN's HTTPS serve feature (Tailscale
    Serve publishes a local port as `https://<machine>.<tailnet>.ts.net`), or a reverse proxy you already run with a
    certificate. The proxy must not buffer the event stream; see [remote access](remote-access.md#private-vpn).
-3. In Orca, set **Settings → Plugins → Orca Board → Board sources** to that address, for example
+3. In Orca, set **Settings → Plugins → Podwatch → Board sources** to that address, for example
    `Build server = https://board.example.ts.net`.
 
 The address stays the same whatever Orca does with ports, and it works for every workspace on that host. Keep the

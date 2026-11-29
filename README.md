@@ -1,4 +1,7 @@
-# Orca Board
+# Podwatch (Orca Board)
+
+> In Orca's plugin directory this is **Podwatch**: Orca keeps names that start with "Orca" for its own plugins.
+> The Python package, the `orca-board` command and this repository keep the name Orca Board.
 
 **See every Orca orchestration run live, as one tree of coordinators, workers, tasks, messages and decision gates, without ever writing to Orca.**
 

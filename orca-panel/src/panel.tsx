@@ -1,4 +1,4 @@
-// Orca Board (compact) as a sidebar panel: for every board source in the plugin's "Board sources"
+// Podwatch (compact) as a sidebar panel: for every board source in the plugin's "Board sources"
 // setting, a lineage tree (source → coordinator → task → worker → sub-worker, with decision gates)
 // of its newest or chosen run, plus the newest messages. Orca's components panels cannot frame a web
 // page, so this draws the tree itself from what src/worker.ts reads from each board server's API.
@@ -27,7 +27,7 @@ import {
 import { collectKeys, sourceTree, statusTone } from './lineage'
 import type { BoardOverview } from './protocol'
 
-const SETTINGS_PATH = 'Settings → Plugins → Orca Board → Board sources'
+const SETTINGS_PATH = 'Settings → Plugins → Podwatch → Board sources'
 /** The run the panel follows: "<source id>~<run id>", or "active" for each source's newest run. */
 const runChoice = atom('run', 'active', { persist: 'plugin' })
 const overview = atom<BoardOverview | null>(null)
@@ -59,7 +59,7 @@ export default function Panel() {
   const data = read(overview)
   const choice = read(runChoice)
   const liveBy = read(live)
-  if (data === null) return <Spinner label="Loading the Orca Board" />
+  if (data === null) return <Spinner label="Loading Podwatch" />
   const reachable = data.sources.filter((s) => s.snapshot.ok)
   const failed = data.sources.filter((s) => !s.snapshot.ok)
   const options = [
