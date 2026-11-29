@@ -1,0 +1,250 @@
+{
+  "endpoint": "/api/events",
+  "request": "/api/events?run=run_a1a1a1a1a1a1",
+  "status": 200,
+  "fake_token_parts": [
+    "gh",
+    "p_",
+    "A1b2C3d4E5f6G7h8I9j0",
+    "K1l2M3n4O5p6Q7r8"
+  ],
+  "writes": [
+    [
+      "INSERT INTO messages (id, run_id, sequence, type, priority, from_handle, to_handle, thread_id, subject, body, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+      [
+        "msg_000000000019",
+        "run_a1a1a1a1a1a1",
+        19,
+        "worker_done",
+        "normal",
+        "dispatch:ctx_a00000000003",
+        "run:run_a1a1a1a1a1a1",
+        null,
+        "UI done",
+        "Done. Pushed with GH_TOKEN={FAKE_TOKEN}",
+        "2026-01-05 10:00:00"
+      ]
+    ],
+    [
+      "INSERT INTO message_dispatch_provenance VALUES (?, ?, ?)",
+      [
+        "msg_000000000019",
+        "ctx_a00000000003",
+        "task_a00000000003"
+      ]
+    ],
+    [
+      "UPDATE tasks SET status = 'completed', result = 'UI live.', completed_at = ? WHERE id = ?",
+      [
+        "2026-01-05 10:00:01",
+        "task_a00000000003"
+      ]
+    ],
+    [
+      "UPDATE dispatch_contexts SET status = 'completed', completed_at = ? WHERE id = ?",
+      [
+        "2026-01-05T10:00:01.000Z",
+        "ctx_a00000000003"
+      ]
+    ],
+    [
+      "UPDATE worker_dispatches SET state = 'succeeded', stage = 'settled', updated_at = ? WHERE dispatch_id = ?",
+      [
+        "2026-01-05 10:00:02",
+        "ctx_a00000000003"
+      ]
+    ],
+    [
+      "UPDATE decision_gates SET status = 'resolved', resolution = 'Tokens', resolved_at = ? WHERE id = ?",
+      [
+        "2026-01-05 10:00:03",
+        "gate_a00000000002"
+      ]
+    ]
+  ],
+  "events": [
+    {
+      "event": "hello",
+      "data": {
+        "cursor": {
+          "message_seq": 18,
+          "task_ts": "2025-06-01 09:50:00",
+          "dispatch_ts": "2025-06-01 09:58:00",
+          "gate_ts": "2025-06-01 09:57:00"
+        }
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "msg_000000000019",
+        "run_id": "run_a1a1a1a1a1a1",
+        "sequence": 19,
+        "type": "worker_done",
+        "priority": "normal",
+        "from_handle": "dispatch:ctx_a00000000003",
+        "to_handle": "run:run_a1a1a1a1a1a1",
+        "from": {
+          "kind": "dispatch",
+          "id": "ctx_a00000000003"
+        },
+        "to": {
+          "kind": "coordinator",
+          "id": "run_a1a1a1a1a1a1"
+        },
+        "dispatch_id": "ctx_a00000000003",
+        "task_id": "task_a00000000003",
+        "thread_id": null,
+        "subject": "UI done",
+        "body": "Done. Pushed with GH_TOKEN=[redacted:github-token]",
+        "body_truncated": false,
+        "created_at": "2026-01-05 10:00:00"
+      }
+    },
+    {
+      "event": "task",
+      "data": {
+        "id": "task_a00000000003",
+        "run_id": "run_a1a1a1a1a1a1",
+        "parent_id": "task_a00000000001",
+        "title": "Catalogue UI",
+        "display_name": "Catalogue UI",
+        "status": "completed",
+        "deps": [
+          "task_a00000000002"
+        ],
+        "spec": "List and filter widgets.",
+        "result": "UI live.",
+        "created_at": "2025-06-01 09:03:00",
+        "completed_at": "2026-01-05 10:00:01"
+      }
+    },
+    {
+      "event": "dispatch",
+      "data": {
+        "id": "ctx_a00000000003",
+        "run_id": "run_a1a1a1a1a1a1",
+        "task_id": "task_a00000000003",
+        "status": "completed",
+        "state": "succeeded",
+        "stage": "settled",
+        "last_error": null,
+        "worktree_id": "catalogue/ui",
+        "terminal_handle": "term_00000000-0000-4000-8000-000000000003",
+        "assignee_handle": "term_00000000-0000-4000-8000-000000000003",
+        "creator_dispatch_id": null,
+        "retry_of_dispatch_id": "ctx_a00000000002",
+        "depth": 1,
+        "agent": "claude",
+        "model": "synthetic-model-1",
+        "presence": "working",
+        "presence_at": "2025-06-01 09:55:00",
+        "dispatched_at": "2025-06-01 09:21:02",
+        "completed_at": "2026-01-05T10:00:01.000Z",
+        "created_at": "2025-06-01 09:21:00",
+        "updated_at": "2026-01-05 10:00:02"
+      }
+    },
+    {
+      "event": "gate",
+      "data": {
+        "id": "gate_a00000000002",
+        "run_id": "run_a1a1a1a1a1a1",
+        "task_id": "task_a00000000004",
+        "question": "Design tokens or plain CSS?",
+        "options": [
+          "Tokens",
+          "Plain CSS"
+        ],
+        "status": "resolved",
+        "resolution": "Tokens",
+        "created_at": "2025-06-01 09:57:00",
+        "resolved_at": "2026-01-05 10:00:03"
+      }
+    },
+    {
+      "event": "run",
+      "data": {
+        "id": "run_a1a1a1a1a1a1",
+        "objective": "Synthetic: build a widget catalogue",
+        "coordinator_handle": "term_00000000-0000-4000-8000-0000000000a1",
+        "coordinator_handles": [
+          "term_00000000-0000-4000-8000-0000000000a1",
+          "term_00000000-0000-4000-8000-0000000000a2"
+        ],
+        "created_at": "2025-06-01 09:00:00",
+        "updated_at": "2025-06-01 10:00:00",
+        "task_counts": {
+          "completed": 3,
+          "dispatched": 1,
+          "failed": 1,
+          "pending": 1,
+          "ready": 1
+        },
+        "active_workers": 1,
+        "pending_gates": 0,
+        "last_activity": "2026-01-05 10:00:00"
+      }
+    },
+    {
+      "event": "stats",
+      "data": {
+        "tasks": {
+          "total": 7,
+          "by_status": {
+            "completed": 3,
+            "dispatched": 1,
+            "failed": 1,
+            "pending": 1,
+            "ready": 1
+          },
+          "done": 3,
+          "failed": 1
+        },
+        "workers": {
+          "total": 5,
+          "active": 1,
+          "by_state": {
+            "succeeded": 3,
+            "failed": 1,
+            "ready": 1
+          },
+          "by_agent": {
+            "claude": 3,
+            "codex": 1,
+            "unknown": 1
+          },
+          "retries": 1,
+          "spawned": 1
+        },
+        "messages": {
+          "total": 15,
+          "by_type": {
+            "decision_gate": 1,
+            "dispatch": 5,
+            "escalation": 1,
+            "heartbeat": 2,
+            "question": 1,
+            "status": 2,
+            "worker_done": 3
+          }
+        },
+        "gates": {
+          "total": 2,
+          "pending": 0,
+          "resolved": 2,
+          "median_resolve_s": 9417766
+        },
+        "time": {
+          "started_at": "2025-06-01 09:00:00",
+          "last_activity": "2026-01-05 10:00:03",
+          "elapsed_s": 18838803,
+          "idle_s": "<now>",
+          "first_dispatch_s": 605,
+          "median_task_s": 2700,
+          "median_worker_s": 1167
+        }
+      }
+    }
+  ]
+}

@@ -1,7 +1,9 @@
 """All SQL for Orca Board. SELECT-only, read-only.
 
-This is the one module that knows Orca's schema. An Orca upgrade that renames a column means fixing
-this file (and REQUIRED_COLUMNS) and nothing else.
+This is the one module that knows Orca's schema. The queries themselves live in ``orca_board/sql/*.sql``,
+one per file, loaded once at import (``SQL``); this module adds the few clauses that vary per call (run,
+since and id filters, ORDER BY) and shapes the rows. The plugin's Node reader runs the same files, so an
+Orca upgrade that renames a column means fixing those files (and REQUIRED_COLUMNS) and nothing else.
 
 Read-only is enforced three ways:
   1. the database is opened as ``file:///<absolute path>?mode=ro`` with ``uri=True`` (SQLite refuses writes),
@@ -18,6 +20,7 @@ import json
 import os
 import re
 import sqlite3
+from importlib.resources import files
 from pathlib import Path, PurePath
 from urllib.parse import quote
 
@@ -44,9 +47,38 @@ REQUIRED_COLUMNS = {
 }
 
 
-def _norm(col):
-    """SQL expression that normalises a timestamp column of either stored format."""
-    return "strftime('%Y-%m-%d %H:%M:%f', {})".format(col)
+# --------------------------------------------------------------------------------------------- queries
+
+SQL_NAMES = (
+    "now", "norm_ts", "table_columns", "run_summary", "tasks", "dispatches", "gates", "messages", "cursor",
+    "resolver_terminals", "resolver_assignees", "resolver_coordinators",
+    "stats_task_status", "stats_task_durations", "stats_workers", "stats_message_types", "stats_gates",
+    "stats_time", "seconds_between", "run_exists",
+    "profile_window", "profile_window_runs", "profile_dispatch_rows", "profile_group_stats", "profile_fanout",
+    "profile_heartbeat_gaps",
+)
+
+
+def sql_text(raw):
+    """The query in the text of one .sql file: the leading ``--`` header lines dropped, then stripped."""
+    lines = raw.replace("\r\n", "\n").split("\n")
+    while lines and lines[0].startswith("--"):
+        lines.pop(0)
+    return "\n".join(lines).strip()
+
+
+def _load(name):
+    return sql_text(files(__package__).joinpath("sql", name + ".sql").read_text(encoding="utf-8"))
+
+
+SQL = {name: _load(name) for name in SQL_NAMES}
+
+# The clauses appended to the queries above. Comparisons and ordering use the normalised timestamp
+# (strftime, see the module docstring), the same expression the .sql files use.
+ORDER_RUNS = " ORDER BY strftime('%Y-%m-%d %H:%M:%f', r.created_at) DESC, r.id DESC"
+ORDER_TASKS = " ORDER BY strftime('%Y-%m-%d %H:%M:%f', t.created_at), t.rowid"
+ORDER_DISPATCHES = " ORDER BY strftime('%Y-%m-%d %H:%M:%f', dc.created_at), dc.rowid"
+ORDER_GATES = " ORDER BY strftime('%Y-%m-%d %H:%M:%f', g.created_at), g.rowid"
 
 
 # --------------------------------------------------------------------------------------------- connect
@@ -83,7 +115,7 @@ def missing_columns(conn):
     """`table.column` names from REQUIRED_COLUMNS that the live schema lacks."""
     missing = []
     for table, cols in REQUIRED_COLUMNS.items():
-        have = {r["name"] for r in conn.execute("SELECT name FROM pragma_table_info(?)", (table,))}
+        have = {r["name"] for r in conn.execute(SQL["table_columns"], (table,))}
         if not have:
             missing.append(table)
             continue
@@ -92,7 +124,7 @@ def missing_columns(conn):
 
 
 def now(conn):
-    return conn.execute("SELECT strftime('%Y-%m-%d %H:%M:%S', 'now')").fetchone()[0]
+    return conn.execute(SQL["now"]).fetchone()[0]
 
 
 # --------------------------------------------------------------------------------------------- helpers
@@ -119,26 +151,6 @@ def _run_filter(run_id, alias):
 
 # --------------------------------------------------------------------------------------------- runs
 
-_RUN_SQL = """
-SELECT r.id, r.objective, r.coordinator_handle, r.created_at, r.updated_at,
-       (SELECT json_group_array(h.terminal_handle)
-          FROM (SELECT terminal_handle FROM run_coordinator_handles
-                 WHERE run_id = r.id ORDER BY first_bound_at) h) AS coordinator_handles,
-       (SELECT json_group_object(status, n)
-          FROM (SELECT status, count(*) AS n FROM tasks WHERE run_id = r.id GROUP BY status)) AS task_counts,
-       (SELECT count(*) FROM dispatch_contexts dc
-          JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
-         WHERE dc.run_id = r.id AND wd.state IN ('starting', 'ready', 'stopping')) AS active_workers,
-       (SELECT count(*) FROM decision_gates g
-         WHERE g.run_id = r.id AND g.status = 'pending') AS pending_gates,
-       (SELECT max(t) FROM (
-            SELECT max({m}) AS t FROM messages m WHERE m.run_id = r.id
-            UNION ALL SELECT max({t}) FROM tasks t WHERE t.run_id = r.id
-            UNION ALL SELECT max({d}) FROM dispatch_contexts d WHERE d.run_id = r.id)) AS last_activity
-  FROM runs r
-""".format(m=_norm("m.created_at"), t=_norm("t.created_at"), d=_norm("d.created_at"))
-
-
 def _run(row):
     return {
         "id": row["id"],
@@ -156,12 +168,12 @@ def _run(row):
 
 def runs(conn):
     """Every run, newest created_at first."""
-    rows = conn.execute(_RUN_SQL + " ORDER BY " + _norm("r.created_at") + " DESC, r.id DESC")
+    rows = conn.execute(SQL["run_summary"] + ORDER_RUNS)
     return [_run(r) for r in rows]
 
 
 def run(conn, run_id):
-    row = conn.execute(_RUN_SQL + " WHERE r.id = ?", (run_id,)).fetchone()
+    row = conn.execute(SQL["run_summary"] + " WHERE r.id = ?", (run_id,)).fetchone()
     return _run(row) if row else None
 
 
@@ -174,15 +186,6 @@ def active_run_id(conn):
 
 
 # --------------------------------------------------------------------------------------------- tasks
-
-_TASK_SQL = """
-SELECT t.id, t.run_id, t.parent_id, t.task_title, t.display_name, t.status, t.deps, t.spec, t.result,
-       t.created_at, t.completed_at,
-       max(coalesce({c}, ''), coalesce({k}, '')) AS change_ts
-  FROM tasks t
- WHERE 1 = 1
-""".format(c=_norm("t.created_at"), k=_norm("t.completed_at"))
-
 
 def _task(row):
     deps = _json(row["deps"])
@@ -212,7 +215,7 @@ def tasks_since(conn, run_id, since_ts):
 
 
 def _tasks(conn, run_id, since_ts, ids):
-    sql, args = _TASK_SQL, []
+    sql, args = SQL["tasks"], []
     f, a = _run_filter(run_id, "t")
     sql += f
     args += a
@@ -225,30 +228,11 @@ def _tasks(conn, run_id, since_ts, ids):
     if since_ts is not None:
         sql += " AND change_ts >= ?"
         args.append(since_ts)
-    sql += " ORDER BY " + _norm("t.created_at") + ", t.rowid"
+    sql += ORDER_TASKS
     return [(_task(r), r["change_ts"]) for r in conn.execute(sql, args)]
 
 
 # --------------------------------------------------------------------------------------------- dispatches
-
-_DISPATCH_SQL = """
-SELECT dc.id, dc.run_id, dc.task_id, dc.status, wd.state, wd.stage, wd.last_error, wd.worktree_id,
-       wd.agent_terminal_handle, dc.assignee_handle, dc.creator_dispatch_id, dc.retry_of_dispatch_id,
-       dc.depth,
-       json_extract(wd.start_options, '$.launch.effective.agent') AS agent,
-       coalesce(json_extract(wd.start_options, '$.launch.effective.model'), df.model) AS model,
-       wp.presence, wp.updated_at AS presence_at,
-       dc.dispatched_at, dc.completed_at, dc.created_at, wd.updated_at,
-       max(coalesce({a}, ''), coalesce({b}, ''), coalesce({c}, ''), coalesce({d}, ''),
-           coalesce({e}, '')) AS change_ts
-  FROM dispatch_contexts dc
-  LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
-  LEFT JOIN worker_dock_facts df ON df.dispatch_id = dc.id
-  LEFT JOIN worker_presence wp ON wp.dispatch_id = dc.id
- WHERE 1 = 1
-""".format(a=_norm("dc.created_at"), b=_norm("dc.dispatched_at"), c=_norm("dc.completed_at"),
-           d=_norm("wd.updated_at"), e=_norm("wp.updated_at"))
-
 
 def _dispatch(row):
     return {
@@ -287,26 +271,18 @@ def dispatches_since(conn, run_id, since_ts):
 
 
 def _dispatches(conn, run_id, since_ts):
-    sql, args = _DISPATCH_SQL, []
+    sql, args = SQL["dispatches"], []
     f, a = _run_filter(run_id, "dc")
     sql += f
     args += a
     if since_ts is not None:
         sql += " AND change_ts >= ?"
         args.append(since_ts)
-    sql += " ORDER BY " + _norm("dc.created_at") + ", dc.rowid"
+    sql += ORDER_DISPATCHES
     return [(_dispatch(r), r["change_ts"]) for r in conn.execute(sql, args)]
 
 
 # --------------------------------------------------------------------------------------------- gates
-
-_GATE_SQL = """
-SELECT g.id, g.run_id, g.task_id, g.question, g.options, g.status, g.resolution, g.created_at,
-       g.resolved_at, max(coalesce({c}, ''), coalesce({r}, '')) AS change_ts
-  FROM decision_gates g
- WHERE 1 = 1
-""".format(c=_norm("g.created_at"), r=_norm("g.resolved_at"))
-
 
 def _gate(row):
     options = _json(row["options"])
@@ -334,14 +310,14 @@ def gates_since(conn, run_id, since_ts):
 
 
 def _gates(conn, run_id, since_ts):
-    sql, args = _GATE_SQL, []
+    sql, args = SQL["gates"], []
     f, a = _run_filter(run_id, "g")
     sql += f
     args += a
     if since_ts is not None:
         sql += " AND change_ts >= ?"
         args.append(since_ts)
-    sql += " ORDER BY " + _norm("g.created_at") + ", g.rowid"
+    sql += ORDER_GATES
     return [(_gate(r), r["change_ts"]) for r in conn.execute(sql, args)]
 
 
@@ -352,18 +328,13 @@ class Resolver:
 
     def __init__(self, conn):
         self.term_dispatch = {}
-        for r in conn.execute("SELECT dispatch_id, agent_terminal_handle FROM worker_dispatches"
-                              " WHERE agent_terminal_handle IS NOT NULL ORDER BY updated_at"):
+        for r in conn.execute(SQL["resolver_terminals"]):
             self.term_dispatch[r[1]] = r[0]
         self.assignee_dispatch = {}
-        for r in conn.execute("SELECT id, assignee_handle FROM dispatch_contexts"
-                              " WHERE assignee_handle IS NOT NULL ORDER BY created_at"):
+        for r in conn.execute(SQL["resolver_assignees"]):
             self.assignee_dispatch[r[1]] = r[0]
         self.term_runs = {}
-        for r in conn.execute("SELECT run_id, terminal_handle FROM run_coordinator_handles"
-                              " WHERE terminal_handle IS NOT NULL"
-                              " UNION SELECT id, coordinator_handle FROM runs"
-                              " WHERE coordinator_handle IS NOT NULL"):
+        for r in conn.execute(SQL["resolver_coordinators"]):
             self.term_runs.setdefault(r[1], set()).add(r[0])
 
     def resolve(self, handle, run_id=None):
@@ -385,15 +356,6 @@ class Resolver:
 
 
 # --------------------------------------------------------------------------------------------- messages
-
-_MSG_SQL = """
-SELECT m.id, m.run_id, m.sequence, m.type, m.priority, m.from_handle, m.to_handle, m.thread_id,
-       m.subject, m.body, m.created_at, p.dispatch_id AS prov_dispatch_id, p.task_id AS prov_task_id
-  FROM messages m
-  LEFT JOIN message_dispatch_provenance p ON p.message_id = m.id
- WHERE 1 = 1
-"""
-
 
 def _message(row, resolver):
     body = row["body"] or ""
@@ -421,7 +383,7 @@ def _message(row, resolver):
 def messages(conn, run_id=None, after_seq=None, last_n=None, resolver=None):
     """Messages ordered by sequence (oldest first). last_n keeps only the newest N."""
     resolver = resolver or Resolver(conn)
-    sql, args = _MSG_SQL, []
+    sql, args = SQL["messages"], []
     f, a = _run_filter(run_id, "m")
     sql += f
     args += a
@@ -438,25 +400,10 @@ def messages(conn, run_id=None, after_seq=None, last_n=None, resolver=None):
 
 # --------------------------------------------------------------------------------------------- cursor
 
-_CURSOR_SQL = """
-SELECT (SELECT coalesce(max(sequence), 0) FROM messages) AS message_seq,
-       (SELECT max(max(coalesce({tc}, '')), max(coalesce({tk}, ''))) FROM tasks) AS task_ts,
-       (SELECT max(max(coalesce({dc}, '')), max(coalesce({dd}, '')), max(coalesce({dk}, '')))
-          FROM dispatch_contexts) AS dc_ts,
-       (SELECT max(coalesce({wu}, '')) FROM worker_dispatches) AS wd_ts,
-       (SELECT max(coalesce({pu}, '')) FROM worker_presence) AS wp_ts,
-       (SELECT max(max(coalesce({gc}, '')), max(coalesce({gr}, ''))) FROM decision_gates) AS gate_ts,
-       (SELECT max(max(coalesce({rc}, '')), max(coalesce({ru}, ''))) FROM runs) AS run_ts
-""".format(tc=_norm("created_at"), tk=_norm("completed_at"), dc=_norm("created_at"),
-           dd=_norm("dispatched_at"), dk=_norm("completed_at"), wu=_norm("updated_at"),
-           pu=_norm("updated_at"), gc=_norm("created_at"), gr=_norm("resolved_at"),
-           rc=_norm("created_at"), ru=_norm("updated_at"))
-
-
 def cursor(conn):
     """Current change cursors. Timestamps are normalised ('YYYY-MM-DD HH:MM:SS.fff'), '' when empty.
     'run_ts' is internal to the SSE loop; the API Cursor object carries the other four."""
-    r = conn.execute(_CURSOR_SQL).fetchone()
+    r = conn.execute(SQL["cursor"]).fetchone()
     return {
         "message_seq": r["message_seq"],
         "task_ts": r["task_ts"] or "",
@@ -470,7 +417,7 @@ def norm_ts(conn, value):
     """Normalise one stored timestamp the same way the SQL above does."""
     if value is None:
         return None
-    return conn.execute("SELECT strftime('%Y-%m-%d %H:%M:%f', ?)", (value,)).fetchone()[0]
+    return conn.execute(SQL["norm_ts"], (value,)).fetchone()[0]
 
 
 # --------------------------------------------------------------------------------------------- history
@@ -510,11 +457,6 @@ def history(conn, run_id):
 
 # --------------------------------------------------------------------------------------------- stats
 
-def _secs_between(a, b):
-    """SQL for whole seconds from timestamp a to b; julianday() reads both stored formats."""
-    return "CAST(round((julianday({b}) - julianday({a})) * 86400) AS INTEGER)".format(a=a, b=b)
-
-
 def _median(values):
     vals = sorted(v for v in values if v is not None and v >= 0)
     if not vals:
@@ -529,17 +471,10 @@ def stats(conn, run_id):
     one = lambda sql, args=(run_id,): conn.execute(sql, args).fetchone()
     pairs = lambda sql: {r[0]: r[1] for r in conn.execute(sql, (run_id,))}
 
-    by_status = pairs("SELECT status, count(*) FROM tasks WHERE run_id = ? GROUP BY status")
-    task_durs = [r[0] for r in conn.execute(
-        "SELECT " + _secs_between("created_at", "completed_at") + " FROM tasks"
-        " WHERE run_id = ? AND status = 'completed' AND completed_at IS NOT NULL", (run_id,))]
+    by_status = pairs(SQL["stats_task_status"])
+    task_durs = [r[0] for r in conn.execute(SQL["stats_task_durations"], (run_id,))]
 
-    workers = conn.execute(
-        "SELECT dc.id, dc.retry_of_dispatch_id, dc.creator_dispatch_id, wd.state,"
-        "       json_extract(wd.start_options, '$.launch.effective.agent') AS agent,"
-        "       " + _secs_between("coalesce(dc.dispatched_at, dc.created_at)", "dc.completed_at") + " AS dur"
-        "  FROM dispatch_contexts dc LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id"
-        " WHERE dc.run_id = ?", (run_id,)).fetchall()
+    workers = conn.execute(SQL["stats_workers"], (run_id,)).fetchall()
     by_state, by_agent = {}, {}
     for w in workers:
         st = w["state"] or "unknown"
@@ -547,27 +482,14 @@ def stats(conn, run_id):
         ag = w["agent"] or "unknown"
         by_agent[ag] = by_agent.get(ag, 0) + 1
 
-    by_type = pairs("SELECT type, count(*) FROM messages WHERE run_id = ? GROUP BY type")
-    gates = conn.execute(
-        "SELECT status, " + _secs_between("created_at", "resolved_at") + " AS dur"
-        "  FROM decision_gates WHERE run_id = ?", (run_id,)).fetchall()
+    by_type = pairs(SQL["stats_message_types"])
+    gates = conn.execute(SQL["stats_gates"], (run_id,)).fetchall()
 
-    t = one("SELECT r.created_at,"
-            "       (SELECT max(x) FROM (SELECT max({m}) AS x FROM messages WHERE run_id = r.id"
-            "          UNION ALL SELECT max({tc}) FROM tasks WHERE run_id = r.id"
-            "          UNION ALL SELECT max({tk}) FROM tasks WHERE run_id = r.id"
-            "          UNION ALL SELECT max({d}) FROM dispatch_contexts WHERE run_id = r.id"
-            "          UNION ALL SELECT max({g}) FROM decision_gates WHERE run_id = r.id)) AS last,"
-            "       (SELECT min({dd}) FROM dispatch_contexts WHERE run_id = r.id) AS first_dispatch,"
-            "       strftime('%Y-%m-%d %H:%M:%f', 'now') AS now"
-            "  FROM runs r WHERE r.id = ?".format(
-                m=_norm("created_at"), tc=_norm("created_at"), tk=_norm("completed_at"),
-                d=_norm("created_at"), g=_norm("coalesce(resolved_at, created_at)"),
-                dd=_norm("coalesce(dispatched_at, created_at)")))
+    t = one(SQL["stats_time"])
     if t is None:
         return None
-    # _secs_between renders julianday(b) before julianday(a), so the placeholders bind as (b, a).
-    secs = lambda a, b: one("SELECT " + _secs_between("?", "?"), (b, a))[0] if a and b else None
+    # seconds_between is julianday(?1) - julianday(?2), so the placeholders bind as (b, a).
+    secs = lambda a, b: one(SQL["seconds_between"], (b, a))[0] if a and b else None
 
     total_tasks = sum(by_status.values())
     active = sum(by_state.get(s, 0) for s in ACTIVE_STATES)
@@ -608,61 +530,18 @@ def title_pattern(title):
     return text or None
 
 
-_FAILED = "(dc.status = 'failed' OR wd.state = 'failed')"
-_FINISHED = ("(dc.completed_at IS NOT NULL OR dc.status IN ('completed', 'failed')"
-             " OR wd.state IN ('succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown'))")
+# The profile queries: profile_window (the CTE `win`) followed by one of the other profile_* files.
+# profile_dispatch_rows has a {scope} and profile_group_stats a {key} placeholder, replaced as text.
 
-# One row per dispatch of the runs in `win`: who ran it, the kind of task, whether it finished or
-# failed, and its run time in whole seconds when it finished well (dispatch start to completed_at).
-_DISPATCH_ROWS = """
-d AS (
-  SELECT dc.id, dc.run_id,
-         coalesce(json_extract(wd.start_options, '$.launch.effective.agent'), 'unknown') AS agent,
-         title_pattern(coalesce(t.task_title, t.display_name)) AS pattern,
-         coalesce(t.task_title, t.display_name) AS title,
-         {finished} AS finished, {failed} AS failed,
-         CASE WHEN dc.completed_at IS NOT NULL AND NOT {failed}
-              THEN {dur} END AS dur
-    FROM dispatch_contexts dc
-    LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
-    LEFT JOIN tasks t ON t.id = dc.task_id
-   WHERE dc.run_id IN (SELECT id FROM win){scope}
-)""".format(finished=_FINISHED, failed=_FAILED,
-            dur="CAST(round((julianday(dc.completed_at) - julianday(coalesce(dc.dispatched_at, dc.created_at)))"
-                " * 86400) AS INTEGER)", scope="{scope}")
 
-# Ranked durations per group, then the counts and the nearest-rank median and P95 of each group.
-_GROUP_STATS = """
-, ranked AS (
-  SELECT {key} AS k, dur, row_number() OVER (PARTITION BY {key} ORDER BY dur) AS rk,
-         count(*) OVER (PARTITION BY {key}) AS n
-    FROM d WHERE dur IS NOT NULL AND dur >= 0 AND {key} IS NOT NULL
-), pct AS (
-  SELECT k, max(n) AS samples,
-         max(CASE WHEN rk = (n + 1) / 2 THEN dur END) AS median_s,
-         max(CASE WHEN rk = (95 * n + 99) / 100 THEN dur END) AS p95_s
-    FROM ranked GROUP BY k
-)
-SELECT g.k, g.dispatches, g.finished, g.failed, g.title, pct.samples, pct.median_s, pct.p95_s
-  FROM (SELECT {key} AS k, count(*) AS dispatches, sum(finished) AS finished, sum(failed) AS failed,
-               min(title) AS title
-          FROM d WHERE {key} IS NOT NULL GROUP BY {key}) g
-  LEFT JOIN pct ON pct.k = g.k
-"""
-
-# The last `window` runs created at or before the focused run (so an old run is compared with what came
-# before it, not with later runs).
-_WINDOW = """
-WITH win AS (
-  SELECT r.id FROM runs r, (SELECT {c} AS c, id FROM runs WHERE id = ?) cur
-   WHERE {rc} < cur.c OR ({rc} = cur.c AND r.id <= cur.id)
-   ORDER BY {rc} DESC, r.id DESC LIMIT ?
-)""".format(c=_norm("created_at"), rc=_norm("r.created_at"))
+def _profile_sql(*parts):
+    return "\n".join(parts)
 
 
 def _groups(conn, run_id, window, key, only_run=False):
-    sql = (_WINDOW + ", " + _DISPATCH_ROWS.format(scope=" AND dc.run_id = ?" if only_run else "")
-           + _GROUP_STATS.format(key=key))
+    sql = _profile_sql(SQL["profile_window"] + ",",
+                       SQL["profile_dispatch_rows"].replace("{scope}", " AND dc.run_id = ?" if only_run else ""),
+                       SQL["profile_group_stats"].replace("{key}", key))
     args = [run_id, window] + ([run_id] if only_run else [])
     out = {}
     for r in conn.execute(sql, args):
@@ -682,14 +561,14 @@ def _nearest_rank(values, p):
 
 
 def profiles(conn, run_id, window=20, min_samples=5, slowest=10):
-    """Profiles of the `window` runs up to and including `run_id` (see _WINDOW): per agent and per task
+    """Profiles of the `window` runs up to and including `run_id` (see sql/profile_window.sql): per agent and per task
     title pattern, and the numbers of `run_id` alone next to them. Also the run-level figures the
     health thresholds derive from: the widest fan-out and deepest worker of each earlier run, and the
     gaps between heartbeats. None when the run is unknown."""
-    if conn.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone() is None:
+    if conn.execute(SQL["run_exists"], (run_id,)).fetchone() is None:
         return None
-    win = conn.execute(_WINDOW + " SELECT r.id, r.created_at FROM runs r WHERE r.id IN (SELECT id FROM win)"
-                       " ORDER BY " + _norm("r.created_at"), (run_id, window)).fetchall()
+    win = conn.execute(_profile_sql(SQL["profile_window"], SQL["profile_window_runs"]),
+                       (run_id, window)).fetchall()
     ids = [r["id"] for r in win]
 
     agents_all = _groups(conn, run_id, window, "agent")
@@ -709,26 +588,14 @@ def profiles(conn, run_id, window=20, min_samples=5, slowest=10):
 
     # Fan-out of each earlier run: its widest parent (child tasks of one task, or of the coordinator;
     # workers started by one worker) and its deepest worker.
-    fan = conn.execute(
-        _WINDOW + """
-        SELECT r.id,
-               (SELECT max(n) FROM (SELECT count(*) AS n FROM tasks WHERE run_id = r.id
-                                     GROUP BY coalesce(parent_id, ''))) AS tasks_wide,
-               (SELECT max(n) FROM (SELECT count(*) AS n FROM dispatch_contexts WHERE run_id = r.id
-                                       AND creator_dispatch_id IS NOT NULL GROUP BY creator_dispatch_id))
-                 AS spawn_wide,
-               (SELECT max(depth) FROM dispatch_contexts WHERE run_id = r.id) AS deepest
-          FROM runs r WHERE r.id IN (SELECT id FROM win) AND r.id <> ?""", (run_id, window, run_id)).fetchall()
+    fan = conn.execute(_profile_sql(SQL["profile_window"], SQL["profile_fanout"]),
+                       (run_id, window, run_id)).fetchall()
     widths = [max(f["tasks_wide"] or 0, f["spawn_wide"] or 0) for f in fan]
     depths = [f["deepest"] or 0 for f in fan]
 
     # Gaps between consecutive heartbeats of one sender, in the window's runs.
-    gaps = [r[0] for r in conn.execute(
-        _WINDOW + """
-        SELECT CAST(round((julianday(created_at) - julianday(prev)) * 86400) AS INTEGER) FROM (
-          SELECT created_at, lag(created_at) OVER (PARTITION BY run_id, from_handle ORDER BY sequence) AS prev
-            FROM messages WHERE type = 'heartbeat' AND run_id IN (SELECT id FROM win))
-         WHERE prev IS NOT NULL""", (run_id, window)) if r[0] is not None and r[0] >= 0]
+    gaps = [r[0] for r in conn.execute(_profile_sql(SQL["profile_window"], SQL["profile_heartbeat_gaps"]),
+                                       (run_id, window)) if r[0] is not None and r[0] >= 0]
 
     return {
         "window": {"kind": "runs", "runs": window, "included": len(ids),

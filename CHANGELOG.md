@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- refactor: the SQL moved to `orca_board/sql/*.sql` (one query per file) and the redaction patterns to `orca_board/redact.json`, so the plugin's planned local reader can use the same files; golden API answers in `tests/golden/` (regenerate with `python3 dev/make_goldens.py`). No change in behaviour.
+
 ## [0.3.1] - 2026-11-29
 
 Fresh installs work on older Pythons and say what is wrong when the board cannot be reached.

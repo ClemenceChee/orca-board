@@ -114,7 +114,7 @@ strings, and each match is replaced with a marker such as `[redacted:github-toke
 OpenAI and Anthropic keys, AWS access keys and secret keys, Slack tokens, Google API keys, JWTs, PEM private keys,
 `Bearer` tokens, `user:password@` in URLs, and values of keys named like `*TOKEN*`, `*SECRET*`, `*PASSWORD*` or
 `*API_KEY*`. It is pattern matching, so a secret without a recognisable shape is not caught. The database is never
-changed. `--no-redact` turns it off.
+changed. `--no-redact` turns it off. The patterns are in `orca_board/redact.json`.
 
 ## Limits
 

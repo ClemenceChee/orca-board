@@ -8,8 +8,9 @@ Thanks for helping. Bug reports, ideas, docs fixes and code are all welcome. By 
 Orca Board must never change Orca's state. A pull request that breaks any of these is not merged, whatever else it
 does:
 
-- **All SQL lives in `board_sql.py`, and every statement is a `SELECT`** (or a read-only `PRAGMA`). No `INSERT`,
-  `UPDATE`, `DELETE`, `REPLACE`, `CREATE`, `DROP`, `ALTER`, `ATTACH` or write `PRAGMA`, and no SQL anywhere else.
+- **All SQL lives in `orca_board/sql/*.sql` (run by `board_sql.py`), and every statement is a `SELECT`** (or a
+  read-only `PRAGMA`). No `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `CREATE`, `DROP`, `ALTER`, `ATTACH` or write
+  `PRAGMA`, and no SQL anywhere else.
 - **Connections stay `mode=ro` with `PRAGMA query_only=ON`.** Do not open the database any other way.
 - **`server.py` contains no SQL and never runs Orca or any other process** (`subprocess`, `os.system` and the like).
 - **The server answers `GET` and `HEAD` only.** No endpoint changes state.
@@ -36,7 +37,11 @@ front end without Orca. `python3 server.py` runs the real server against `~/.orc
 python3 -m unittest -v                          # the full suite; needs no Orca install
 ORCA_BOARD_TEST_LIVE=1 python3 -m unittest -v   # adds a smoke test on a copy of your real database
 node --test 'orca-panel/test/**/*.test.ts'      # the Orca plugin: relay allowlist and SSE relay, page adapter, compact tree
+python3 dev/make_goldens.py                     # rewrite tests/golden/ after a deliberate change to an API answer
 ```
+
+`tests/golden/` holds the server's answers for the synthetic fixture; `tests/test_golden.py` fails when an answer
+changes. If the change is intended, regenerate them and review `git diff tests/golden/` with the rest of the change.
 
 Run them before you open a pull request; CI runs the same commands.
 
@@ -44,7 +49,9 @@ Run them before you open a pull request; CI runs the same commands.
 
 | Path | What |
 |---|---|
-| `orca_board/board_sql.py` | Every SQL statement, `REQUIRED_COLUMNS` (every column the board reads), row-to-object shaping |
+| `orca_board/board_sql.py` | Runs the queries, `REQUIRED_COLUMNS` (every column the board reads), row-to-object shaping |
+| `orca_board/sql/` | Every SQL statement, one query per file (shared with the plugin's local reader) |
+| `orca_board/redact.json` | The redaction patterns, portable between Python and JavaScript; `redact.py` applies them |
 | `orca_board/server.py` | The HTTP server, SSE loop and CLI; no SQL |
 | `orca_board/units.py` | The unit `--print-systemd-unit` prints |
 | `orca_board/static/index.html` | The whole front end (HTML, CSS, JavaScript) |
@@ -52,6 +59,7 @@ Run them before you open a pull request; CI runs the same commands.
 | `server.py` | Shim so `python3 server.py` runs the package from a clone |
 | `pyproject.toml` | Packaging for `uvx` / `pipx` (hatchling) |
 | `dev/mock_api.py` | The synthetic mock server |
+| `dev/make_goldens.py` | Rewrites the golden API answers in `tests/golden/` |
 | `tests/` | The Python test suite |
 | `orca-plugin.json` | The Orca plugin's manifest (the repository root is the plugin folder) |
 | `orca-panel/` | The experimental Orca plugin: worker and relay, compact panel, `.orcaboard` editor |

@@ -1,0 +1,383 @@
+{
+  "endpoint": "/api/profiles",
+  "answers": [
+    {
+      "request": "/api/profiles",
+      "status": 200,
+      "body": {
+        "generated_at": "<now>",
+        "run": "run_a1a1a1a1a1a1",
+        "thresholds": {
+          "gate_wait_s": 600,
+          "retry_storm": 3,
+          "long_running_min_samples": 5,
+          "window_runs": 20,
+          "stalled_s": 300,
+          "fanout_children": 12,
+          "fanout_depth": 3,
+          "long_running_percentile": 95
+        },
+        "derived_from": {
+          "gate_wait_s": "default",
+          "retry_storm": "default",
+          "long_running_min_samples": "default",
+          "window_runs": "default",
+          "stalled_s": "default",
+          "fanout_children": "default",
+          "fanout_depth": "default"
+        },
+        "window": {
+          "kind": "runs",
+          "runs": 20,
+          "included": 2,
+          "from": "2025-05-20 08:00:00",
+          "to": "2025-06-01 09:00:00"
+        },
+        "agents": [
+          {
+            "dispatches": 4,
+            "finished": 3,
+            "failed": 0,
+            "failure_rate": 0.0,
+            "samples": 3,
+            "median_s": 1440,
+            "p95_s": 1795,
+            "agent": "claude",
+            "run": {
+              "dispatches": 3,
+              "finished": 2,
+              "failed": 0,
+              "failure_rate": 0.0,
+              "samples": 2,
+              "median_s": 540,
+              "p95_s": 1795
+            }
+          },
+          {
+            "dispatches": 2,
+            "finished": 2,
+            "failed": 1,
+            "failure_rate": 0.5,
+            "samples": 1,
+            "median_s": 1020,
+            "p95_s": 1020,
+            "agent": "codex",
+            "run": {
+              "dispatches": 1,
+              "finished": 1,
+              "failed": 1,
+              "failure_rate": 1.0,
+              "samples": 0,
+              "median_s": null,
+              "p95_s": null
+            }
+          },
+          {
+            "dispatches": 1,
+            "finished": 0,
+            "failed": 0,
+            "failure_rate": null,
+            "samples": 0,
+            "median_s": null,
+            "p95_s": null,
+            "agent": "unknown",
+            "run": {
+              "dispatches": 1,
+              "finished": 0,
+              "failed": 0,
+              "failure_rate": null,
+              "samples": 0,
+              "median_s": null,
+              "p95_s": null
+            }
+          }
+        ],
+        "slowest": [
+          {
+            "pattern": "catalogue api",
+            "example": "Catalogue API",
+            "dispatches": 1,
+            "failed": 0,
+            "samples": 1,
+            "median_s": 1795,
+            "p95_s": 1795
+          },
+          {
+            "pattern": "fix links",
+            "example": "Fix links",
+            "dispatches": 1,
+            "failed": 0,
+            "samples": 1,
+            "median_s": 1440,
+            "p95_s": 1440
+          },
+          {
+            "pattern": "audit links",
+            "example": "Audit links",
+            "dispatches": 1,
+            "failed": 0,
+            "samples": 1,
+            "median_s": 1020,
+            "p95_s": 1020
+          },
+          {
+            "pattern": "catalogue docs",
+            "example": "Catalogue docs",
+            "dispatches": 1,
+            "failed": 0,
+            "samples": 1,
+            "median_s": 540,
+            "p95_s": 540
+          }
+        ],
+        "baselines": {
+          "agent": {},
+          "pattern": {}
+        },
+        "history": {
+          "earlier_runs": 1,
+          "fanout_p95": 2,
+          "depth_p95": 1,
+          "heartbeat_gaps": 0,
+          "heartbeat_p95_s": null
+        }
+      }
+    },
+    {
+      "request": "/api/profiles?run=run_f0f0f0f0f0f0",
+      "status": 200,
+      "body": {
+        "generated_at": "<now>",
+        "run": "run_f0f0f0f0f0f0",
+        "thresholds": {
+          "gate_wait_s": 600,
+          "retry_storm": 3,
+          "long_running_min_samples": 5,
+          "window_runs": 20,
+          "stalled_s": 300,
+          "fanout_children": 12,
+          "fanout_depth": 3,
+          "long_running_percentile": 95
+        },
+        "derived_from": {
+          "gate_wait_s": "default",
+          "retry_storm": "default",
+          "long_running_min_samples": "default",
+          "window_runs": "default",
+          "stalled_s": "default",
+          "fanout_children": "default",
+          "fanout_depth": "default"
+        },
+        "window": {
+          "kind": "runs",
+          "runs": 20,
+          "included": 1,
+          "from": "2025-05-20 08:00:00",
+          "to": "2025-05-20 08:00:00"
+        },
+        "agents": [
+          {
+            "dispatches": 1,
+            "finished": 1,
+            "failed": 0,
+            "failure_rate": 0.0,
+            "samples": 1,
+            "median_s": 1440,
+            "p95_s": 1440,
+            "agent": "claude",
+            "run": {
+              "dispatches": 1,
+              "finished": 1,
+              "failed": 0,
+              "failure_rate": 0.0,
+              "samples": 1,
+              "median_s": 1440,
+              "p95_s": 1440
+            }
+          },
+          {
+            "dispatches": 1,
+            "finished": 1,
+            "failed": 0,
+            "failure_rate": 0.0,
+            "samples": 1,
+            "median_s": 1020,
+            "p95_s": 1020,
+            "agent": "codex",
+            "run": {
+              "dispatches": 1,
+              "finished": 1,
+              "failed": 0,
+              "failure_rate": 0.0,
+              "samples": 1,
+              "median_s": 1020,
+              "p95_s": 1020
+            }
+          }
+        ],
+        "slowest": [
+          {
+            "pattern": "fix links",
+            "example": "Fix links",
+            "dispatches": 1,
+            "failed": 0,
+            "samples": 1,
+            "median_s": 1440,
+            "p95_s": 1440
+          },
+          {
+            "pattern": "audit links",
+            "example": "Audit links",
+            "dispatches": 1,
+            "failed": 0,
+            "samples": 1,
+            "median_s": 1020,
+            "p95_s": 1020
+          }
+        ],
+        "baselines": {
+          "agent": {},
+          "pattern": {}
+        },
+        "history": {
+          "earlier_runs": 0,
+          "fanout_p95": null,
+          "depth_p95": null,
+          "heartbeat_gaps": 0,
+          "heartbeat_p95_s": null
+        }
+      }
+    },
+    {
+      "request": "/api/profiles?run=run_a1a1a1a1a1a1&window=1",
+      "status": 200,
+      "body": {
+        "generated_at": "<now>",
+        "run": "run_a1a1a1a1a1a1",
+        "thresholds": {
+          "gate_wait_s": 600,
+          "retry_storm": 3,
+          "long_running_min_samples": 5,
+          "window_runs": 20,
+          "stalled_s": 300,
+          "fanout_children": 12,
+          "fanout_depth": 3,
+          "long_running_percentile": 95
+        },
+        "derived_from": {
+          "gate_wait_s": "default",
+          "retry_storm": "default",
+          "long_running_min_samples": "default",
+          "window_runs": "default",
+          "stalled_s": "default",
+          "fanout_children": "default",
+          "fanout_depth": "default"
+        },
+        "window": {
+          "kind": "runs",
+          "runs": 1,
+          "included": 1,
+          "from": "2025-06-01 09:00:00",
+          "to": "2025-06-01 09:00:00"
+        },
+        "agents": [
+          {
+            "dispatches": 3,
+            "finished": 2,
+            "failed": 0,
+            "failure_rate": 0.0,
+            "samples": 2,
+            "median_s": 540,
+            "p95_s": 1795,
+            "agent": "claude",
+            "run": {
+              "dispatches": 3,
+              "finished": 2,
+              "failed": 0,
+              "failure_rate": 0.0,
+              "samples": 2,
+              "median_s": 540,
+              "p95_s": 1795
+            }
+          },
+          {
+            "dispatches": 1,
+            "finished": 1,
+            "failed": 1,
+            "failure_rate": 1.0,
+            "samples": 0,
+            "median_s": null,
+            "p95_s": null,
+            "agent": "codex",
+            "run": {
+              "dispatches": 1,
+              "finished": 1,
+              "failed": 1,
+              "failure_rate": 1.0,
+              "samples": 0,
+              "median_s": null,
+              "p95_s": null
+            }
+          },
+          {
+            "dispatches": 1,
+            "finished": 0,
+            "failed": 0,
+            "failure_rate": null,
+            "samples": 0,
+            "median_s": null,
+            "p95_s": null,
+            "agent": "unknown",
+            "run": {
+              "dispatches": 1,
+              "finished": 0,
+              "failed": 0,
+              "failure_rate": null,
+              "samples": 0,
+              "median_s": null,
+              "p95_s": null
+            }
+          }
+        ],
+        "slowest": [
+          {
+            "pattern": "catalogue api",
+            "example": "Catalogue API",
+            "dispatches": 1,
+            "failed": 0,
+            "samples": 1,
+            "median_s": 1795,
+            "p95_s": 1795
+          },
+          {
+            "pattern": "catalogue docs",
+            "example": "Catalogue docs",
+            "dispatches": 1,
+            "failed": 0,
+            "samples": 1,
+            "median_s": 540,
+            "p95_s": 540
+          }
+        ],
+        "baselines": {
+          "agent": {},
+          "pattern": {}
+        },
+        "history": {
+          "earlier_runs": 0,
+          "fanout_p95": null,
+          "depth_p95": null,
+          "heartbeat_gaps": 0,
+          "heartbeat_p95_s": null
+        }
+      }
+    },
+    {
+      "request": "/api/profiles?run=run_unknown",
+      "status": 404,
+      "body": {
+        "error": "unknown run"
+      }
+    }
+  ]
+}
