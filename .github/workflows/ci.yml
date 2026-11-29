@@ -81,7 +81,11 @@ jobs:
       - name: Build sdist and wheel
         run: uv build
       - name: List the wheel
-        run: python -m zipfile -l dist/*.whl
+        run: |
+          python -m zipfile -l dist/*.whl
+          # The SQL and redaction data files are package data: the board cannot start without them.
+          python -m zipfile -l dist/*.whl | grep -F orca_board/redact.json
+          test "$(python -m zipfile -l dist/*.whl | grep -c 'orca_board/sql/.*\.sql')" -eq "$(ls orca_board/sql/*.sql | wc -l)"
       # Install into a fresh venv outside the checkout, so nothing is imported from the source tree.
       - name: Install the wheel in a fresh venv and run it
         run: |

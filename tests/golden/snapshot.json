@@ -1,0 +1,2037 @@
+{
+  "endpoint": "/api/snapshot",
+  "answers": [
+    {
+      "request": "/api/snapshot",
+      "status": 200,
+      "body": {
+        "generated_at": "<now>",
+        "cursor": {
+          "message_seq": 18,
+          "task_ts": "2025-06-01 09:50:00",
+          "dispatch_ts": "2025-06-01 09:58:00",
+          "gate_ts": "2025-06-01 09:57:00"
+        },
+        "runs": [
+          {
+            "id": "run_e0e0e0e0e0e0",
+            "objective": "Synthetic: empty run",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-06-02 12:00:00",
+            "updated_at": "2025-06-02 12:00:00",
+            "task_counts": {},
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": null
+          },
+          {
+            "id": "run_a1a1a1a1a1a1",
+            "objective": "Synthetic: build a widget catalogue",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000a1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000a1",
+              "term_00000000-0000-4000-8000-0000000000a2"
+            ],
+            "created_at": "2025-06-01 09:00:00",
+            "updated_at": "2025-06-01 10:00:00",
+            "task_counts": {
+              "completed": 2,
+              "dispatched": 2,
+              "failed": 1,
+              "pending": 1,
+              "ready": 1
+            },
+            "active_workers": 2,
+            "pending_gates": 1,
+            "last_activity": "2025-06-01 09:58:00"
+          },
+          {
+            "id": "run_f0f0f0f0f0f0",
+            "objective": "Synthetic: tidy the docs links",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-05-20 08:00:00",
+            "updated_at": "2025-05-20 09:00:00",
+            "task_counts": {
+              "completed": 2
+            },
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": "2025-05-20 08:45:00"
+          }
+        ],
+        "run": {
+          "id": "run_a1a1a1a1a1a1",
+          "objective": "Synthetic: build a widget catalogue",
+          "coordinator_handle": "term_00000000-0000-4000-8000-0000000000a1",
+          "coordinator_handles": [
+            "term_00000000-0000-4000-8000-0000000000a1",
+            "term_00000000-0000-4000-8000-0000000000a2"
+          ],
+          "created_at": "2025-06-01 09:00:00",
+          "updated_at": "2025-06-01 10:00:00",
+          "task_counts": {
+            "completed": 2,
+            "dispatched": 2,
+            "failed": 1,
+            "pending": 1,
+            "ready": 1
+          },
+          "active_workers": 2,
+          "pending_gates": 1,
+          "last_activity": "2025-06-01 09:58:00"
+        },
+        "tasks": [
+          {
+            "id": "task_a00000000001",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": null,
+            "title": "Widget catalogue",
+            "display_name": "Widget catalogue",
+            "status": "dispatched",
+            "deps": [],
+            "spec": "Build the catalogue.",
+            "result": null,
+            "created_at": "2025-06-01 09:01:00",
+            "completed_at": null
+          },
+          {
+            "id": "task_a00000000002",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000001",
+            "title": "Catalogue API",
+            "display_name": "Catalogue API",
+            "status": "completed",
+            "deps": [],
+            "spec": "Serve /widgets.",
+            "result": "Endpoints live.",
+            "created_at": "2025-06-01 09:02:00",
+            "completed_at": "2025-06-01T09:40:00.000Z"
+          },
+          {
+            "id": "task_a00000000003",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000001",
+            "title": "Catalogue UI",
+            "display_name": "Catalogue UI",
+            "status": "dispatched",
+            "deps": [
+              "task_a00000000002"
+            ],
+            "spec": "List and filter widgets.",
+            "result": null,
+            "created_at": "2025-06-01 09:03:00",
+            "completed_at": null
+          },
+          {
+            "id": "task_a00000000004",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000003",
+            "title": "UI stylesheet",
+            "display_name": "UI stylesheet",
+            "status": "ready",
+            "deps": [
+              "task_a00000000002"
+            ],
+            "spec": "Style the list.",
+            "result": null,
+            "created_at": "2025-06-01 09:04:00",
+            "completed_at": null
+          },
+          {
+            "id": "task_a00000000005",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": null,
+            "title": "Catalogue docs",
+            "display_name": "Catalogue docs",
+            "status": "completed",
+            "deps": [
+              "task_a00000000002",
+              "task_a00000000003"
+            ],
+            "spec": "Write the docs.\n\n<script>alert(\"spec\")</script><b>bold stays text</b>",
+            "result": "Docs written.",
+            "created_at": "2025-06-01 09:05:00",
+            "completed_at": "2025-06-01 09:50:00"
+          },
+          {
+            "id": "task_a00000000006",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000001",
+            "title": "Load test",
+            "display_name": "Load test",
+            "status": "failed",
+            "deps": [],
+            "spec": "Hit /widgets hard.",
+            "result": "Timed out.",
+            "created_at": "2025-06-01 09:06:00",
+            "completed_at": "2025-06-01T09:30:00.000Z"
+          },
+          {
+            "id": "task_a00000000007",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": null,
+            "title": null,
+            "display_name": "Release notes",
+            "status": "pending",
+            "deps": [
+              "task_a00000000005"
+            ],
+            "spec": "Write release notes.",
+            "result": null,
+            "created_at": "2025-06-01 09:07:00",
+            "completed_at": null
+          }
+        ],
+        "dispatches": [
+          {
+            "id": "ctx_a00000000001",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000002",
+            "status": "completed",
+            "state": "succeeded",
+            "stage": "settled",
+            "last_error": null,
+            "worktree_id": "catalogue/api",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000001",
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000001",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "claude",
+            "model": null,
+            "presence": "working",
+            "presence_at": "2025-06-01 09:39:00",
+            "dispatched_at": "2025-06-01 09:10:05",
+            "completed_at": "2025-06-01T09:40:00.000Z",
+            "created_at": "2025-06-01 09:10:00",
+            "updated_at": "2025-06-01T09:40:01.000Z"
+          },
+          {
+            "id": "ctx_a00000000002",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000003",
+            "status": "failed",
+            "state": "failed",
+            "stage": "process_exited",
+            "last_error": "agent exited (code 1) before worker_done",
+            "worktree_id": "catalogue/ui",
+            "terminal_handle": null,
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000002",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "codex",
+            "model": null,
+            "presence": "gone",
+            "presence_at": "2025-06-01 09:20:00",
+            "dispatched_at": "2025-06-01 09:11:00",
+            "completed_at": "2025-06-01T09:20:00.000Z",
+            "created_at": "2025-06-01 09:11:00",
+            "updated_at": "2025-06-01T09:20:00.500Z"
+          },
+          {
+            "id": "ctx_a00000000003",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000003",
+            "status": "dispatched",
+            "state": "ready",
+            "stage": "input_accepted",
+            "last_error": null,
+            "worktree_id": "catalogue/ui",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000003",
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000003",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": "ctx_a00000000002",
+            "depth": 1,
+            "agent": "claude",
+            "model": "synthetic-model-1",
+            "presence": "working",
+            "presence_at": "2025-06-01 09:55:00",
+            "dispatched_at": "2025-06-01 09:21:02",
+            "completed_at": null,
+            "created_at": "2025-06-01 09:21:00",
+            "updated_at": "2025-06-01T09:55:00.250Z"
+          },
+          {
+            "id": "ctx_a00000000004",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000004",
+            "status": "dispatched",
+            "state": "ready",
+            "stage": "input_accepted",
+            "last_error": null,
+            "worktree_id": "catalogue/css",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000004",
+            "assignee_handle": null,
+            "creator_dispatch_id": "ctx_a00000000003",
+            "retry_of_dispatch_id": null,
+            "depth": 2,
+            "agent": null,
+            "model": null,
+            "presence": "prompt",
+            "presence_at": "2025-06-01T09:58:00.000Z",
+            "dispatched_at": null,
+            "completed_at": null,
+            "created_at": "2025-06-01 09:30:00",
+            "updated_at": "2025-06-01T09:58:00.000Z"
+          },
+          {
+            "id": "ctx_a00000000005",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000005",
+            "status": "completed",
+            "state": "succeeded",
+            "stage": "settled",
+            "last_error": null,
+            "worktree_id": "catalogue/docs",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000005",
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000005",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "claude",
+            "model": null,
+            "presence": null,
+            "presence_at": null,
+            "dispatched_at": "2025-06-01 09:41:00",
+            "completed_at": "2025-06-01 09:50:00",
+            "created_at": "2025-06-01 09:41:00",
+            "updated_at": "2025-06-01 09:50:02"
+          }
+        ],
+        "gates": [
+          {
+            "id": "gate_a00000000001",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000001",
+            "question": "Ship dark mode first?",
+            "options": [
+              "Yes",
+              "No",
+              "Later"
+            ],
+            "status": "resolved",
+            "resolution": "No",
+            "created_at": "2025-06-01 09:05:00",
+            "resolved_at": "2025-06-01T09:07:30.000Z"
+          },
+          {
+            "id": "gate_a00000000002",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000004",
+            "question": "Design tokens or plain CSS?",
+            "options": [
+              "Tokens",
+              "Plain CSS"
+            ],
+            "status": "pending",
+            "resolution": null,
+            "created_at": "2025-06-01 09:57:00",
+            "resolved_at": null
+          }
+        ],
+        "messages": [
+          {
+            "id": "msg_000000000005",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 5,
+            "type": "decision_gate",
+            "priority": "high",
+            "from_handle": "run:run_a1a1a1a1a1a1",
+            "to_handle": "owner",
+            "from": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "to": {
+              "kind": "unknown",
+              "id": "owner"
+            },
+            "dispatch_id": null,
+            "task_id": null,
+            "thread_id": null,
+            "subject": "Gate: dark mode first?",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:05:00"
+          },
+          {
+            "id": "msg_000000000006",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 6,
+            "type": "dispatch",
+            "priority": "normal",
+            "from_handle": "run:run_a1a1a1a1a1a1",
+            "to_handle": "dispatch:ctx_a00000000001",
+            "from": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000001"
+            },
+            "dispatch_id": "ctx_a00000000001",
+            "task_id": "task_a00000000002",
+            "thread_id": null,
+            "subject": "Build the API",
+            "body": "Serve /widgets.",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:10:00"
+          },
+          {
+            "id": "msg_000000000007",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 7,
+            "type": "status",
+            "priority": "normal",
+            "from_handle": "term_00000000-0000-4000-8000-000000000001",
+            "to_handle": "run:run_a1a1a1a1a1a1",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000001"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "dispatch_id": "ctx_a00000000001",
+            "task_id": "task_a00000000002",
+            "thread_id": null,
+            "subject": "ack",
+            "body": "Starting.",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:10:30"
+          },
+          {
+            "id": "msg_000000000008",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 8,
+            "type": "dispatch",
+            "priority": "normal",
+            "from_handle": "run:run_a1a1a1a1a1a1",
+            "to_handle": "dispatch:ctx_a00000000002",
+            "from": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000002"
+            },
+            "dispatch_id": "ctx_a00000000002",
+            "task_id": "task_a00000000003",
+            "thread_id": null,
+            "subject": "Build the UI",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:11:00"
+          },
+          {
+            "id": "msg_000000000009",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 9,
+            "type": "question",
+            "priority": "normal",
+            "from_handle": "dispatch:ctx_a00000000001",
+            "to_handle": "term_00000000-0000-4000-8000-0000000000a1",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000001"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "dispatch_id": "ctx_a00000000001",
+            "task_id": "task_a00000000002",
+            "thread_id": "thr_pagination",
+            "subject": "Pagination style?",
+            "body": "Offset or cursor?",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:15:00"
+          },
+          {
+            "id": "msg_000000000010",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 10,
+            "type": "status",
+            "priority": "normal",
+            "from_handle": "term_00000000-0000-4000-8000-0000000000a2",
+            "to_handle": "term_00000000-0000-4000-8000-000000000001",
+            "from": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000001"
+            },
+            "dispatch_id": null,
+            "task_id": null,
+            "thread_id": "thr_pagination",
+            "subject": "Cursor",
+            "body": "Use cursor pagination. xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "body_truncated": true,
+            "created_at": "2025-06-01 09:16:00"
+          },
+          {
+            "id": "msg_000000000011",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 11,
+            "type": "escalation",
+            "priority": "high",
+            "from_handle": "term_00000000-0000-4000-8000-000000000002",
+            "to_handle": "run:run_a1a1a1a1a1a1",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000002"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "dispatch_id": "ctx_a00000000002",
+            "task_id": "task_a00000000003",
+            "thread_id": null,
+            "subject": "Worker crashed",
+            "body": "agent exited (code 1)",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:20:00"
+          },
+          {
+            "id": "msg_000000000012",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 12,
+            "type": "dispatch",
+            "priority": "normal",
+            "from_handle": "run:run_a1a1a1a1a1a1",
+            "to_handle": "dispatch:ctx_a00000000003",
+            "from": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000003"
+            },
+            "dispatch_id": "ctx_a00000000003",
+            "task_id": "task_a00000000003",
+            "thread_id": null,
+            "subject": "Build the UI (retry)",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:21:00"
+          },
+          {
+            "id": "msg_000000000013",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 13,
+            "type": "dispatch",
+            "priority": "normal",
+            "from_handle": "dispatch:ctx_a00000000003",
+            "to_handle": "dispatch:ctx_a00000000004",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000003"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000004"
+            },
+            "dispatch_id": "ctx_a00000000004",
+            "task_id": "task_a00000000004",
+            "thread_id": null,
+            "subject": "Stylesheet",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:30:00"
+          },
+          {
+            "id": "msg_000000000014",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 14,
+            "type": "worker_done",
+            "priority": "normal",
+            "from_handle": "dispatch:ctx_a00000000001",
+            "to_handle": "run:run_a1a1a1a1a1a1",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000001"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "dispatch_id": "ctx_a00000000001",
+            "task_id": "task_a00000000002",
+            "thread_id": null,
+            "subject": "API done",
+            "body": "API is up. <img src=x onerror=alert(1)><script>alert(\"body\")</script>",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:40:00"
+          },
+          {
+            "id": "msg_000000000015",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 15,
+            "type": "dispatch",
+            "priority": "normal",
+            "from_handle": "run:run_a1a1a1a1a1a1",
+            "to_handle": "dispatch:ctx_a00000000005",
+            "from": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000005"
+            },
+            "dispatch_id": "ctx_a00000000005",
+            "task_id": "task_a00000000005",
+            "thread_id": null,
+            "subject": "Write the docs",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:41:00"
+          },
+          {
+            "id": "msg_000000000016",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 16,
+            "type": "worker_done",
+            "priority": "normal",
+            "from_handle": "term_00000000-0000-4000-8000-000000000005",
+            "to_handle": "run:run_a1a1a1a1a1a1",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000005"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "dispatch_id": "ctx_a00000000005",
+            "task_id": "task_a00000000005",
+            "thread_id": null,
+            "subject": "Docs done",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:50:00"
+          },
+          {
+            "id": "msg_000000000017",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 17,
+            "type": "heartbeat",
+            "priority": "normal",
+            "from_handle": "dispatch:ctx_a00000000003",
+            "to_handle": "run:run_a1a1a1a1a1a1",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000003"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "dispatch_id": null,
+            "task_id": null,
+            "thread_id": null,
+            "subject": "alive",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:55:00"
+          },
+          {
+            "id": "msg_000000000018",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 18,
+            "type": "heartbeat",
+            "priority": "normal",
+            "from_handle": "term_00000000-0000-4000-8000-00000000ffff",
+            "to_handle": "term_00000000-0000-4000-8000-000000000004",
+            "from": {
+              "kind": "unknown",
+              "id": "term_00000000-0000-4000-8000-00000000ffff"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000004"
+            },
+            "dispatch_id": null,
+            "task_id": null,
+            "thread_id": null,
+            "subject": "alive",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01T09:58:00.000Z"
+          }
+        ],
+        "stats": {
+          "tasks": {
+            "total": 7,
+            "by_status": {
+              "completed": 2,
+              "dispatched": 2,
+              "failed": 1,
+              "pending": 1,
+              "ready": 1
+            },
+            "done": 2,
+            "failed": 1
+          },
+          "workers": {
+            "total": 5,
+            "active": 2,
+            "by_state": {
+              "succeeded": 2,
+              "failed": 1,
+              "ready": 2
+            },
+            "by_agent": {
+              "claude": 3,
+              "codex": 1,
+              "unknown": 1
+            },
+            "retries": 1,
+            "spawned": 1
+          },
+          "messages": {
+            "total": 14,
+            "by_type": {
+              "decision_gate": 1,
+              "dispatch": 5,
+              "escalation": 1,
+              "heartbeat": 2,
+              "question": 1,
+              "status": 2,
+              "worker_done": 2
+            }
+          },
+          "gates": {
+            "total": 2,
+            "pending": 1,
+            "resolved": 1,
+            "median_resolve_s": 150
+          },
+          "time": {
+            "started_at": "2025-06-01 09:00:00",
+            "last_activity": "2025-06-01 09:58:00",
+            "elapsed_s": 3480,
+            "idle_s": "<now>",
+            "first_dispatch_s": 605,
+            "median_task_s": 2490,
+            "median_worker_s": 540
+          }
+        }
+      }
+    },
+    {
+      "request": "/api/snapshot?run=run_f0f0f0f0f0f0",
+      "status": 200,
+      "body": {
+        "generated_at": "<now>",
+        "cursor": {
+          "message_seq": 18,
+          "task_ts": "2025-06-01 09:50:00",
+          "dispatch_ts": "2025-06-01 09:58:00",
+          "gate_ts": "2025-06-01 09:57:00"
+        },
+        "runs": [
+          {
+            "id": "run_e0e0e0e0e0e0",
+            "objective": "Synthetic: empty run",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-06-02 12:00:00",
+            "updated_at": "2025-06-02 12:00:00",
+            "task_counts": {},
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": null
+          },
+          {
+            "id": "run_a1a1a1a1a1a1",
+            "objective": "Synthetic: build a widget catalogue",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000a1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000a1",
+              "term_00000000-0000-4000-8000-0000000000a2"
+            ],
+            "created_at": "2025-06-01 09:00:00",
+            "updated_at": "2025-06-01 10:00:00",
+            "task_counts": {
+              "completed": 2,
+              "dispatched": 2,
+              "failed": 1,
+              "pending": 1,
+              "ready": 1
+            },
+            "active_workers": 2,
+            "pending_gates": 1,
+            "last_activity": "2025-06-01 09:58:00"
+          },
+          {
+            "id": "run_f0f0f0f0f0f0",
+            "objective": "Synthetic: tidy the docs links",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-05-20 08:00:00",
+            "updated_at": "2025-05-20 09:00:00",
+            "task_counts": {
+              "completed": 2
+            },
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": "2025-05-20 08:45:00"
+          }
+        ],
+        "run": {
+          "id": "run_f0f0f0f0f0f0",
+          "objective": "Synthetic: tidy the docs links",
+          "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+          "coordinator_handles": [
+            "term_00000000-0000-4000-8000-0000000000f1"
+          ],
+          "created_at": "2025-05-20 08:00:00",
+          "updated_at": "2025-05-20 09:00:00",
+          "task_counts": {
+            "completed": 2
+          },
+          "active_workers": 0,
+          "pending_gates": 0,
+          "last_activity": "2025-05-20 08:45:00"
+        },
+        "tasks": [
+          {
+            "id": "task_f00000000001",
+            "run_id": "run_f0f0f0f0f0f0",
+            "parent_id": null,
+            "title": "Audit links",
+            "display_name": "Audit links",
+            "status": "completed",
+            "deps": [],
+            "spec": "List broken links.",
+            "result": "4 broken links found.",
+            "created_at": "2025-05-20 08:01:00",
+            "completed_at": "2025-05-20T08:20:00.000Z"
+          },
+          {
+            "id": "task_f00000000002",
+            "run_id": "run_f0f0f0f0f0f0",
+            "parent_id": null,
+            "title": "Fix links",
+            "display_name": "Fix links",
+            "status": "completed",
+            "deps": [
+              "task_f00000000001"
+            ],
+            "spec": "Fix them.",
+            "result": "All fixed.",
+            "created_at": "2025-05-20 08:02:00",
+            "completed_at": "2025-05-20 08:45:00"
+          }
+        ],
+        "dispatches": [
+          {
+            "id": "ctx_f00000000001",
+            "run_id": "run_f0f0f0f0f0f0",
+            "task_id": "task_f00000000001",
+            "status": "completed",
+            "state": "succeeded",
+            "stage": "settled",
+            "last_error": null,
+            "worktree_id": "docs/audit",
+            "terminal_handle": null,
+            "assignee_handle": null,
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "codex",
+            "model": null,
+            "presence": "resting",
+            "presence_at": "2025-05-20 08:20:00",
+            "dispatched_at": "2025-05-20 08:03:00",
+            "completed_at": "2025-05-20T08:20:00.000Z",
+            "created_at": "2025-05-20 08:03:00",
+            "updated_at": "2025-05-20T08:20:01.000Z"
+          },
+          {
+            "id": "ctx_f00000000002",
+            "run_id": "run_f0f0f0f0f0f0",
+            "task_id": "task_f00000000002",
+            "status": "completed",
+            "state": "succeeded",
+            "stage": "settled",
+            "last_error": null,
+            "worktree_id": "docs/fix",
+            "terminal_handle": null,
+            "assignee_handle": null,
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "claude",
+            "model": null,
+            "presence": "gone",
+            "presence_at": "2025-05-20T08:46:00.000Z",
+            "dispatched_at": "2025-05-20 08:21:00",
+            "completed_at": "2025-05-20 08:45:00",
+            "created_at": "2025-05-20 08:21:00",
+            "updated_at": "2025-05-20T08:45:01.000Z"
+          }
+        ],
+        "gates": [],
+        "messages": [
+          {
+            "id": "msg_000000000001",
+            "run_id": "run_f0f0f0f0f0f0",
+            "sequence": 1,
+            "type": "dispatch",
+            "priority": "normal",
+            "from_handle": "run:run_f0f0f0f0f0f0",
+            "to_handle": "dispatch:ctx_f00000000001",
+            "from": {
+              "kind": "coordinator",
+              "id": "run_f0f0f0f0f0f0"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_f00000000001"
+            },
+            "dispatch_id": "ctx_f00000000001",
+            "task_id": "task_f00000000001",
+            "thread_id": null,
+            "subject": "Audit links",
+            "body": "Find broken links.",
+            "body_truncated": false,
+            "created_at": "2025-05-20 08:03:00"
+          },
+          {
+            "id": "msg_000000000002",
+            "run_id": "run_f0f0f0f0f0f0",
+            "sequence": 2,
+            "type": "worker_done",
+            "priority": "normal",
+            "from_handle": "dispatch:ctx_f00000000001",
+            "to_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_f00000000001"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_f0f0f0f0f0f0"
+            },
+            "dispatch_id": "ctx_f00000000001",
+            "task_id": "task_f00000000001",
+            "thread_id": null,
+            "subject": "Audit done",
+            "body": "4 found.",
+            "body_truncated": false,
+            "created_at": "2025-05-20 08:20:00"
+          },
+          {
+            "id": "msg_000000000003",
+            "run_id": "run_f0f0f0f0f0f0",
+            "sequence": 3,
+            "type": "dispatch",
+            "priority": "normal",
+            "from_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "to_handle": "dispatch:ctx_f00000000002",
+            "from": {
+              "kind": "coordinator",
+              "id": "run_f0f0f0f0f0f0"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_f00000000002"
+            },
+            "dispatch_id": "ctx_f00000000002",
+            "task_id": "task_f00000000002",
+            "thread_id": null,
+            "subject": "Fix links",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-05-20 08:21:00"
+          },
+          {
+            "id": "msg_000000000004",
+            "run_id": "run_f0f0f0f0f0f0",
+            "sequence": 4,
+            "type": "worker_done",
+            "priority": "normal",
+            "from_handle": "dispatch:ctx_f00000000002",
+            "to_handle": "run:run_f0f0f0f0f0f0",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_f00000000002"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_f0f0f0f0f0f0"
+            },
+            "dispatch_id": "ctx_f00000000002",
+            "task_id": "task_f00000000002",
+            "thread_id": null,
+            "subject": "Fixed",
+            "body": "All fixed.",
+            "body_truncated": false,
+            "created_at": "2025-05-20 08:45:00"
+          }
+        ],
+        "stats": {
+          "tasks": {
+            "total": 2,
+            "by_status": {
+              "completed": 2
+            },
+            "done": 2,
+            "failed": 0
+          },
+          "workers": {
+            "total": 2,
+            "active": 0,
+            "by_state": {
+              "succeeded": 2
+            },
+            "by_agent": {
+              "codex": 1,
+              "claude": 1
+            },
+            "retries": 0,
+            "spawned": 0
+          },
+          "messages": {
+            "total": 4,
+            "by_type": {
+              "dispatch": 2,
+              "worker_done": 2
+            }
+          },
+          "gates": {
+            "total": 0,
+            "pending": 0,
+            "resolved": 0,
+            "median_resolve_s": null
+          },
+          "time": {
+            "started_at": "2025-05-20 08:00:00",
+            "last_activity": "2025-05-20 08:45:00",
+            "elapsed_s": 2700,
+            "idle_s": "<now>",
+            "first_dispatch_s": 180,
+            "median_task_s": 1860,
+            "median_worker_s": 1230
+          }
+        }
+      }
+    },
+    {
+      "request": "/api/snapshot?run=run_e0e0e0e0e0e0",
+      "status": 200,
+      "body": {
+        "generated_at": "<now>",
+        "cursor": {
+          "message_seq": 18,
+          "task_ts": "2025-06-01 09:50:00",
+          "dispatch_ts": "2025-06-01 09:58:00",
+          "gate_ts": "2025-06-01 09:57:00"
+        },
+        "runs": [
+          {
+            "id": "run_e0e0e0e0e0e0",
+            "objective": "Synthetic: empty run",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-06-02 12:00:00",
+            "updated_at": "2025-06-02 12:00:00",
+            "task_counts": {},
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": null
+          },
+          {
+            "id": "run_a1a1a1a1a1a1",
+            "objective": "Synthetic: build a widget catalogue",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000a1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000a1",
+              "term_00000000-0000-4000-8000-0000000000a2"
+            ],
+            "created_at": "2025-06-01 09:00:00",
+            "updated_at": "2025-06-01 10:00:00",
+            "task_counts": {
+              "completed": 2,
+              "dispatched": 2,
+              "failed": 1,
+              "pending": 1,
+              "ready": 1
+            },
+            "active_workers": 2,
+            "pending_gates": 1,
+            "last_activity": "2025-06-01 09:58:00"
+          },
+          {
+            "id": "run_f0f0f0f0f0f0",
+            "objective": "Synthetic: tidy the docs links",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-05-20 08:00:00",
+            "updated_at": "2025-05-20 09:00:00",
+            "task_counts": {
+              "completed": 2
+            },
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": "2025-05-20 08:45:00"
+          }
+        ],
+        "run": {
+          "id": "run_e0e0e0e0e0e0",
+          "objective": "Synthetic: empty run",
+          "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+          "coordinator_handles": [
+            "term_00000000-0000-4000-8000-0000000000f1"
+          ],
+          "created_at": "2025-06-02 12:00:00",
+          "updated_at": "2025-06-02 12:00:00",
+          "task_counts": {},
+          "active_workers": 0,
+          "pending_gates": 0,
+          "last_activity": null
+        },
+        "tasks": [],
+        "dispatches": [],
+        "gates": [],
+        "messages": [],
+        "stats": {
+          "tasks": {
+            "total": 0,
+            "by_status": {},
+            "done": 0,
+            "failed": 0
+          },
+          "workers": {
+            "total": 0,
+            "active": 0,
+            "by_state": {},
+            "by_agent": {},
+            "retries": 0,
+            "spawned": 0
+          },
+          "messages": {
+            "total": 0,
+            "by_type": {}
+          },
+          "gates": {
+            "total": 0,
+            "pending": 0,
+            "resolved": 0,
+            "median_resolve_s": null
+          },
+          "time": {
+            "started_at": "2025-06-02 12:00:00",
+            "last_activity": null,
+            "elapsed_s": null,
+            "idle_s": "<now>",
+            "first_dispatch_s": null,
+            "median_task_s": null,
+            "median_worker_s": null
+          }
+        }
+      }
+    },
+    {
+      "request": "/api/snapshot?run=run_a1a1a1a1a1a1&messages=3",
+      "status": 200,
+      "body": {
+        "generated_at": "<now>",
+        "cursor": {
+          "message_seq": 18,
+          "task_ts": "2025-06-01 09:50:00",
+          "dispatch_ts": "2025-06-01 09:58:00",
+          "gate_ts": "2025-06-01 09:57:00"
+        },
+        "runs": [
+          {
+            "id": "run_e0e0e0e0e0e0",
+            "objective": "Synthetic: empty run",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-06-02 12:00:00",
+            "updated_at": "2025-06-02 12:00:00",
+            "task_counts": {},
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": null
+          },
+          {
+            "id": "run_a1a1a1a1a1a1",
+            "objective": "Synthetic: build a widget catalogue",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000a1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000a1",
+              "term_00000000-0000-4000-8000-0000000000a2"
+            ],
+            "created_at": "2025-06-01 09:00:00",
+            "updated_at": "2025-06-01 10:00:00",
+            "task_counts": {
+              "completed": 2,
+              "dispatched": 2,
+              "failed": 1,
+              "pending": 1,
+              "ready": 1
+            },
+            "active_workers": 2,
+            "pending_gates": 1,
+            "last_activity": "2025-06-01 09:58:00"
+          },
+          {
+            "id": "run_f0f0f0f0f0f0",
+            "objective": "Synthetic: tidy the docs links",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-05-20 08:00:00",
+            "updated_at": "2025-05-20 09:00:00",
+            "task_counts": {
+              "completed": 2
+            },
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": "2025-05-20 08:45:00"
+          }
+        ],
+        "run": {
+          "id": "run_a1a1a1a1a1a1",
+          "objective": "Synthetic: build a widget catalogue",
+          "coordinator_handle": "term_00000000-0000-4000-8000-0000000000a1",
+          "coordinator_handles": [
+            "term_00000000-0000-4000-8000-0000000000a1",
+            "term_00000000-0000-4000-8000-0000000000a2"
+          ],
+          "created_at": "2025-06-01 09:00:00",
+          "updated_at": "2025-06-01 10:00:00",
+          "task_counts": {
+            "completed": 2,
+            "dispatched": 2,
+            "failed": 1,
+            "pending": 1,
+            "ready": 1
+          },
+          "active_workers": 2,
+          "pending_gates": 1,
+          "last_activity": "2025-06-01 09:58:00"
+        },
+        "tasks": [
+          {
+            "id": "task_a00000000001",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": null,
+            "title": "Widget catalogue",
+            "display_name": "Widget catalogue",
+            "status": "dispatched",
+            "deps": [],
+            "spec": "Build the catalogue.",
+            "result": null,
+            "created_at": "2025-06-01 09:01:00",
+            "completed_at": null
+          },
+          {
+            "id": "task_a00000000002",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000001",
+            "title": "Catalogue API",
+            "display_name": "Catalogue API",
+            "status": "completed",
+            "deps": [],
+            "spec": "Serve /widgets.",
+            "result": "Endpoints live.",
+            "created_at": "2025-06-01 09:02:00",
+            "completed_at": "2025-06-01T09:40:00.000Z"
+          },
+          {
+            "id": "task_a00000000003",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000001",
+            "title": "Catalogue UI",
+            "display_name": "Catalogue UI",
+            "status": "dispatched",
+            "deps": [
+              "task_a00000000002"
+            ],
+            "spec": "List and filter widgets.",
+            "result": null,
+            "created_at": "2025-06-01 09:03:00",
+            "completed_at": null
+          },
+          {
+            "id": "task_a00000000004",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000003",
+            "title": "UI stylesheet",
+            "display_name": "UI stylesheet",
+            "status": "ready",
+            "deps": [
+              "task_a00000000002"
+            ],
+            "spec": "Style the list.",
+            "result": null,
+            "created_at": "2025-06-01 09:04:00",
+            "completed_at": null
+          },
+          {
+            "id": "task_a00000000005",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": null,
+            "title": "Catalogue docs",
+            "display_name": "Catalogue docs",
+            "status": "completed",
+            "deps": [
+              "task_a00000000002",
+              "task_a00000000003"
+            ],
+            "spec": "Write the docs.\n\n<script>alert(\"spec\")</script><b>bold stays text</b>",
+            "result": "Docs written.",
+            "created_at": "2025-06-01 09:05:00",
+            "completed_at": "2025-06-01 09:50:00"
+          },
+          {
+            "id": "task_a00000000006",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000001",
+            "title": "Load test",
+            "display_name": "Load test",
+            "status": "failed",
+            "deps": [],
+            "spec": "Hit /widgets hard.",
+            "result": "Timed out.",
+            "created_at": "2025-06-01 09:06:00",
+            "completed_at": "2025-06-01T09:30:00.000Z"
+          },
+          {
+            "id": "task_a00000000007",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": null,
+            "title": null,
+            "display_name": "Release notes",
+            "status": "pending",
+            "deps": [
+              "task_a00000000005"
+            ],
+            "spec": "Write release notes.",
+            "result": null,
+            "created_at": "2025-06-01 09:07:00",
+            "completed_at": null
+          }
+        ],
+        "dispatches": [
+          {
+            "id": "ctx_a00000000001",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000002",
+            "status": "completed",
+            "state": "succeeded",
+            "stage": "settled",
+            "last_error": null,
+            "worktree_id": "catalogue/api",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000001",
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000001",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "claude",
+            "model": null,
+            "presence": "working",
+            "presence_at": "2025-06-01 09:39:00",
+            "dispatched_at": "2025-06-01 09:10:05",
+            "completed_at": "2025-06-01T09:40:00.000Z",
+            "created_at": "2025-06-01 09:10:00",
+            "updated_at": "2025-06-01T09:40:01.000Z"
+          },
+          {
+            "id": "ctx_a00000000002",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000003",
+            "status": "failed",
+            "state": "failed",
+            "stage": "process_exited",
+            "last_error": "agent exited (code 1) before worker_done",
+            "worktree_id": "catalogue/ui",
+            "terminal_handle": null,
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000002",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "codex",
+            "model": null,
+            "presence": "gone",
+            "presence_at": "2025-06-01 09:20:00",
+            "dispatched_at": "2025-06-01 09:11:00",
+            "completed_at": "2025-06-01T09:20:00.000Z",
+            "created_at": "2025-06-01 09:11:00",
+            "updated_at": "2025-06-01T09:20:00.500Z"
+          },
+          {
+            "id": "ctx_a00000000003",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000003",
+            "status": "dispatched",
+            "state": "ready",
+            "stage": "input_accepted",
+            "last_error": null,
+            "worktree_id": "catalogue/ui",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000003",
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000003",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": "ctx_a00000000002",
+            "depth": 1,
+            "agent": "claude",
+            "model": "synthetic-model-1",
+            "presence": "working",
+            "presence_at": "2025-06-01 09:55:00",
+            "dispatched_at": "2025-06-01 09:21:02",
+            "completed_at": null,
+            "created_at": "2025-06-01 09:21:00",
+            "updated_at": "2025-06-01T09:55:00.250Z"
+          },
+          {
+            "id": "ctx_a00000000004",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000004",
+            "status": "dispatched",
+            "state": "ready",
+            "stage": "input_accepted",
+            "last_error": null,
+            "worktree_id": "catalogue/css",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000004",
+            "assignee_handle": null,
+            "creator_dispatch_id": "ctx_a00000000003",
+            "retry_of_dispatch_id": null,
+            "depth": 2,
+            "agent": null,
+            "model": null,
+            "presence": "prompt",
+            "presence_at": "2025-06-01T09:58:00.000Z",
+            "dispatched_at": null,
+            "completed_at": null,
+            "created_at": "2025-06-01 09:30:00",
+            "updated_at": "2025-06-01T09:58:00.000Z"
+          },
+          {
+            "id": "ctx_a00000000005",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000005",
+            "status": "completed",
+            "state": "succeeded",
+            "stage": "settled",
+            "last_error": null,
+            "worktree_id": "catalogue/docs",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000005",
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000005",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "claude",
+            "model": null,
+            "presence": null,
+            "presence_at": null,
+            "dispatched_at": "2025-06-01 09:41:00",
+            "completed_at": "2025-06-01 09:50:00",
+            "created_at": "2025-06-01 09:41:00",
+            "updated_at": "2025-06-01 09:50:02"
+          }
+        ],
+        "gates": [
+          {
+            "id": "gate_a00000000001",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000001",
+            "question": "Ship dark mode first?",
+            "options": [
+              "Yes",
+              "No",
+              "Later"
+            ],
+            "status": "resolved",
+            "resolution": "No",
+            "created_at": "2025-06-01 09:05:00",
+            "resolved_at": "2025-06-01T09:07:30.000Z"
+          },
+          {
+            "id": "gate_a00000000002",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000004",
+            "question": "Design tokens or plain CSS?",
+            "options": [
+              "Tokens",
+              "Plain CSS"
+            ],
+            "status": "pending",
+            "resolution": null,
+            "created_at": "2025-06-01 09:57:00",
+            "resolved_at": null
+          }
+        ],
+        "messages": [
+          {
+            "id": "msg_000000000016",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 16,
+            "type": "worker_done",
+            "priority": "normal",
+            "from_handle": "term_00000000-0000-4000-8000-000000000005",
+            "to_handle": "run:run_a1a1a1a1a1a1",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000005"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "dispatch_id": "ctx_a00000000005",
+            "task_id": "task_a00000000005",
+            "thread_id": null,
+            "subject": "Docs done",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:50:00"
+          },
+          {
+            "id": "msg_000000000017",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 17,
+            "type": "heartbeat",
+            "priority": "normal",
+            "from_handle": "dispatch:ctx_a00000000003",
+            "to_handle": "run:run_a1a1a1a1a1a1",
+            "from": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000003"
+            },
+            "to": {
+              "kind": "coordinator",
+              "id": "run_a1a1a1a1a1a1"
+            },
+            "dispatch_id": null,
+            "task_id": null,
+            "thread_id": null,
+            "subject": "alive",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01 09:55:00"
+          },
+          {
+            "id": "msg_000000000018",
+            "run_id": "run_a1a1a1a1a1a1",
+            "sequence": 18,
+            "type": "heartbeat",
+            "priority": "normal",
+            "from_handle": "term_00000000-0000-4000-8000-00000000ffff",
+            "to_handle": "term_00000000-0000-4000-8000-000000000004",
+            "from": {
+              "kind": "unknown",
+              "id": "term_00000000-0000-4000-8000-00000000ffff"
+            },
+            "to": {
+              "kind": "dispatch",
+              "id": "ctx_a00000000004"
+            },
+            "dispatch_id": null,
+            "task_id": null,
+            "thread_id": null,
+            "subject": "alive",
+            "body": "",
+            "body_truncated": false,
+            "created_at": "2025-06-01T09:58:00.000Z"
+          }
+        ],
+        "stats": {
+          "tasks": {
+            "total": 7,
+            "by_status": {
+              "completed": 2,
+              "dispatched": 2,
+              "failed": 1,
+              "pending": 1,
+              "ready": 1
+            },
+            "done": 2,
+            "failed": 1
+          },
+          "workers": {
+            "total": 5,
+            "active": 2,
+            "by_state": {
+              "succeeded": 2,
+              "failed": 1,
+              "ready": 2
+            },
+            "by_agent": {
+              "claude": 3,
+              "codex": 1,
+              "unknown": 1
+            },
+            "retries": 1,
+            "spawned": 1
+          },
+          "messages": {
+            "total": 14,
+            "by_type": {
+              "decision_gate": 1,
+              "dispatch": 5,
+              "escalation": 1,
+              "heartbeat": 2,
+              "question": 1,
+              "status": 2,
+              "worker_done": 2
+            }
+          },
+          "gates": {
+            "total": 2,
+            "pending": 1,
+            "resolved": 1,
+            "median_resolve_s": 150
+          },
+          "time": {
+            "started_at": "2025-06-01 09:00:00",
+            "last_activity": "2025-06-01 09:58:00",
+            "elapsed_s": 3480,
+            "idle_s": "<now>",
+            "first_dispatch_s": 605,
+            "median_task_s": 2490,
+            "median_worker_s": 540
+          }
+        }
+      }
+    },
+    {
+      "request": "/api/snapshot?messages=0",
+      "status": 200,
+      "body": {
+        "generated_at": "<now>",
+        "cursor": {
+          "message_seq": 18,
+          "task_ts": "2025-06-01 09:50:00",
+          "dispatch_ts": "2025-06-01 09:58:00",
+          "gate_ts": "2025-06-01 09:57:00"
+        },
+        "runs": [
+          {
+            "id": "run_e0e0e0e0e0e0",
+            "objective": "Synthetic: empty run",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-06-02 12:00:00",
+            "updated_at": "2025-06-02 12:00:00",
+            "task_counts": {},
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": null
+          },
+          {
+            "id": "run_a1a1a1a1a1a1",
+            "objective": "Synthetic: build a widget catalogue",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000a1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000a1",
+              "term_00000000-0000-4000-8000-0000000000a2"
+            ],
+            "created_at": "2025-06-01 09:00:00",
+            "updated_at": "2025-06-01 10:00:00",
+            "task_counts": {
+              "completed": 2,
+              "dispatched": 2,
+              "failed": 1,
+              "pending": 1,
+              "ready": 1
+            },
+            "active_workers": 2,
+            "pending_gates": 1,
+            "last_activity": "2025-06-01 09:58:00"
+          },
+          {
+            "id": "run_f0f0f0f0f0f0",
+            "objective": "Synthetic: tidy the docs links",
+            "coordinator_handle": "term_00000000-0000-4000-8000-0000000000f1",
+            "coordinator_handles": [
+              "term_00000000-0000-4000-8000-0000000000f1"
+            ],
+            "created_at": "2025-05-20 08:00:00",
+            "updated_at": "2025-05-20 09:00:00",
+            "task_counts": {
+              "completed": 2
+            },
+            "active_workers": 0,
+            "pending_gates": 0,
+            "last_activity": "2025-05-20 08:45:00"
+          }
+        ],
+        "run": {
+          "id": "run_a1a1a1a1a1a1",
+          "objective": "Synthetic: build a widget catalogue",
+          "coordinator_handle": "term_00000000-0000-4000-8000-0000000000a1",
+          "coordinator_handles": [
+            "term_00000000-0000-4000-8000-0000000000a1",
+            "term_00000000-0000-4000-8000-0000000000a2"
+          ],
+          "created_at": "2025-06-01 09:00:00",
+          "updated_at": "2025-06-01 10:00:00",
+          "task_counts": {
+            "completed": 2,
+            "dispatched": 2,
+            "failed": 1,
+            "pending": 1,
+            "ready": 1
+          },
+          "active_workers": 2,
+          "pending_gates": 1,
+          "last_activity": "2025-06-01 09:58:00"
+        },
+        "tasks": [
+          {
+            "id": "task_a00000000001",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": null,
+            "title": "Widget catalogue",
+            "display_name": "Widget catalogue",
+            "status": "dispatched",
+            "deps": [],
+            "spec": "Build the catalogue.",
+            "result": null,
+            "created_at": "2025-06-01 09:01:00",
+            "completed_at": null
+          },
+          {
+            "id": "task_a00000000002",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000001",
+            "title": "Catalogue API",
+            "display_name": "Catalogue API",
+            "status": "completed",
+            "deps": [],
+            "spec": "Serve /widgets.",
+            "result": "Endpoints live.",
+            "created_at": "2025-06-01 09:02:00",
+            "completed_at": "2025-06-01T09:40:00.000Z"
+          },
+          {
+            "id": "task_a00000000003",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000001",
+            "title": "Catalogue UI",
+            "display_name": "Catalogue UI",
+            "status": "dispatched",
+            "deps": [
+              "task_a00000000002"
+            ],
+            "spec": "List and filter widgets.",
+            "result": null,
+            "created_at": "2025-06-01 09:03:00",
+            "completed_at": null
+          },
+          {
+            "id": "task_a00000000004",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000003",
+            "title": "UI stylesheet",
+            "display_name": "UI stylesheet",
+            "status": "ready",
+            "deps": [
+              "task_a00000000002"
+            ],
+            "spec": "Style the list.",
+            "result": null,
+            "created_at": "2025-06-01 09:04:00",
+            "completed_at": null
+          },
+          {
+            "id": "task_a00000000005",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": null,
+            "title": "Catalogue docs",
+            "display_name": "Catalogue docs",
+            "status": "completed",
+            "deps": [
+              "task_a00000000002",
+              "task_a00000000003"
+            ],
+            "spec": "Write the docs.\n\n<script>alert(\"spec\")</script><b>bold stays text</b>",
+            "result": "Docs written.",
+            "created_at": "2025-06-01 09:05:00",
+            "completed_at": "2025-06-01 09:50:00"
+          },
+          {
+            "id": "task_a00000000006",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": "task_a00000000001",
+            "title": "Load test",
+            "display_name": "Load test",
+            "status": "failed",
+            "deps": [],
+            "spec": "Hit /widgets hard.",
+            "result": "Timed out.",
+            "created_at": "2025-06-01 09:06:00",
+            "completed_at": "2025-06-01T09:30:00.000Z"
+          },
+          {
+            "id": "task_a00000000007",
+            "run_id": "run_a1a1a1a1a1a1",
+            "parent_id": null,
+            "title": null,
+            "display_name": "Release notes",
+            "status": "pending",
+            "deps": [
+              "task_a00000000005"
+            ],
+            "spec": "Write release notes.",
+            "result": null,
+            "created_at": "2025-06-01 09:07:00",
+            "completed_at": null
+          }
+        ],
+        "dispatches": [
+          {
+            "id": "ctx_a00000000001",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000002",
+            "status": "completed",
+            "state": "succeeded",
+            "stage": "settled",
+            "last_error": null,
+            "worktree_id": "catalogue/api",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000001",
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000001",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "claude",
+            "model": null,
+            "presence": "working",
+            "presence_at": "2025-06-01 09:39:00",
+            "dispatched_at": "2025-06-01 09:10:05",
+            "completed_at": "2025-06-01T09:40:00.000Z",
+            "created_at": "2025-06-01 09:10:00",
+            "updated_at": "2025-06-01T09:40:01.000Z"
+          },
+          {
+            "id": "ctx_a00000000002",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000003",
+            "status": "failed",
+            "state": "failed",
+            "stage": "process_exited",
+            "last_error": "agent exited (code 1) before worker_done",
+            "worktree_id": "catalogue/ui",
+            "terminal_handle": null,
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000002",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "codex",
+            "model": null,
+            "presence": "gone",
+            "presence_at": "2025-06-01 09:20:00",
+            "dispatched_at": "2025-06-01 09:11:00",
+            "completed_at": "2025-06-01T09:20:00.000Z",
+            "created_at": "2025-06-01 09:11:00",
+            "updated_at": "2025-06-01T09:20:00.500Z"
+          },
+          {
+            "id": "ctx_a00000000003",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000003",
+            "status": "dispatched",
+            "state": "ready",
+            "stage": "input_accepted",
+            "last_error": null,
+            "worktree_id": "catalogue/ui",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000003",
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000003",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": "ctx_a00000000002",
+            "depth": 1,
+            "agent": "claude",
+            "model": "synthetic-model-1",
+            "presence": "working",
+            "presence_at": "2025-06-01 09:55:00",
+            "dispatched_at": "2025-06-01 09:21:02",
+            "completed_at": null,
+            "created_at": "2025-06-01 09:21:00",
+            "updated_at": "2025-06-01T09:55:00.250Z"
+          },
+          {
+            "id": "ctx_a00000000004",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000004",
+            "status": "dispatched",
+            "state": "ready",
+            "stage": "input_accepted",
+            "last_error": null,
+            "worktree_id": "catalogue/css",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000004",
+            "assignee_handle": null,
+            "creator_dispatch_id": "ctx_a00000000003",
+            "retry_of_dispatch_id": null,
+            "depth": 2,
+            "agent": null,
+            "model": null,
+            "presence": "prompt",
+            "presence_at": "2025-06-01T09:58:00.000Z",
+            "dispatched_at": null,
+            "completed_at": null,
+            "created_at": "2025-06-01 09:30:00",
+            "updated_at": "2025-06-01T09:58:00.000Z"
+          },
+          {
+            "id": "ctx_a00000000005",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000005",
+            "status": "completed",
+            "state": "succeeded",
+            "stage": "settled",
+            "last_error": null,
+            "worktree_id": "catalogue/docs",
+            "terminal_handle": "term_00000000-0000-4000-8000-000000000005",
+            "assignee_handle": "term_00000000-0000-4000-8000-000000000005",
+            "creator_dispatch_id": null,
+            "retry_of_dispatch_id": null,
+            "depth": 1,
+            "agent": "claude",
+            "model": null,
+            "presence": null,
+            "presence_at": null,
+            "dispatched_at": "2025-06-01 09:41:00",
+            "completed_at": "2025-06-01 09:50:00",
+            "created_at": "2025-06-01 09:41:00",
+            "updated_at": "2025-06-01 09:50:02"
+          }
+        ],
+        "gates": [
+          {
+            "id": "gate_a00000000001",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000001",
+            "question": "Ship dark mode first?",
+            "options": [
+              "Yes",
+              "No",
+              "Later"
+            ],
+            "status": "resolved",
+            "resolution": "No",
+            "created_at": "2025-06-01 09:05:00",
+            "resolved_at": "2025-06-01T09:07:30.000Z"
+          },
+          {
+            "id": "gate_a00000000002",
+            "run_id": "run_a1a1a1a1a1a1",
+            "task_id": "task_a00000000004",
+            "question": "Design tokens or plain CSS?",
+            "options": [
+              "Tokens",
+              "Plain CSS"
+            ],
+            "status": "pending",
+            "resolution": null,
+            "created_at": "2025-06-01 09:57:00",
+            "resolved_at": null
+          }
+        ],
+        "messages": [],
+        "stats": {
+          "tasks": {
+            "total": 7,
+            "by_status": {
+              "completed": 2,
+              "dispatched": 2,
+              "failed": 1,
+              "pending": 1,
+              "ready": 1
+            },
+            "done": 2,
+            "failed": 1
+          },
+          "workers": {
+            "total": 5,
+            "active": 2,
+            "by_state": {
+              "succeeded": 2,
+              "failed": 1,
+              "ready": 2
+            },
+            "by_agent": {
+              "claude": 3,
+              "codex": 1,
+              "unknown": 1
+            },
+            "retries": 1,
+            "spawned": 1
+          },
+          "messages": {
+            "total": 14,
+            "by_type": {
+              "decision_gate": 1,
+              "dispatch": 5,
+              "escalation": 1,
+              "heartbeat": 2,
+              "question": 1,
+              "status": 2,
+              "worker_done": 2
+            }
+          },
+          "gates": {
+            "total": 2,
+            "pending": 1,
+            "resolved": 1,
+            "median_resolve_s": 150
+          },
+          "time": {
+            "started_at": "2025-06-01 09:00:00",
+            "last_activity": "2025-06-01 09:58:00",
+            "elapsed_s": 3480,
+            "idle_s": "<now>",
+            "first_dispatch_s": 605,
+            "median_task_s": 2490,
+            "median_worker_s": 540
+          }
+        }
+      }
+    },
+    {
+      "request": "/api/snapshot?run=run_unknown",
+      "status": 404,
+      "body": {
+        "error": "unknown run"
+      }
+    },
+    {
+      "request": "/api/snapshot?messages=x",
+      "status": 400,
+      "body": {
+        "error": "messages must be an integer"
+      }
+    }
+  ]
+}

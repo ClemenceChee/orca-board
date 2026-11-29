@@ -1,0 +1,538 @@
+{
+  "about": "Inputs (join the pieces) and the output of orca_board.redact.redact() for each.",
+  "cases": [
+    {
+      "pieces": [
+        "befo",
+        "re g",
+        "hp_A",
+        "1b2C",
+        "3d4E",
+        "5f6G",
+        "7h8I",
+        "9j0K",
+        "1l2M",
+        "3n4O",
+        "5p6Q",
+        "7r8 ",
+        "afte",
+        "r"
+      ],
+      "want": "before [redacted:github-token] after"
+    },
+    {
+      "pieces": [
+        "befo",
+        "re g",
+        "hs_A",
+        "1b2C",
+        "3d4E",
+        "5f6G",
+        "7h8I",
+        "9j0K",
+        "1l2M",
+        "3n4O",
+        "5p6Q",
+        "7r8 ",
+        "afte",
+        "r"
+      ],
+      "want": "before [redacted:github-token] after"
+    },
+    {
+      "pieces": [
+        "befo",
+        "re g",
+        "ithu",
+        "b_pa",
+        "t_11",
+        "ABCD",
+        "EFG0",
+        "1234",
+        "5678",
+        "9_ab",
+        "cdef",
+        "ghij",
+        " aft",
+        "er"
+      ],
+      "want": "before [redacted:github-token] after"
+    },
+    {
+      "pieces": [
+        "befo",
+        "re s",
+        "k-an",
+        "t-ap",
+        "i03-",
+        "A1b2",
+        "C3d4",
+        "E5f6",
+        "G7h8",
+        "I9j0",
+        "K1l2",
+        "M3n4",
+        "O5p6",
+        "Q7r8",
+        " aft",
+        "er"
+      ],
+      "want": "before [redacted:anthropic-key] after"
+    },
+    {
+      "pieces": [
+        "befo",
+        "re s",
+        "k-pr",
+        "oj-A",
+        "1b2C",
+        "3d4E",
+        "5f6G",
+        "7h8I",
+        "9j0K",
+        "1l2M",
+        "3n4O",
+        "5p6Q",
+        "7r8 ",
+        "afte",
+        "r"
+      ],
+      "want": "before [redacted:openai-key] after"
+    },
+    {
+      "pieces": [
+        "befo",
+        "re A",
+        "KIAA",
+        "BCDE",
+        "FGHI",
+        "J234",
+        "567 ",
+        "afte",
+        "r"
+      ],
+      "want": "before [redacted:aws-access-key] after"
+    },
+    {
+      "pieces": [
+        "befo",
+        "re x",
+        "oxb-",
+        "1234",
+        "5678",
+        "90-a",
+        "bcde",
+        "fghi",
+        "j af",
+        "ter"
+      ],
+      "want": "before [redacted:slack-token] after"
+    },
+    {
+      "pieces": [
+        "befo",
+        "re A",
+        "IzaS",
+        "yA1b",
+        "2C3d",
+        "4E5f",
+        "6G7h",
+        "8I9j",
+        "0K1l",
+        "2M3n",
+        "4O5p",
+        "6Q a",
+        "fter"
+      ],
+      "want": "before [redacted:google-api-key] after"
+    },
+    {
+      "pieces": [
+        "befo",
+        "re e",
+        "yJhb",
+        "GciO",
+        "iJIU",
+        "zI1N",
+        "iJ9.",
+        "eyJz",
+        "dWIi",
+        "OiIx",
+        "MjM0",
+        "NTY3",
+        "ODkw",
+        "In0.",
+        "dozj",
+        "gNry",
+        "P4J3",
+        "jVmN",
+        "Hl0w",
+        "5N a",
+        "fter"
+      ],
+      "want": "before [redacted:jwt] after"
+    },
+    {
+      "pieces": [
+        "key:",
+        "\n---",
+        "--BE",
+        "GIN ",
+        "RSA ",
+        "PRIV",
+        "ATE ",
+        "KEY-",
+        "----",
+        "\nMII",
+        "EowI",
+        "BAAK",
+        "CAQE",
+        "A\nab",
+        "c\n--",
+        "---E",
+        "ND R",
+        "SA P",
+        "RIVA",
+        "TE K",
+        "EY--",
+        "---\n",
+        "done"
+      ],
+      "want": "key:\n[redacted:private-key]\ndone"
+    },
+    {
+      "pieces": [
+        "head",
+        " ---",
+        "--BE",
+        "GIN ",
+        "OPEN",
+        "SSH ",
+        "PRIV",
+        "ATE ",
+        "KEY-",
+        "----",
+        "\nMII",
+        "EowI",
+        "BAAK",
+        "CAQE",
+        "A\nab",
+        "c"
+      ],
+      "want": "head [redacted:private-key]"
+    },
+    {
+      "pieces": [
+        "Auth",
+        "oriz",
+        "atio",
+        "n: B",
+        "eare",
+        "r ab",
+        "c.DE",
+        "F_gh",
+        "i-12",
+        "3456",
+        "7890"
+      ],
+      "want": "Authorization: Bearer [redacted:bearer-token]"
+    },
+    {
+      "pieces": [
+        "Bear",
+        "er g",
+        "hp_A",
+        "1b2C",
+        "3d4E",
+        "5f6G",
+        "7h8I",
+        "9j0K",
+        "1l2M",
+        "3n4O",
+        "5p6Q",
+        "7r8"
+      ],
+      "want": "Bearer [redacted:github-token]"
+    },
+    {
+      "pieces": [
+        "git ",
+        "clon",
+        "e ht",
+        "tps:",
+        "//bo",
+        "b:s3",
+        "cret",
+        "pw@g",
+        "it.e",
+        "xamp",
+        "le/r",
+        ".git"
+      ],
+      "want": "git clone https://[redacted:url-credentials]@git.example/r.git"
+    },
+    {
+      "pieces": [
+        "post",
+        "gres",
+        "://a",
+        "pp:p",
+        "w@db",
+        ".exa",
+        "mple",
+        ":543",
+        "2/x"
+      ],
+      "want": "postgres://[redacted:url-credentials]@db.example:5432/x"
+    },
+    {
+      "pieces": [
+        "aws_",
+        "secr",
+        "et_a",
+        "cces",
+        "s_ke",
+        "y = ",
+        "wJal",
+        "rXUt",
+        "nFEM",
+        "I/K7",
+        "MDEN",
+        "G/bP",
+        "xRfi",
+        "CYEX",
+        "AMPL",
+        "EKEY"
+      ],
+      "want": "aws_secret_access_key = [redacted:aws-secret-key]"
+    },
+    {
+      "pieces": [
+        "AWS_",
+        "SECR",
+        "ET_A",
+        "CCES",
+        "S_KE",
+        "Y=wJ",
+        "alrX",
+        "UtnF",
+        "EMI/",
+        "K7MD",
+        "ENG/",
+        "bPxR",
+        "fiCY",
+        "EXAM",
+        "PLEK",
+        "EY"
+      ],
+      "want": "AWS_SECRET_ACCESS_KEY=[redacted:aws-secret-key]"
+    },
+    {
+      "pieces": [
+        "GITH",
+        "UB_T",
+        "OKEN",
+        "=abc",
+        "defg",
+        "h123",
+        "4"
+      ],
+      "want": "GITHUB_TOKEN=[redacted:secret]"
+    },
+    {
+      "pieces": [
+        "GH_T",
+        "OKEN",
+        "=ghp",
+        "_A1b",
+        "2C3d",
+        "4E5f",
+        "6G7h",
+        "8I9j",
+        "0K1l",
+        "2M3n",
+        "4O5p",
+        "6Q7r",
+        "8"
+      ],
+      "want": "GH_TOKEN=[redacted:github-token]"
+    },
+    {
+      "pieces": [
+        "expo",
+        "rt D",
+        "B_PA",
+        "SSWO",
+        "RD='",
+        "hunt",
+        "er2h",
+        "unte",
+        "r2'"
+      ],
+      "want": "export DB_PASSWORD='[redacted:secret]'"
+    },
+    {
+      "pieces": [
+        "clie",
+        "nt_s",
+        "ecre",
+        "t: z",
+        "zzz9",
+        "999y",
+        "y"
+      ],
+      "want": "client_secret: [redacted:secret]"
+    },
+    {
+      "pieces": [
+        "{\"ap",
+        "i_ke",
+        "y\": ",
+        "\"k-1",
+        "2345",
+        "6789",
+        "0\"}"
+      ],
+      "want": "{\"api_key\": \"[redacted:secret]\"}"
+    },
+    {
+      "pieces": [
+        "?acc",
+        "ess_",
+        "toke",
+        "n=ab",
+        "cdef",
+        "ghij",
+        "&x=1"
+      ],
+      "want": "?access_token=[redacted:secret]&x=1"
+    },
+    {
+      "pieces": [
+        "max_",
+        "toke",
+        "ns=2",
+        "00"
+      ],
+      "want": "max_tokens=200"
+    },
+    {
+      "pieces": [
+        "toke",
+        "ns: ",
+        "1200",
+        "00"
+      ],
+      "want": "tokens: 120000"
+    },
+    {
+      "pieces": [
+        "toke",
+        "n_bu",
+        "dget",
+        "=123",
+        "4567",
+        "8"
+      ],
+      "want": "token_budget=12345678"
+    },
+    {
+      "pieces": [
+        "SECR",
+        "ET=s",
+        "hort"
+      ],
+      "want": "SECRET=short"
+    },
+    {
+      "pieces": [
+        "Bear",
+        "er o",
+        "f ba",
+        "d ne",
+        "ws"
+      ],
+      "want": "Bearer of bad news"
+    },
+    {
+      "pieces": [
+        "AKIA",
+        " is ",
+        "a pr",
+        "efix"
+      ],
+      "want": "AKIA is a prefix"
+    },
+    {
+      "pieces": [
+        "ghp_",
+        "shor",
+        "t"
+      ],
+      "want": "ghp_short"
+    },
+    {
+      "pieces": [
+        "sk-l",
+        "earn"
+      ],
+      "want": "sk-learn"
+    },
+    {
+      "pieces": [
+        "ssh ",
+        "git@",
+        "gith",
+        "ub.c",
+        "om:o",
+        "rg/r",
+        "epo.",
+        "git"
+      ],
+      "want": "ssh git@github.com:org/repo.git"
+    },
+    {
+      "pieces": [
+        "user",
+        "@exa",
+        "mple",
+        ".com"
+      ],
+      "want": "user@example.com"
+    },
+    {
+      "pieces": [
+        "http",
+        "s://",
+        "gith",
+        "ub.c",
+        "om/C",
+        "leme",
+        "nceC",
+        "hee/",
+        "orca",
+        "-boa",
+        "rd"
+      ],
+      "want": "https://github.com/ClemenceChee/orca-board"
+    },
+    {
+      "pieces": [
+        "comm",
+        "it 7",
+        "7493",
+        "90 a",
+        "nd c",
+        "tx_a",
+        "0000",
+        "0000",
+        "001"
+      ],
+      "want": "commit 7749390 and ctx_a00000000001"
+    },
+    {
+      "pieces": [],
+      "want": ""
+    }
+  ]
+}

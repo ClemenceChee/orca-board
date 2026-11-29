@@ -8,7 +8,7 @@ data or contributing to it.
 ```mermaid
 flowchart LR
     db[("~/.orca/orchestration.db<br/>SQLite, WAL")]
-    sql["board_sql.py<br/>read-only SELECTs"]
+    sql["board_sql.py + sql/*.sql<br/>read-only SELECTs"]
     srv["server.py<br/>/api/snapshot<br/>/api/events (SSE)<br/>/api/history<br/>/api/profiles<br/>/api/health"]
     ui["index.html<br/>d3, vendored"]
     worker["orca-panel/ worker<br/>Orca plugin (desktop)"]
@@ -19,8 +19,9 @@ flowchart LR
     worker -- "orca.plugin.request / push" --> frame
 ```
 
-- **`board_sql.py`** holds every SQL statement and the `REQUIRED_COLUMNS` list. It opens connections and turns rows
-  into the API's objects.
+- **`board_sql.py`** runs the queries in `orca_board/sql/*.sql` and holds the `REQUIRED_COLUMNS` list. It opens
+  connections, adds the per-call filters and turns rows into the API's objects. **`redact.py`** masks secrets with
+  the patterns in `orca_board/redact.json`.
 - **`server.py`** is a standard-library HTTP server. It serves the page and six JSON/SSE endpoints and contains no SQL.
 - **`sources.py`** (only with `--source`) reads other board servers for the page: the same GET endpoints, allowlisted,
   over `http.client` and `ssl`, so one board shows several Orcas while the browser talks to its own server only.
@@ -84,8 +85,9 @@ The board must never change Orca's state. That is enforced in layers, so no sing
 1. **SQLite read-only mode.** Every connection is opened as `file:<path>?mode=ro` with `uri=True`. SQLite refuses
    writes on such a connection.
 2. **`PRAGMA query_only=ON`** on every connection: a second refusal inside SQLite.
-3. **SELECT-only SQL in one module.** All SQL is in `board_sql.py`. A test parses `board_sql.py` and `server.py` and
-   fails on any write keyword or write statement, and on any SQL or `subprocess` use in `server.py`.
+3. **SELECT-only SQL in one place.** The queries are the files in `orca_board/sql/`, run only by `board_sql.py`.
+   Tests fail on any write keyword or write statement in those files or in the Python sources, and on any SQL or
+   `subprocess` use in `server.py`.
 4. **No write endpoint.** The server handles `GET` and `HEAD` only and never runs Orca commands.
 5. **Tests.** A write attempted through the board's own connection must raise, even after turning `query_only` off.
    The optional live smoke test runs against a backup-API copy of your database, never the original.
@@ -93,6 +95,21 @@ The board must never change Orca's state. That is enforced in layers, so no sing
 Each HTTP request and each SSE client gets its own read-only connection, closed when the request ends or the client
 disconnects. SQLite still maintains the WAL `-shm` index next to the database for any reader; the database file is
 not modified.
+
+## One SQL source for two readers
+
+The Python server is one reader of Orca's database; the Orca plugin's worker is to become a second one (planned),
+reading the desktop's database itself so the plugin needs no server installed. Two copies of the same queries would
+drift, so there is one: each query is a file in `orca_board/sql/` (a `--` header saying what it is and what the
+reader appends, then the SQL), loaded by `board_sql.py` at import and by the worker from the plugin folder, which is
+the repository root, so both read the same bytes. Only the clauses that vary per call stay in code: run, since and id
+filters and the ORDER BY lines in `board_sql.py`, and two text placeholders (`{scope}`, `{key}`) in the profile
+queries. The redaction patterns are shared the same way, as data in `orca_board/redact.json`, written in the regex
+syntax Python and JavaScript both read (`tests/test_redact_data.py` lists the differences and how the file avoids
+them). What the readers must agree on is pinned by golden answers in `tests/golden/`: snapshot, history, health,
+profiles and a short events sequence from the synthetic fixture, plus redaction cases. `tests/test_golden.py` checks
+that the Python server still gives them, `orca-panel/test/redact.test.ts` that JavaScript redacts the cases the same
+way; `python3 dev/make_goldens.py` rewrites them after a deliberate change.
 
 ## Why read SQLite instead of Orca's API
 

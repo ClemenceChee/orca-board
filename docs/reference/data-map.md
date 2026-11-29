@@ -1,7 +1,7 @@
 # Data map
 
 For contributors and anyone checking what the board reads: every board element, and the Orca tables and columns it
-comes from. All of it is read-only SQL in `board_sql.py`.
+comes from. All of it is read-only SQL in `orca_board/sql/`, run by `board_sql.py`.
 
 | Board element | Source |
 |---|---|

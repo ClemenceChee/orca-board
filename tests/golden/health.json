@@ -1,0 +1,16 @@
+{
+  "endpoint": "/api/health",
+  "answers": [
+    {
+      "request": "/api/health",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "db": "<db>",
+        "read_only": true,
+        "schema_ok": true,
+        "missing": []
+      }
+    }
+  ]
+}
