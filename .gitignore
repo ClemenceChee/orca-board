@@ -40,3 +40,7 @@ id_ed25519*
 
 # Node (orca-panel has no install step, but keep a stray install out)
 node_modules/
+
+# Orca plugin tooling: `orca plugin types` / `dev load` write typings and shots here (repo root is the
+# plugin folder). An install hashes every committed file, so keep these out.
+.orca/

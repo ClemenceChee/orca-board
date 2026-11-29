@@ -31,6 +31,15 @@
     --p-working: #34b26a; --p-resting: #6f7985; --p-prompt: #f0b429; --p-gone: #3d4550;
   }
 }
+/* Inside Orca (a plugin frame that defines --orca-background, see the transport below) the page's
+   surfaces and fonts follow Orca's theme; status, message and gate colours stay the board's own. */
+:root.in-orca {
+  --font: var(--orca-font-sans, system-ui, sans-serif); --mono: var(--orca-font-mono, ui-monospace, monospace);
+  --bg: var(--orca-background); --surface: var(--orca-card, var(--orca-background));
+  --surface2: var(--orca-muted, var(--orca-background)); --text: var(--orca-foreground, currentColor);
+  --muted: var(--orca-muted-foreground, var(--orca-foreground, currentColor));
+  --border: var(--orca-border, var(--orca-muted-foreground, currentColor));
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
@@ -229,6 +238,21 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
 #scrub { flex: 1; min-width: 60px; accent-color: var(--accent); }
 #tlabel { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 34%; }
 #ticker { list-style: none; margin: 0; padding: 2px 0; overflow-y: auto; overflow-x: hidden; min-width: 0; }
+
+/* Orca's right sidebar is narrow: there the runs and the stats become scrolling strips so the tree keeps
+   the room. Only inside an Orca frame; a narrow browser window keeps the layout above. */
+@media (max-width: 640px) {
+  :root.orca-frame #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  :root.orca-frame #rail { border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; }
+  :root.orca-frame .rail-h { display: none; }
+  :root.orca-frame #runs { display: flex; gap: 4px; padding: 4px 6px; }
+  :root.orca-frame #runs li { flex: 0 0 min(220px, 70%); }
+  :root.orca-frame #runs button { margin: 0; }
+  :root.orca-frame #stats { left: 52px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 124px; overflow-x: auto; }
+  :root.orca-frame #legend { display: none; }
+  :root.orca-frame #panel { width: 100%; }
+  :root.orca-frame footer { grid-template-rows: auto 84px; }
+}
 #ticker li {
   display: flex; gap: 8px; align-items: center; padding: 1px 12px; white-space: nowrap; min-width: 0; font-size: 12px; cursor: default;
 }
@@ -286,7 +310,7 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
   </div>
   <ol id="ticker" aria-label="Event ticker"></ol>
 </footer>
-<script src="/vendor/d3.min.js"></script>
+<script src="vendor/d3.min.js"></script>
 <script>
 (() => {
 'use strict';
@@ -329,6 +353,123 @@ const trunc = (s, n) => { s = s == null ? '' : String(s); return s.length > n ? 
 const wtShort = (w) => w ? String(w).split(/[\\/:]/).filter(Boolean).pop() || String(w) : '';
 const taskTitle = (t) => t ? (t.title || t.display_name || t.id) : '';
 
+// ------------------------------------------------------------ transport
+// orca-adapter:begin
+// In a browser the board reads its own server with fetch and EventSource, unchanged. Inside Orca
+// (the plugin's sidebar panel or .orcaboard tab) the page runs in a plugin frame that has no
+// network; window.orca is defined there, and the same calls go through the plugin's own worker
+// (orca-panel/src/relay.ts), which reads the board server on loopback. Only the transport differs.
+function boardTransport(win) {
+  const orca = win.orca;
+  const plugin = orca && typeof orca === 'object' ? orca.plugin : null;
+  if (!plugin || typeof plugin.request !== 'function' || typeof plugin.on !== 'function') {
+    return { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '' };
+  }
+  // Follow Orca's theme only when Orca has put its frame variables on the page.
+  try {
+    const root = win.document.documentElement;
+    root.classList.add('orca-frame');
+    if (win.getComputedStyle(root).getPropertyValue('--orca-background').trim()) root.classList.add('in-orca');
+  } catch (e) { /* keep the board's own colours */ }
+  // An .orcaboard file may set {"run": "<run id>|active", "baseUrl": "http://127.0.0.1:<port>"}.
+  const cfg = { run: null, baseUrl: null };
+  let lastError = '';
+  const split = (input) => {
+    const u = new URL(String(input), 'http://board.invalid');
+    const query = {};
+    u.searchParams.forEach((v, k) => { query[k] = v; });
+    return { path: u.pathname, query };
+  };
+  const withBase = (o) => { if (cfg.baseUrl) o.baseUrl = cfg.baseUrl; return o; };
+  async function relayFetch(input) {
+    const { path, query } = split(input);
+    let a;
+    try { a = await plugin.request('board.get', withBase({ path, query })); }
+    catch (e) { lastError = (e && e.message) || String(e); throw e; }
+    if (!a || !a.status) { lastError = (a && a.error) || 'board server not reachable'; throw new TypeError(lastError); }
+    let text = a.text;
+    if (a.more) {
+      for (let i = 1; i < a.more.chunks; i++) text += (await plugin.request('board.get.chunk', { id: a.more.id, index: i })).text;
+    }
+    lastError = '';
+    return { ok: a.status >= 200 && a.status < 300, status: a.status, text: async () => text, json: async () => JSON.parse(text) };
+  }
+  let streams = 0;
+  class RelayEventSource {
+    constructor(input) {
+      const { query } = split(input);
+      this.id = 'es' + Date.now().toString(36) + (++streams) + Math.random().toString(36).slice(2, 8);
+      this.listeners = new Map();
+      this.onerror = null;
+      this.closed = false;
+      this.keepTimer = null;
+      this.sub = plugin.on('board.sse', (p) => this.push(p));
+      const open = withBase({ stream: this.id });
+      if (query.run != null) open.run = query.run;
+      if (query.since != null) open.since = query.since;
+      plugin.request('board.stream.open', open).then(() => {
+        if (this.closed) return;
+        this.keepTimer = win.setInterval(() => {
+          plugin.request('board.stream.keep', { stream: this.id })
+            .then((r) => { if (!r || !r.alive) this.fail(); }, () => this.fail());
+        }, 15000);
+      }, (e) => { lastError = (e && e.message) || String(e); this.fail(); });
+    }
+    addEventListener(name, fn) {
+      if (!this.listeners.has(name)) this.listeners.set(name, []);
+      this.listeners.get(name).push(fn);
+    }
+    push(p) {
+      if (this.closed || !p || p.stream !== this.id) return;
+      for (const ev of asArray(p.events)) {
+        for (const fn of this.listeners.get(ev.event) || []) {
+          if (this.closed) return;
+          fn({ type: ev.event, data: ev.data });
+        }
+      }
+      if (p.error) { lastError = String(p.error); this.fail(); }
+    }
+    stop() {
+      this.closed = true;
+      win.clearInterval(this.keepTimer);
+      if (this.sub && typeof this.sub.dispose === 'function') this.sub.dispose();
+    }
+    fail() {
+      if (this.closed) return;
+      this.stop();
+      if (typeof this.onerror === 'function') this.onerror({ type: 'error' });
+    }
+    close() {
+      if (this.closed) return;
+      this.stop();
+      plugin.request('board.stream.close', { stream: this.id }).catch(() => {});
+    }
+  }
+  let ready = null;
+  const doc = orca.document;
+  if (doc && typeof doc.get === 'function') {
+    const read = (d) => {
+      const text = d && d.content && d.content.kind === 'text' ? String(d.content.text || '') : '';
+      let j = {};
+      if (text.trim()) {
+        try { j = JSON.parse(text); } catch (e) { console.warn('Orca Board: this .orcaboard file is not JSON; using the defaults'); }
+      }
+      if (!j || typeof j !== 'object' || Array.isArray(j)) j = {};
+      return { run: typeof j.run === 'string' && j.run ? j.run : null, baseUrl: typeof j.baseUrl === 'string' && j.baseUrl ? j.baseUrl : null };
+    };
+    ready = doc.get().then((d) => {
+      Object.assign(cfg, read(d));
+      const key = JSON.stringify(cfg);
+      // Editing the file (run or baseUrl) restarts the board with the new settings.
+      if (typeof doc.onDidChange === 'function') doc.onDidChange((nd) => { if (JSON.stringify(read(nd)) !== key) win.location.reload(); });
+      return cfg;
+    }, (e) => { console.warn('Orca Board: cannot read the .orcaboard file; using the defaults', e); return cfg; });
+  }
+  return { inOrca: true, fetch: relayFetch, EventSource: RelayEventSource, ready, hint: () => lastError };
+}
+// orca-adapter:end
+const net = boardTransport(window);
+
 // ------------------------------------------------------------ state
 const S = {
   runs: new Map(), runId: params.get('run') || 'active', run: null,
@@ -363,7 +504,7 @@ function renderHeader() {
 }
 async function checkHealth() {
   try {
-    const r = await fetch('/api/health');
+    const r = await net.fetch('/api/health');
     const j = await r.json();
     const h = $('#health');
     if (j && j.schema_ok === false) {
@@ -985,7 +1126,7 @@ function applySnapshot(j) {
 let es = null, backoff = 1000, retryTimer = null, loadToken = 0;
 async function loadSnapshot(runId) {
   const my = ++loadToken;
-  const r = await fetch('/api/snapshot?run=' + encodeURIComponent(runId || 'active') + '&messages=500', { cache: 'no-store' });
+  const r = await net.fetch('/api/snapshot?run=' + encodeURIComponent(runId || 'active') + '&messages=500', { cache: 'no-store' });
   if (r.status === 404 && runId !== 'active') return loadSnapshot('active');
   if (!r.ok) throw new Error('snapshot HTTP ' + r.status);
   const j = await r.json();
@@ -1003,7 +1144,7 @@ function connect() {
   setConn('connecting');
   let url = '/api/events?run=' + encodeURIComponent(S.runId);
   if (S.lastSeq != null) url += '&since=' + encodeURIComponent(S.lastSeq);
-  const src = new EventSource(url);
+  const src = new net.EventSource(url);
   es = src;
   const on = (name, fn) => src.addEventListener(name, (e) => {
     if (es !== src || S.mode !== 'live') return;
@@ -1051,7 +1192,7 @@ async function focusRun(id) {
   S.runId = id;
   setConn('connecting');
   try { await loadSnapshot(id); connect(); }
-  catch (e) { console.warn(e); $('#empty').textContent = 'Cannot reach the Orca Board API.'; scheduleReconnect(); }
+  catch (e) { console.warn(e); $('#empty').textContent = 'Cannot reach the Orca Board API.' + (net.inOrca && net.hint() ? ' ' + net.hint() : ''); scheduleReconnect(); }
 }
 function syncUrl() {
   const p = new URLSearchParams(location.search);
@@ -1142,7 +1283,7 @@ async function startReplay() {
   renderStats();
   $('#tlabel').textContent = 'loading history…';
   try {
-    const r = await fetch('/api/history?run=' + encodeURIComponent(id), { cache: 'no-store' });
+    const r = await net.fetch('/api/history?run=' + encodeURIComponent(id), { cache: 'no-store' });
     if (!r.ok) throw new Error('history HTTP ' + r.status);
     const j = await r.json();
     if (S.mode !== 'replay') return;
@@ -1330,8 +1471,12 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.select
 window.addEventListener('resize', () => { clearTimeout(window.__fitT); window.__fitT = setTimeout(() => fit(false), 150); });
 
 buildLegend();
-checkHealth();
-focusRun(S.runId).then(() => { if (params.get('replay') === '1') startReplay(); });
+function start() {
+  checkHealth();
+  focusRun(S.runId).then(() => { if (params.get('replay') === '1') startReplay(); });
+}
+if (net.ready) net.ready.then((cfg) => { if (cfg.run) S.runId = cfg.run; start(); });
+else start();
 })();
 </script>
 </body>

@@ -1,10 +1,16 @@
 // The plugin's own worker: the only part of this plugin that talks to the Orca Board server.
-// It reads the T2 API (docs/API.md: /api/snapshot and /api/events) and nothing else, so the
-// panel has no second data path to orchestration.db. Orca transpiles this file when it loads.
+// It reads the board's HTTP API (docs/reference/api.md) and nothing else, so no view has a second
+// data path to orchestration.db. Orca transpiles this file when it loads.
+//
+// Two kinds of view ask it for data:
+// - the compact components panel (src/panel.tsx): board.snapshot / board.watch, shaped here;
+// - the full board page (orca_board/static/index.html, as the html panel and the .orcaboard
+//   editor): board.get / board.stream.*, relayed as the server sent them (src/relay.ts).
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { BoardMessage, BoardSnapshot } from './protocol'
+import { callerId, DEFAULT_BASE_URL, Relay, RelayError, safeBaseUrl } from './relay.ts'
 
-export const DEFAULT_BASE_URL = 'http://127.0.0.1:8510'
+export { DEFAULT_BASE_URL, safeBaseUrl }
 /** Storage key that overrides the server address, e.g. http://127.0.0.1:8519 for dev/mock_api.py. */
 export const BASE_URL_KEY = 'baseUrl'
 const MESSAGES = 12
@@ -12,19 +18,6 @@ const DEBOUNCE_MS = 400
 const RETRY_MS = [1000, 2000, 5000, 10000]
 
 type Json = Record<string, any>
-
-/** The board server is local by contract; refuse anything that is not loopback http. */
-export function safeBaseUrl(value: unknown): string {
-  if (typeof value !== 'string') return DEFAULT_BASE_URL
-  try {
-    const url = new URL(value)
-    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
-    if (url.protocol === 'http:' && loopback) return url.origin
-  } catch {
-    // fall through
-  }
-  return DEFAULT_BASE_URL
-}
 
 async function baseUrl(orca: OrcaWorkerApi): Promise<string> {
   return safeBaseUrl(await orca.storage.get(BASE_URL_KEY))
@@ -191,6 +184,17 @@ class Watcher {
 }
 
 let watcher: Watcher | null = null
+let relay: Relay | null = null
+
+/** Runs a relay call, passing its RelayError code (invalid_params) through to the frame. */
+async function guarded<T>(fn: () => T | Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (err) {
+    if (err instanceof RelayError) throw Object.assign(new Error(err.message), { code: err.code })
+    throw err
+  }
+}
 
 export default function activate(orca: OrcaWorkerApi): void {
   watcher = new Watcher(orca)
@@ -200,9 +204,26 @@ export default function activate(orca: OrcaWorkerApi): void {
     await w.watch(run || 'active')
     return { watching: w.run }
   })
+
+  const r = new Relay({
+    baseUrl: () => baseUrl(orca),
+    post: (event, payload, target) => {
+      const post = orca.panels.post as (e: string, p: unknown, o?: { panel: string }) => void
+      if (target) post(event, payload, { panel: target })
+      else post(event, payload)
+    }
+  })
+  relay = r
+  orca.panels.handle('board.get', (input) => guarded(() => r.get(input)))
+  orca.panels.handle('board.get.chunk', (input) => guarded(() => r.chunk(input)))
+  orca.panels.handle('board.stream.open', (input, ctx) => guarded(() => r.open(input, callerId(ctx))))
+  orca.panels.handle('board.stream.keep', (input) => guarded(() => r.keep(input)))
+  orca.panels.handle('board.stream.close', (input) => guarded(() => r.close(input)))
 }
 
 export function deactivate(): void {
   watcher?.stop()
   watcher = null
+  relay?.stop()
+  relay = null
 }

@@ -7,7 +7,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The full board inside Orca: the Orca plugin now shows the board page itself (task tree, dependency edges, message
+  particles, gate diamonds, stats strip, run rail, side panel, ticker, replay) as a right-sidebar panel and as a
+  main-area tab for `.orcaboard` files, next to the compact panel (now titled "Orca Board (compact)"). The frames load
+  the same `orca_board/static/index.html` and `vendor/d3.min.js` the server serves; only the transport differs.
+- The plugin's worker relays the board API to the frames (`orca-panel/src/relay.ts`): only the documented GET
+  endpoints and their query parameters, only on a loopback `http` server, answers passed through as the server sent
+  them, and `/api/events` pushed to the frame with reconnect.
+- `.orcaboard` files: a small JSON config (`run`, a loopback `baseUrl`); an empty file means the defaults. Examples
+  in `orca-panel/board.orcaboard` and `orca-panel/mock.orcaboard`.
+- `dev/orca_frame_sim.mjs`: tries the plugin's full-board views in a browser with a stand-in `window.orca`.
+
 ### Changed
+
+- The plugin installs from the repository's Git URL: its manifest moved from `orca-panel/orca-plugin.json` to
+  `orca-plugin.json` at the repository root, and its id is now `board-panel` (ids starting `orca-` install only from
+  Orca's official catalog). It needs Orca 1.4.248 or newer. The Python package is unchanged.
+- The board page loads d3 by a relative path (`vendor/d3.min.js`) and reaches the API through a small transport
+  adapter; in a browser it uses `fetch` and `EventSource` exactly as before. The server's CSP and Host checks are
+  unchanged.
+- Inside an Orca frame the page follows Orca's theme colours and fonts, and in a narrow sidebar the run rail and
+  stats become scrolling strips. A browser window keeps the layout it had.
+- `docs/guides/orca-panel.md` rewritten: install from the Git URL or a folder, the `--approve <fingerprint>` flow, the
+  three views, SSH-remote workspaces, and the browser route for Orca headless users.
 
 - README and getting-started: the replay scrubber offers 1× to 1800× (60× by default), not "up to 60×".
 - Synthetic mock (`dev/mock_api.py`): the T1 task, its result, the G1 gate and its message use neutral wording

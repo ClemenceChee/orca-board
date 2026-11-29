@@ -1,5 +1,5 @@
 {
-  "extends": "./.orca/types/tsconfig.json",
+  "extends": "../.orca/types/tsconfig.json",
   "include": [
     "src"
   ]

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "board-panel",
+  "name": "Orca Board",
+  "version": "0.2.0",
+  "description": "The Orca Board inside Orca: the live task tree, workers, gates, messages and replay of an orchestration run, as a sidebar panel and as a .orcaboard tab, read from a running board server.",
+  "author": { "name": "ClemenceChee" },
+  "repository": "https://github.com/ClemenceChee/orca-board",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "orca-panel/src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "board",
+        "title": "Orca Board",
+        "icon": "layers",
+        "entry": "orca_board/static/index.html",
+        "ui": "html"
+      },
+      {
+        "id": "compact",
+        "title": "Orca Board (compact)",
+        "icon": "blocks",
+        "entry": "orca-panel/src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "board",
+        "title": "Orca Board",
+        "extensions": [".orcaboard"],
+        "entry": "orca-panel/editor/index.html",
+        "frame": "isolated"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
