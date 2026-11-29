@@ -7,6 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+Focus on the work that is still running: finished work folds away, and live run times, health flags and agent
+profiles show where a run is slow or stuck.
+
+- Finished work folds away by default: finished subtrees collapse into "N done" chips, a failed task is never folded,
+  and **Show done** draws everything. The same in a browser and in the Orca plugin, live and in replay.
+- Live run times on worker lines, in the side panel (start, end, run, waiting and gate time) and in the stats strip
+  (median and longest).
+- Health flags, shown and never acted on: stalled, long-running, retry storm, fan-out and waiting on a decision
+  gate, each with its reason and numbers. Thresholds via `--threshold NAME=VALUE` / `ORCA_BOARD_THRESHOLDS`,
+  otherwise derived from the source's history or defaults.
+- Agent profiles and bottlenecks: `GET /api/profiles` gives per-agent dispatches, failure rate and median / P95 run
+  time over recent runs, and the slowest task title patterns; opened from the Workers tile.
+
 ### Added
 
 - Focus on active work, on by default: under each parent, finished subtrees fold into one "N done" chip, with their

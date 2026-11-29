@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "board-panel",
   "name": "Orca Board",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The Orca Board inside Orca: the live task tree, workers, gates, messages and replay of orchestration runs from one or more board servers, as a sidebar panel and as a .orcaboard tab.",
   "author": {
     "name": "ClemenceChee"
