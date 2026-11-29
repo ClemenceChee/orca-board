@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- chore: Plugin author shown as Contextum AI & Data Solutions GmbH.
+
 ## [0.4.2] - 2026-11-30
 
 - plugin: an icon (`icon` in `orca-plugin.json`, `docs/plugin/icon.png`, 512×512), shown beside the plugin name and

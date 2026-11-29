@@ -6,7 +6,7 @@
   "version": "0.4.2",
   "description": "The Orca Board inside Orca: the live task tree, workers, gates, messages and replay of orchestration runs, read from this desktop's own Orca (no server needed) and from any number of board servers, as a sidebar panel and as a .orcaboard tab.",
   "author": {
-    "name": "ClemenceChee"
+    "name": "Contextum AI & Data Solutions GmbH"
   },
   "repository": "https://github.com/ClemenceChee/orca-board",
   "license": "MIT",
