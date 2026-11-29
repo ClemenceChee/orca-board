@@ -112,7 +112,7 @@ export default function Panel() {
           ))}
         </List>
       ) : null}
-      <KeyValue items={data.sources.map((s) => ({ label: s.label, value: s.address ?? 'address refused', code: true }))} />
+      <KeyValue items={data.sources.map((s) => ({ label: s.label, value: s.address === 'local' ? 'local (this desktop, no server)' : s.address ?? 'address refused', code: true }))} />
     </Stack>
   )
 }

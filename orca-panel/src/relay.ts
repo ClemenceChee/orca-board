@@ -13,8 +13,14 @@
 // them itself, with the same list of endpoints and parameters (orca_board/sources.py FORWARD_GET,
 // checked against this one by tests/test_sources.py). Answers are passed through as the
 // server sent them: the server has already redacted them, and nothing here can turn that off.
+//
+// A `local` source (the default "This desktop") has no server: its address is `local`, and the worker
+// passes a `fetch` that answers `local/api/...` itself from this desktop's orchestration.db (src/local/),
+// with the same allowlist, chunking, streams and watchdog as for a board server, and its own redaction.
 
 export const DEFAULT_BASE_URL = 'http://127.0.0.1:8510'
+/** The address of the built-in local source (src/local/reader.ts LOCAL_ADDRESS). */
+export const LOCAL = 'local'
 
 /** Endpoint -> the query parameters it takes, and the pattern each value must match. */
 const RUN = /^[A-Za-z0-9_.:-]{1,128}$/
@@ -62,6 +68,8 @@ const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
 /** Where the person changes the sources, named in every error that is about an address. */
 export const SETTINGS_PATH = 'Settings → Plugins → Orca Board → Board sources'
 export const ADDRESS_RULE = 'use http://127.0.0.1:<port> (or localhost, [::1]) or https://<host name>, with no path'
+/** The same for a Board sources entry, which may also be `local`. */
+export const SOURCE_RULE = 'use local (this desktop\'s own Orca data), http://127.0.0.1:<port> (or localhost, [::1]) or https://<host name>, with no path'
 
 /**
  * A board address the plugin may use, as its origin, or null. Allowed: loopback http on any port, or
@@ -91,38 +99,71 @@ export function boardOrigin(value: unknown): string | null {
 export interface BoardSource {
   id: string
   label: string
-  /** The origin to read, or null when the entry was refused (see `error`). */
+  /** The origin to read (`local` for the built-in local source), or null when the entry was refused (see `error`). */
   address: string | null
+  /** `local`: read by the worker itself from this desktop's Orca data, no server. Absent: a board server. */
+  kind?: 'local'
+  /** Set when a `local` entry had to fall back to DEFAULT_BASE_URL: why (no node:sqlite in this Orca). */
+  fallback?: string
   error?: string
 }
 
-export const DEFAULT_SOURCES = 'This desktop = http://127.0.0.1:8510'
+/** The default Board sources: the built-in local source. */
+export const DEFAULT_SOURCES = 'This desktop = local'
+/** The default before the built-in local source (0.3.x). Still accepted as it is: a board server on this desktop. */
+export const OLD_DEFAULT_SOURCES = 'This desktop = http://127.0.0.1:8510'
 export const MAX_SOURCES = 8
+
+/** Whether the built-in local source can run in this Orca (src/local/index.ts detectSqlite). */
+export interface LocalAvailability {
+  available: boolean
+  /** Why not, when it is not. */
+  reason?: string | null
+}
 
 /**
  * Parses the "Board sources" setting: one `label = address` per line (commas also separate entries).
- * A line without a label is labelled by its host; `#` starts a comment line. Refused addresses stay in
- * the list with an error, so the views can say what is wrong with which entry.
+ * The address `local` is the built-in local source; when this Orca cannot run it (`local.available` false),
+ * it falls back to a board server at DEFAULT_BASE_URL, unless another entry already reads that address.
+ * A line without a label is labelled by its host (`local`: "This desktop"); `#` starts a comment line.
+ * Refused addresses stay in the list with an error, so the views can say what is wrong with which entry.
+ * The setting itself is never rewritten.
  */
-export function parseSources(text: unknown): BoardSource[] {
+export function parseSources(text: unknown, local: LocalAvailability = { available: true }): BoardSource[] {
   const raw = typeof text === 'string' && text.trim() ? text : DEFAULT_SOURCES
   const entries = raw.split(/\r?\n|,/).map((e) => e.trim()).filter((e) => e && !e.startsWith('#'))
   const out: BoardSource[] = []
   const labels = new Set<string>()
-  for (const entry of entries.slice(0, MAX_SOURCES)) {
+  const parsed = entries.slice(0, MAX_SOURCES).map((entry) => {
     const eq = entry.indexOf('=')
     const value = (eq === -1 ? entry : entry.slice(eq + 1)).trim()
-    const address = boardOrigin(value)
-    let label = eq === -1 ? '' : entry.slice(0, eq).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
-    if (!label) label = address ? new URL(address).host : value.slice(0, 40) || 'Board'
+    const label = eq === -1 ? '' : entry.slice(0, eq).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
+    return { value, label, isLocal: value.toLowerCase() === LOCAL }
+  })
+  const httpAddresses = new Set(parsed.filter((p) => !p.isLocal).map((p) => boardOrigin(p.value)).filter(Boolean))
+  for (const { value, label: given, isLocal } of parsed) {
+    let address: string | null
+    let fallback: string | undefined
+    if (isLocal && local.available) address = LOCAL
+    else if (isLocal) {
+      // No built-in reader here: read a board server on this desktop instead, as before the local source.
+      if (httpAddresses.has(DEFAULT_BASE_URL)) continue
+      address = DEFAULT_BASE_URL
+      httpAddresses.add(DEFAULT_BASE_URL) // a second local entry is not a second copy of it
+      fallback = local.reason || 'the built-in local source is not available in this Orca'
+    } else address = boardOrigin(value)
+    let label = given
+    if (!label) label = isLocal ? 'This desktop' : address ? new URL(address).host : value.slice(0, 40) || 'Board'
     let unique = label
     for (let n = 2; labels.has(unique.toLowerCase()); n++) unique = `${label} (${n})`
     labels.add(unique.toLowerCase())
     const source: BoardSource = { id: `s${out.length + 1}`, label: unique, address }
-    if (!address) source.error = `address not allowed: "${value.slice(0, 80)}"; ${ADDRESS_RULE}. Change it in ${SETTINGS_PATH}.`
+    if (isLocal && local.available) source.kind = 'local'
+    if (fallback) source.fallback = fallback
+    if (!address) source.error = `address not allowed: "${value.slice(0, 80)}"; ${SOURCE_RULE}. Change it in ${SETTINGS_PATH}.`
     out.push(source)
   }
-  return out.length ? out : parseSources(DEFAULT_SOURCES)
+  return out.length ? out : parseSources(DEFAULT_SOURCES, local)
 }
 
 /** Where a request goes: an .orcaboard file's own `baseUrl`, else the named source, else the first one. */

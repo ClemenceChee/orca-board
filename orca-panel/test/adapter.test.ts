@@ -574,6 +574,23 @@ test('first run: the only source is the default local address and it never answe
   assert.equal(net.firstRun(), false, 'once reachable, an outage is an error with its cause')
 })
 
+test('first run: the built-in local source never shows the card; a fallback to 8510 does, saying why', async () => {
+  const local = fakeFrame({ sources: [{ id: 's1', label: 'This desktop', address: 'local', kind: 'local' }] })
+  local.down.add('s1')
+  let net = load(local.win)
+  await net.ready
+  await assert.rejects(net.fetch('/api/snapshot?run=active&messages=500'))
+  assert.equal(net.firstRun(), false, 'nothing to start for the local source')
+  assert.equal(net.fallback(), '')
+  const reason = "node:sqlite is not available in this Orca's worker runtime (Node 20.0.0)"
+  const fb = fakeFrame({ sources: [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510', fallback: reason }] })
+  fb.down.add('s1')
+  net = load(fb.win)
+  await net.ready
+  assert.equal(net.firstRun(), true)
+  assert.equal(net.fallback(), reason)
+})
+
 test('first run: not for another address, several sources, a pinned file or a browser', async () => {
   for (const sources of [
     [{ id: 's1', label: 'Mine', address: 'http://127.0.0.1:8519' }],

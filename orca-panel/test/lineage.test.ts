@@ -65,11 +65,15 @@ test('the worker reads its sources from the "Board sources" setting', async () =
   assert.deepEqual((await readSources(orca('Desktop = http://127.0.0.1:8519\nRemote = https://board.example.ts.net'))).map((s) => s.address),
     ['http://127.0.0.1:8519', 'https://board.example.ts.net'])
   assert.deepEqual(asked, ['sources'])
-  assert.deepEqual((await readSources(orca(undefined))).map((s) => [s.label, s.address]), [['This desktop', 'http://127.0.0.1:8510']])
+  assert.deepEqual((await readSources(orca(undefined))).map((s) => [s.label, s.address]), [['This desktop', 'local']], 'unset: the built-in local source')
+  assert.deepEqual((await readSources(orca('This desktop = http://127.0.0.1:8510'))).map((s) => [s.label, s.address]), [['This desktop', 'http://127.0.0.1:8510']],
+    'the 0.3 default, saved in an existing setting, is kept as it is')
+  assert.deepEqual((await readSources(orca(undefined), { available: false, reason: 'no node:sqlite' })).map((s) => [s.label, s.address, s.fallback]),
+    [['This desktop', 'http://127.0.0.1:8510', 'no node:sqlite']], 'no node:sqlite: the board server on this desktop')
   const refused = await readSources(orca('Remote = http://10.0.0.5:8510'))
   assert.equal(refused[0].address, null)
   assert.match(refused[0].error!, /Board sources/)
-  assert.deepEqual((await readSources({} as any)).map((s) => s.address), ['http://127.0.0.1:8510'], 'no settings API: the default')
+  assert.deepEqual((await readSources({} as any)).map((s) => s.address), ['local'], 'no settings API: the default')
   assert.deepEqual(splitRun('s2~run_x'), { source: 's2', run: 'run_x' })
   assert.deepEqual(splitRun('active'), { source: null, run: 'active' })
 })

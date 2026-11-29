@@ -1,7 +1,7 @@
 """The server's answers match the golden files in tests/golden/, and the SQL files are sound.
 
 The golden files are the contract for any other reader of Orca's database (the plugin's local reader,
-phase 2 of the install plan): it must give the same answers for the same fixture. When an answer
+orca-panel/src/local/, checked by orca-panel/test/local.test.ts): it must give the same answers for the same fixture. When an answer
 changes on purpose, regenerate them with `python3 dev/make_goldens.py` and review the diff.
 """
 

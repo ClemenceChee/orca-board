@@ -4,7 +4,7 @@
   "id": "board-panel",
   "name": "Orca Board",
   "version": "0.3.1",
-  "description": "The Orca Board inside Orca: the live task tree, workers, gates, messages and replay of orchestration runs from one or more board servers, as a sidebar panel and as a .orcaboard tab.",
+  "description": "The Orca Board inside Orca: the live task tree, workers, gates, messages and replay of orchestration runs, read from this desktop's own Orca (no server needed) and from any number of board servers, as a sidebar panel and as a .orcaboard tab.",
   "author": {
     "name": "ClemenceChee"
   },
@@ -48,12 +48,12 @@
       {
         "key": "sources",
         "title": "Board sources",
-        "description": "The Orca Board servers to show, one per line as label = address. An address is http://127.0.0.1:<port> (or localhost, [::1]) or https://<host name>, with no path. Example: This desktop = http://127.0.0.1:8510, then Build server = https://board.example.ts.net on the next line.",
+        "description": "Where the board reads runs from, one per line as label = address. local is this desktop's own Orca, read by the plugin itself (no server). Any other address is an Orca Board server: http://127.0.0.1:<port> (or localhost, [::1]) or https://<host name>, with no path. Example: This desktop = local, then Build server = https://board.example.ts.net on the next line.",
         "type": "string",
-        "default": "This desktop = http://127.0.0.1:8510",
+        "default": "This desktop = local",
         "multiline": true,
         "maxLength": 2000,
-        "placeholder": "This desktop = http://127.0.0.1:8510"
+        "placeholder": "This desktop = local"
       }
     ]
   },

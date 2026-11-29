@@ -5,10 +5,14 @@
 //   python3 dev/mock_api.py --port 8520 --name Remote &   # board source 2 on 127.0.0.1:8520
 //   node dev/orca_frame_sim.mjs             # http://127.0.0.1:8522/
 //
+//   python3 tests/fixture_db.py /tmp/fx/orchestration.db  # the built-in local source over the fixture:
+//   ORCA_USER_DATA_PATH=/tmp/fx node dev/orca_frame_sim.mjs --sources 'This desktop = local, Remote = http://127.0.0.1:8520'
+//
 // It serves the plugin folder the way Orca's frames see it (paths relative to the repository root),
 // puts a stand-in window.orca into each HTML page before the page's own scripts (as Orca's frame
 // shell does), and answers orca.plugin.request with the plugin's real relay (orca-panel/src/relay.ts)
-// reading the mock. Worker pushes reach the page over a local event stream. Not a security boundary
+// reading the mock, and for a `local` source the plugin's real local reader (orca-panel/src/local/) reading
+// $ORCA_USER_DATA_PATH/orchestration.db, as the worker does in Orca. Worker pushes reach the page over a local event stream. Not a security boundary
 // and not Orca: it only shows that the page, the adapter and the relay work together.
 //
 //   /orca_board/static/index.html                         the sidebar panel
@@ -18,6 +22,7 @@ import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseSources, Relay, RelayError } from '../orca-panel/src/relay.ts'
+import { createLocal, routingFetch } from '../orca-panel/src/local/index.ts'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
@@ -69,8 +74,10 @@ const SHIM = `<script>(() => {
 })();</script>`
 
 const pushes = new Map() // frame id -> SSE response
+const local = createLocal()
 const relay = new Relay({
-  sources: async () => parseSources(SOURCES),
+  fetch: routingFetch(local.reader),
+  sources: async () => parseSources(SOURCES, { available: !!local.reader, reason: local.reason }),
   post: (event, payload, target) => {
     const data = 'data: ' + JSON.stringify({ event, payload }) + '\n\n'
     if (target) pushes.get(target)?.write(data)
@@ -134,4 +141,5 @@ const server = createServer(async (req, res) => {
     res.end(String(err.message))
   }
 })
-server.listen(PORT, '127.0.0.1', () => console.log(`orca_frame_sim: http://127.0.0.1:${PORT}/ (board sources: ${SOURCES})`))
+server.listen(PORT, '127.0.0.1', () => console.log(`orca_frame_sim: http://127.0.0.1:${PORT}/ (board sources: ${SOURCES}` +
+  (local.reader ? `; local reads ${local.reader.path()})` : `; no local reader: ${local.reason})`)))

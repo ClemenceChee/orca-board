@@ -30,6 +30,17 @@ the page's own inline blocks (allowed by sha256 hashes computed when the server 
 HTML. Other responses carry `default-src 'none'`, plus `X-Content-Type-Options: nosniff`, `Referrer-Policy:
 no-referrer`, and `Cache-Control: no-store`.
 
+## The Orca plugin's built-in local source
+
+Inside the Orca desktop app the plugin reads this desktop's `orchestration.db` itself (`orca-panel/src/local/`),
+from Orca's own worker process. That source **opens no port**: there is no HTTP surface for it, so threats a, b, d
+and e above do not arise for it; the page reaches it only through Orca's plugin messaging. It keeps the read-only
+layers (`node:sqlite` `readOnly`, `PRAGMA query_only`, the shared SELECT-only SQL, read transactions only) and the
+redaction of threat c, with the same `redact.json` patterns, always on. It reads the file Orca names in
+`ORCA_USER_DATA_PATH`, and the plugin asks for no capability beyond `settings:own` (a trusted-worker plugin runs as
+your user and can read your files; reading Orca's data folder is what this source does with that). Board servers in
+the same setting go through the relay's allowlist as before.
+
 ## Out of scope
 
 - **Other users and processes on the same machine.** Anything that can open a socket to `127.0.0.1` can read the

@@ -1,11 +1,12 @@
-// The redaction patterns (orca_board/redact.json) are shared by the Python server and, from phase 2 of
-// the install plan, the plugin's local reader. These tests check that JavaScript reads every pattern the
+// The redaction patterns (orca_board/redact.json) are shared by the Python server and the plugin's local
+// reader (orca-panel/src/local/redact.ts, the code under test here). These tests check that JavaScript reads every pattern the
 // way Python does: each compiles as a RegExp with the u flag, and applying them in order to the shared
 // cases (tests/golden/redact.json, written by dev/make_goldens.py from Python's redact()) gives exactly
 // Python's output. tests/test_redact_data.py is the Python side of the same check.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { compileRedact } from '../src/local/redact.ts'
 
 type Pattern = { kind: string, pattern: string, flags: string, replacement?: string }
 const data = JSON.parse(readFileSync(new URL('../../orca_board/redact.json', import.meta.url), 'utf8')) as
@@ -15,16 +16,8 @@ const golden = JSON.parse(readFileSync(new URL('../../tests/golden/redact.json',
 
 // u: \s, \b, \d and character classes as Unicode code points, and strict syntax (an escape that means
 // nothing, such as \", is an error instead of a silent literal). g: replace every match, as re.sub does.
-const compiled = data.patterns.map(p => ({
-  kind: p.kind,
-  rx: new RegExp(p.pattern, p.flags + 'gu'),
-  repl: p.replacement ?? data.marker.replace('{kind}', p.kind),
-}))
-
-function redact (text: string): string {
-  for (const p of compiled) text = text.replace(p.rx, p.repl)
-  return text
-}
+// The local reader's own redactor (u and g flags, as described above), over the same file.
+const redact = compileRedact(data)
 
 test('every redaction pattern compiles in JavaScript, with and without the u flag', () => {
   assert.ok(data.patterns.length > 0)

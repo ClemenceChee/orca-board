@@ -2,7 +2,9 @@
 
 For people building on the board's data (a script, a panel, another UI). The board page and the Orca plugin use
 exactly this API; inside Orca the page reaches it through the plugin's worker, which allows only the GET endpoints
-below. A change to a field name changes this file in the same commit.
+below. The plugin's built-in local source answers the same endpoints itself, with the same JSON (held equal by the
+golden answers in `tests/golden/`), from this desktop's database and without a server. A change to a field name
+changes this file in the same commit, and both readers.
 
 All endpoints are `GET` and return JSON (`application/json; charset=utf-8`), except `/api/events`, which returns SSE.
 The server binds `127.0.0.1:${ORCA_BOARD_PORT:-8510}`. The database path is `${ORCA_BOARD_DB:-~/.orca/orchestration.db}`,
@@ -207,3 +209,7 @@ status stays current without a client. After a failure, requests for that source
 
 `{"ok": true, "db": "<path>", "read_only": true, "schema_ok": bool, "missing": [str]}`: `schema_ok` is false when a column the SQL
 module needs is missing from the live schema, and `missing` names those columns.
+
+The plugin's built-in local source adds `"db_exists": false` when `orchestration.db` does not exist yet (Orca has not
+run an orchestration on this desktop). That is not an error there: `ok` and `schema_ok` stay true, `/api/snapshot`
+answers an empty board (no runs), and the event stream delivers the runs once Orca creates the file.

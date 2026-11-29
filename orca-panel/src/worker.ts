@@ -1,6 +1,7 @@
-// The plugin's own worker: the only part of this plugin that talks to the Orca Board server.
-// It reads the board's HTTP API (docs/reference/api.md) and nothing else, so no view has a second
-// data path to orchestration.db. Orca transpiles this file when it loads.
+// The plugin's own worker: the only part of this plugin that reads board data. For a board server it reads
+// the board's HTTP API (docs/reference/api.md); for the built-in local source ("This desktop = local", the
+// default) it answers the same API itself from this desktop's orchestration.db, read-only (src/local/). No
+// view has another data path to orchestration.db. Orca transpiles this file when it loads.
 //
 // Two kinds of view ask it for data:
 // - the compact components panel (src/panel.tsx): board.snapshot / board.watch, shaped here;
@@ -8,7 +9,8 @@
 //   editor): board.get / board.stream.*, relayed as the server sent them (src/relay.ts).
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { BoardMessage, BoardOverview, BoardSnapshot, BoardSourceView } from './protocol'
-import { callerId, DEFAULT_BASE_URL, parseSources, Relay, RelayError, silenceWatch, silent, STREAM_SILENCE_MS, unreachable, type BoardSource, type Target } from './relay.ts'
+import { callerId, DEFAULT_BASE_URL, parseSources, Relay, RelayError, silenceWatch, silent, STREAM_SILENCE_MS, unreachable, type BoardSource, type LocalAvailability, type Target } from './relay.ts'
+import { createLocal, detectSqlite, routingFetch, type LocalReader, type LocalSupport } from './local/index.ts'
 
 export { DEFAULT_BASE_URL }
 /** The setting that lists the board servers ("Board sources"): one `label = address` per line. */
@@ -21,8 +23,9 @@ export const RUN_SEP = '~'
 
 type Json = Record<string, any>
 
-/** The sources from the "Board sources" setting (its default when unset). */
-export async function readSources(orca: OrcaWorkerApi): Promise<BoardSource[]> {
+/** The sources from the "Board sources" setting (its default when unset). `local` says whether the built-in
+ * local source can run here; without it a `local` entry falls back to a board server at DEFAULT_BASE_URL. */
+export async function readSources(orca: OrcaWorkerApi, local: LocalAvailability = { available: true }): Promise<BoardSource[]> {
   const settings = (orca as unknown as { settings?: { get(key: string): Promise<unknown> } }).settings
   let value: unknown
   try {
@@ -30,7 +33,7 @@ export async function readSources(orca: OrcaWorkerApi): Promise<BoardSource[]> {
   } catch {
     value = undefined
   }
-  return parseSources(value)
+  return parseSources(value, local)
 }
 
 function refLabel(ref: Json | undefined, fallback: string): string {
@@ -96,11 +99,11 @@ export function toSnapshot(base: string, data: Json): BoardSnapshot {
   }
 }
 
-export async function fetchSnapshot(where: Target, runId: string): Promise<BoardSnapshot> {
+export async function fetchSnapshot(where: Target, runId: string, fetchFn: typeof fetch = (...args) => fetch(...args)): Promise<BoardSnapshot> {
   const base = where.address
   const url = `${base}/api/snapshot?run=${encodeURIComponent(runId || 'active')}&messages=${MESSAGES}`
   try {
-    const res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
+    const res = await fetchFn(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
     if (res.status === 404) return { ok: false, baseUrl: base, error: `unknown run ${runId} at ${base}` }
     if (!res.ok) return { ok: false, baseUrl: base, error: `${base} answered ${res.status}; ${where.fix}` }
     return toSnapshot(base, (await res.json()) as Json)
@@ -116,14 +119,14 @@ export function splitRun(choice: string): { source: string | null; run: string }
 }
 
 /** One snapshot per source for the compact panel; a source that fails only marks itself. */
-export async function fetchOverview(sources: BoardSource[], choice: string): Promise<BoardOverview> {
+export async function fetchOverview(sources: BoardSource[], choice: string, fetchFn?: typeof fetch): Promise<BoardOverview> {
   const picked = splitRun(choice || 'active')
   const views = await Promise.all(sources.map(async (source): Promise<BoardSourceView> => {
     const view = { id: source.id, label: source.label, address: source.address }
     if (!source.address) return { ...view, snapshot: { ok: false, baseUrl: '', error: `${source.label}: ${source.error}` } }
     const run = picked.source === source.id ? picked.run : 'active'
     const where = { address: source.address, label: source.label, fix: 'change it in Settings → Plugins → Orca Board → Board sources' }
-    return { ...view, snapshot: await fetchSnapshot(where, run) }
+    return { ...view, snapshot: await fetchSnapshot(where, run, fetchFn) }
   }))
   return { sources: views }
 }
@@ -245,20 +248,24 @@ class Watchers {
   private byId = new Map<string, Watcher>()
   choice = 'active'
   private orca: OrcaWorkerApi
-  constructor(orca: OrcaWorkerApi) {
+  private sources: () => Promise<BoardSource[]>
+  private fetch: typeof fetch
+  constructor(orca: OrcaWorkerApi, sources: () => Promise<BoardSource[]>, fetchFn: typeof fetch) {
     this.orca = orca
+    this.sources = sources
+    this.fetch = fetchFn
   }
 
   async watch(choice: string): Promise<void> {
     this.choice = choice || 'active'
     const picked = splitRun(this.choice)
-    const sources = (await readSources(this.orca)).filter((s) => s.address)
+    const sources = (await this.sources()).filter((s) => s.address)
     const keep = new Set(sources.map((s) => `${s.id}|${s.address}`))
     for (const [key, w] of this.byId) if (!keep.has(key)) (w.stop(), this.byId.delete(key))
     for (const source of sources) {
       const key = `${source.id}|${source.address}`
       let w = this.byId.get(key)
-      if (!w) this.byId.set(key, (w = new Watcher(this.orca, source)))
+      if (!w) this.byId.set(key, (w = new Watcher(this.orca, source, { fetch: this.fetch })))
       w.watch(picked.source === source.id ? picked.run : 'active')
     }
   }
@@ -271,6 +278,7 @@ class Watchers {
 
 let watchers: Watchers | null = null
 let relay: Relay | null = null
+let local: LocalReader | null = null
 
 /** Runs a relay call, passing its RelayError code (invalid_params) through to the frame. */
 async function guarded<T>(fn: () => T | Promise<T>): Promise<T> {
@@ -282,16 +290,30 @@ async function guarded<T>(fn: () => T | Promise<T>): Promise<T> {
   }
 }
 
+/** What activate() uses from its surroundings; tests pass a stand-in for an Orca without node:sqlite. */
+export const deps: { support: () => LocalSupport } = { support: () => detectSqlite() }
+
 export default function activate(orca: OrcaWorkerApi): void {
-  const w = (watchers = new Watchers(orca))
-  orca.panels.handle('board.snapshot', async ({ run }) => fetchOverview(await readSources(orca), run))
+  // The built-in local source, when this Orca's worker runtime has node:sqlite (Node 24 in Orca's Electron).
+  const made = createLocal(deps.support())
+  local = made.reader
+  const availability: LocalAvailability = { available: !!made.reader, reason: made.reason }
+  if (made.reason) {
+    const log = (orca as unknown as { log?: (message: string) => void }).log
+    log?.call(orca, `Orca Board: ${made.reason}; a "local" Board sources entry reads ${DEFAULT_BASE_URL} instead (start it with uvx orca-board)`)
+  }
+  const sources = () => readSources(orca, availability)
+  const fetchFn = routingFetch(local)
+  const w = (watchers = new Watchers(orca, sources, fetchFn))
+  orca.panels.handle('board.snapshot', async ({ run }) => fetchOverview(await sources(), run, fetchFn))
   orca.panels.handle('board.watch', async ({ run }) => {
     await w.watch(run || 'active')
     return { watching: w.choice }
   })
 
   const r = (relay = new Relay({
-    sources: () => readSources(orca),
+    fetch: fetchFn,
+    sources,
     post: (event, payload, target) => {
       const post = orca.panels.post as (e: string, p: unknown, o?: { panel: string }) => void
       if (target) post(event, payload, { panel: target })
@@ -320,4 +342,6 @@ export function deactivate(): void {
   watchers = null
   relay?.stop()
   relay = null
+  local?.close()
+  local = null
 }
