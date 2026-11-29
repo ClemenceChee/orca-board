@@ -385,8 +385,9 @@ test('the worker: by default This desktop is the built-in local source, read fro
     const host = fakeOrca(undefined)
     worker.default(host.orca as any)
     assert.deepEqual(host.logs, [])
-    const { sources } = await host.request('board.sources')
-    assert.deepEqual(sources, [{ id: 's1', label: 'This desktop', address: 'local', kind: 'local' }])
+    const listed = await host.request('board.sources')
+    assert.deepEqual(listed.sources, [{ id: 's1', label: 'This desktop', address: 'local', kind: 'local' }])
+    assert.equal(listed.localAvailable, true)
     const snap = await host.request('board.get', { path: '/api/snapshot', query: { run: 'active', messages: '0' }, source: 's1' })
     assert.equal(snap.status, 200)
     assert.equal(JSON.parse(snap.text).run.id, 'run_a1a1a1a1a1a1')
@@ -411,7 +412,9 @@ test('the worker: an existing http default setting is kept; without node:sqlite 
   try {
     const kept = fakeOrca('This desktop = http://127.0.0.1:8510')
     worker.default(kept.orca as any)
-    assert.deepEqual((await kept.request('board.sources')).sources, [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510' }])
+    const keptList = await kept.request('board.sources')
+    assert.deepEqual(keptList.sources, [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510' }])
+    assert.equal(keptList.localAvailable, true, 'the page may offer switching to local')
     worker.deactivate()
 
     worker.deps.support = () => detectSqlite(() => undefined) // an Orca whose Node has no node:sqlite
@@ -419,7 +422,8 @@ test('the worker: an existing http default setting is kept; without node:sqlite 
     worker.default(old.orca as any)
     assert.equal(old.logs.length, 1)
     assert.match(old.logs[0], /node:sqlite is not available.*http:\/\/127\.0\.0\.1:8510/)
-    const { sources } = await old.request('board.sources')
+    const { sources, localAvailable } = await old.request('board.sources')
+    assert.equal(localAvailable, false, 'the page then does not offer local')
     assert.equal(sources[0].address, 'http://127.0.0.1:8510')
     assert.match(sources[0].fallback, /node:sqlite/)
     await old.request('board.get', { path: '/api/health', source: 's1' })

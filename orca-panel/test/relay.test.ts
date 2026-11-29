@@ -146,6 +146,13 @@ test('Board sources: the default is the built-in local source; the old default l
   assert.match(parseSources('X = nope')[0].error!, /use local \(this desktop's own Orca data\), http:\/\/127\.0\.0\.1/)
 })
 
+test('board.sources tells the views whether the built-in local source can run here', async () => {
+  const make = (local?: { available: boolean }) => new Relay({ post: () => {}, sources: async () => parseSources(OLD_DEFAULT_SOURCES), local })
+  assert.equal((await make({ available: true }).list()).localAvailable, true)
+  assert.equal((await make({ available: false }).list()).localAvailable, false)
+  assert.equal((await make().list()).localAvailable, false, 'not known: not offered')
+})
+
 test('Board sources without node:sqlite: local falls back to http://127.0.0.1:8510 and says why', () => {
   const none = { available: false, reason: 'node:sqlite is not available in this Orca\'s worker runtime (Node 20.0.0)' }
   assert.deepEqual(parseSources(undefined, none), [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510', fallback: none.reason }])

@@ -13,7 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   change feed, held to the same golden answers. Board sources now defaults to `This desktop = local`; an existing
   `This desktop = http://127.0.0.1:8510` setting is kept as it is, and board servers (remote Orcas, or this desktop on
   purpose) work as before, merged by run id with the local runs. Before any orchestration the board says "No runs
-  yet" instead of an error; the setup card is now only for a board server on this computer that never answered. On
+  yet" instead of an error; the setup card is now only for a board server on this computer that never answered, and
+  for a saved http line (such as the 0.3 default) it adds "Or switch Board sources to This desktop = local (no server
+  needed)" when this Orca can run the built-in reader. On
   an Orca whose workers lack `node:sqlite`, `local` falls back to `http://127.0.0.1:8510` and the plugin log says why.
   No new plugin capability. The Node tests run on Linux, macOS and Windows.
 - refactor: the SQL moved to `orca_board/sql/*.sql` (one query per file) and the redaction patterns to `orca_board/redact.json`, so the plugin's planned local reader can use the same files; golden API answers in `tests/golden/` (regenerate with `python3 dev/make_goldens.py`). No change in behaviour.

@@ -314,6 +314,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const r = (relay = new Relay({
     fetch: fetchFn,
     sources,
+    local: availability,
     post: (event, payload, target) => {
       const post = orca.panels.post as (e: string, p: unknown, o?: { panel: string }) => void
       if (target) post(event, payload, { panel: target })

@@ -359,6 +359,8 @@ export interface RelayOptions {
   /** The board sources, as parsed from the "Board sources" setting. */
   sources: () => Promise<BoardSource[]>
   now?: () => number
+  /** Whether the built-in local source can run here; board.sources tells the views (default: not known, false). */
+  local?: LocalAvailability
 }
 
 /** The frame that asked: a request context's `panel` is its id, or an object carrying `id`. */
@@ -374,6 +376,7 @@ export class Relay {
   private post: Post
   private sources: () => Promise<BoardSource[]>
   private now: () => number
+  private localAvailable: boolean
   private chunks = new Map<string, { parts: string[]; expires: number }>()
   readonly streams = new Map<string, Stream>()
   private sweeper: ReturnType<typeof setInterval> | null = null
@@ -384,11 +387,15 @@ export class Relay {
     this.post = opts.post
     this.sources = opts.sources
     this.now = opts.now ?? Date.now
+    this.localAvailable = opts.local?.available === true
   }
 
-  /** The sources as the views show them: label, address (or the reason it was refused). */
-  async list(): Promise<{ sources: BoardSource[] }> {
-    return { sources: await this.sources() }
+  /**
+   * The sources as the views show them: label, address (or the reason it was refused), and whether this Orca
+   * can run the built-in local source (the page then offers `This desktop = local` instead of starting a server).
+   */
+  async list(): Promise<{ sources: BoardSource[]; localAvailable: boolean }> {
+    return { sources: await this.sources(), localAvailable: this.localAvailable }
   }
 
   async get(input: { path?: unknown; query?: unknown; source?: unknown; baseUrl?: unknown } | undefined): Promise<GetAnswer> {
