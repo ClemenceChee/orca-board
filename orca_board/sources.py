@@ -38,6 +38,7 @@ FORWARD_GET = {
     "/api/health": {},
     "/api/snapshot": {"run": RUN, "messages": INT},
     "/api/history": {"run": RUN},
+    "/api/profiles": {"run": RUN, "window": INT},
 }
 FORWARD_EVENTS = {"run": RUN, "since": INT}
 SSE_EVENTS = ("hello", "message", "task", "dispatch", "gate", "run", "stats")

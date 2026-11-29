@@ -9,7 +9,7 @@ data or contributing to it.
 flowchart LR
     db[("~/.orca/orchestration.db<br/>SQLite, WAL")]
     sql["board_sql.py<br/>read-only SELECTs"]
-    srv["server.py<br/>/api/snapshot<br/>/api/events (SSE)<br/>/api/history<br/>/api/health"]
+    srv["server.py<br/>/api/snapshot<br/>/api/events (SSE)<br/>/api/history<br/>/api/profiles<br/>/api/health"]
     ui["index.html<br/>d3, vendored"]
     worker["orca-panel/ worker<br/>Orca plugin (desktop)"]
     frame["index.html in an Orca frame<br/>sidebar panel, .orcaboard tab"]
@@ -21,7 +21,7 @@ flowchart LR
 
 - **`board_sql.py`** holds every SQL statement and the `REQUIRED_COLUMNS` list. It opens connections and turns rows
   into the API's objects.
-- **`server.py`** is a standard-library HTTP server. It serves the page and five JSON/SSE endpoints and contains no SQL.
+- **`server.py`** is a standard-library HTTP server. It serves the page and six JSON/SSE endpoints and contains no SQL.
 - **`sources.py`** (only with `--source`) reads other board servers for the page: the same GET endpoints, allowlisted,
   over `http.client` and `ssl`, so one board shows several Orcas while the browser talks to its own server only.
 - **`index.html`** is the whole front end in one file: HTML, CSS and JavaScript, with d3 7.9.0 vendored in `vendor/`.
@@ -41,6 +41,41 @@ message becomes a particle, a task whose status changed flashes or shakes.
 
 Replay uses `/api/history`, every event of one run in time order, and drives the same rendering from a clock instead
 of the stream.
+
+**Focus on active work.** By default the tree shows what is running now. Under each parent, the child subtrees that
+are completed all through fold into one chip ("4 done"), and their lineage and dependency lines go with them; a click
+on the chip shows those tasks dimmed, and the chip stays to fold them again (opened chips stay open while the run is
+shown). Active, pending, blocked and failed tasks keep full strength; a failed task is never folded, and a completed
+task above active work stays, dimmed, so the path to it remains. Live workers show their run time on the worker line,
+ticking every second. **Show done** (off by default, remembered per viewer in `localStorage` when the frame allows it)
+draws every task at full strength. All of it is worked out in the page from the same state it draws, by plain
+functions between the `board-logic` markers in `index.html` (tested in `orca-panel/test/logic.test.ts`), with the
+server's clock live and the scrubber position in replay. So it is the same in a browser and inside Orca, with one
+source or several, live and in replay, and changes re-flow with d3 transitions rather than jumping.
+
+**Run times.** A task's run time runs from its first worker's dispatch (`dispatched_at`, else `created_at`) to
+`completed_at`, retries included; a waiting task (pending, ready, blocked, or back to ready after a failed worker)
+counts how long it has waited. Cards stay quiet: only live workers show a short time on their worker line; the
+tooltip, the side panel (start, end, run time, time before the first worker, time on decision gates, and each
+worker's run time) and the stats strip (median run time of the done tasks, longest of all) carry the rest.
+
+**Health flags.** Small pills above cards, a count in the stats strip and a list in the side panel, each with a
+plain-language reason and the numbers behind it: *stalled* (a live, working worker with no heartbeat, message or
+update for longer than a threshold), *long-running* (a live worker past the P95 of finished workers of the same task
+title pattern, else the same agent, when there are enough of them), *retry storm*, *fan-out* (too many children
+under one parent, or a worker too deep) and *waiting on you* (a decision gate open too long). They are worked out in
+the page by the same `board-logic` functions, so they follow the replay position too. The thresholds and baselines
+come from `/api/profiles` ([configuration](../reference/configuration.md#health-thresholds)); a board server
+without that endpoint (an older version) means the defaults apply and long-running is not flagged. The board only
+shows these flags; it never acts on them.
+
+**Agent profiles.** `/api/profiles` is computed on the server because it needs the run history: per agent, the
+number of dispatches, the failure rate and the median and P95 run time over the last N runs of that source (20 by
+default), the shown run's own numbers next to them, and the slowest kinds of task by P95. It is SQL aggregates on
+the read-only connection (window functions for nearest-rank percentiles), cached for 30 s, and opens in the side
+panel from the Workers tile of the stats strip or the Health list. Each source is profiled by its own server.
+
+The ideas for health flags and profiles come from [AgentFlow](https://github.com/ClemenceChee/AgentFlow).
 
 ## The read-only guarantee
 

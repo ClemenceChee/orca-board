@@ -2,8 +2,8 @@
 
 Runs on Linux, macOS and Windows; see orca_board/paths.py for where the database is looked for.
 
-Implements docs/reference/api.md: /api/snapshot, /api/events (SSE), /api/history, /api/health,
-/api/sources, plus static serving of index.html and /vendor/* from the package's static/ folder.
+Implements docs/reference/api.md: /api/snapshot, /api/events (SSE), /api/history, /api/profiles,
+/api/health, /api/sources, plus static serving of index.html and /vendor/* from the package's static/ folder.
 Standard library only. All SQL lives in board_sql.py; this file has none. There is no endpoint that
 writes and no call to Orca. With --source, the same endpoints can also be answered by another board
 server (sources.py), on `source=<label>`.
@@ -34,7 +34,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from . import __version__, board_sql, paths, redact, service, sources, units
+from . import __version__, board_sql, paths, redact, service, sources, thresholds, units
 
 # Static files are found relative to this package, never through the working directory.
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +46,8 @@ POLL_SECONDS = 1.0
 PING_SECONDS = 15.0
 DEFAULT_MESSAGES = 200
 MAX_MESSAGES = 2000
+PROFILE_TTL = 30.0  # seconds a /api/profiles answer is reused (its numbers move slowly)
+PROFILE_CACHE_MAX = 32
 
 
 def db_path():
@@ -122,6 +124,22 @@ def history(conn, run_param):
     else:
         run_id = resolve_run(conn, run_param)
     return {"run": board_sql.run(conn, run_id), "events": board_sql.history(conn, run_id)}
+
+
+def profiles(conn, run_param, window, configured):
+    """GET /api/profiles: agent profiles, slowest task kinds and the health thresholds of one run."""
+    run_id = resolve_run(conn, run_param)
+    if run_id is None:
+        raise NotFound("unknown run")
+    configured = configured or {}
+    out = board_sql.profiles(conn, run_id, window,
+                             min_samples=configured.get("long_running_min_samples",
+                                                        thresholds.NAMES["samples"][1]))
+    if out is None:
+        raise NotFound("unknown run")
+    limits, derived_from = thresholds.derive(configured, out["history"])
+    return dict({"generated_at": board_sql.now(conn), "run": run_id}, thresholds=limits,
+                derived_from=derived_from, **out)
 
 
 def health(path):
@@ -252,7 +270,7 @@ STATIC_FILES = {
     "/vendor/d3.min.js": "vendor/d3.min.js",
 }
 # The endpoints that take `source=<label>` (--source); /api/sources lists the labels.
-API_PATHS = ("/api/health", "/api/snapshot", "/api/history", "/api/events")
+API_PATHS = ("/api/health", "/api/snapshot", "/api/history", "/api/profiles", "/api/events")
 SAFE_PATH = re.compile(r"/[A-Za-z0-9._/\-]*")  # no %, no backslash, no NUL; ".." is refused separately
 MAX_TARGET = 2048  # request path plus query string, in bytes
 MAX_SSE_CLIENTS = 16
@@ -529,6 +547,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/history":
                 with self._conn() as conn:
                     return self._json(200, history(conn, q.get("run")))
+            if path == "/api/profiles":
+                return self._json(200, self._profiles(q))
             if path == "/api/events":
                 return self._events(q)
             return self._json(404, {"error": "not found"})
@@ -553,6 +573,26 @@ class Handler(BaseHTTPRequestHandler):
 
     def _conn(self):
         return _Closing(board_sql.connect(self.server.db_path))
+
+    def _profiles(self, q):
+        srv = self.server
+        window = self._int(q.get("window"), thresholds.window(srv.thresholds), 1,
+                           thresholds.NAMES["window"][3], "window")
+        with self._conn() as conn:
+            run_id = resolve_run(conn, q.get("run", "active"))
+            if run_id is None:
+                raise NotFound("unknown run")
+            key = (run_id, window)
+            with srv.profile_lock:
+                hit = srv.profile_cache.get(key)
+            if hit and time.monotonic() - hit[0] < PROFILE_TTL:
+                return hit[1]
+            out = profiles(conn, run_id, window, srv.thresholds)
+        with srv.profile_lock:
+            if len(srv.profile_cache) >= PROFILE_CACHE_MAX:
+                srv.profile_cache.clear()
+            srv.profile_cache[key] = (time.monotonic(), out)
+        return out
 
     # -- another board server (--source)
 
@@ -780,8 +820,11 @@ class BoardServer(ThreadingHTTPServer):
     allow_reuse_address = False  # set per OS in server_bind()
 
     def __init__(self, addr, db, handler=Handler, allowed_hosts=(), redact=True,
-                 max_sse=MAX_SSE_CLIENTS, board_sources=None):
+                 max_sse=MAX_SSE_CLIENTS, board_sources=None, health_thresholds=None):
         self.db_path = db
+        self.thresholds = dict(health_thresholds or {})
+        self.profile_cache = {}
+        self.profile_lock = threading.Lock()
         self.sources = board_sources if board_sources is not None else sources.Sources()
         self.stopping = threading.Event()
         self.redact = redact
@@ -935,7 +978,7 @@ def print_once(conn, run_param, redacted=True):
     return 0
 
 
-def serve(path, port, host=HOST, allowed_hosts=(), redacted=True, board_sources=None):
+def serve(path, port, host=HOST, allowed_hosts=(), redacted=True, board_sources=None, health_thresholds=None):
     """Serve the board until interrupted. Returns the exit status."""
     if port_in_use(host, port):
         sys.stderr.write("orca-board: port %d on %s is already in use; use --port or set "
@@ -943,7 +986,7 @@ def serve(path, port, host=HOST, allowed_hosts=(), redacted=True, board_sources=
         return 2
     try:
         httpd = BoardServer((host, port), path, allowed_hosts=allowed_hosts, redact=redacted,
-                            board_sources=board_sources)
+                            board_sources=board_sources, health_thresholds=health_thresholds)
     except OSError as exc:
         codes = {exc.errno, getattr(exc, "winerror", None)}
         if codes & ADDR_IN_USE:
@@ -1006,6 +1049,10 @@ def build_parser():
     ap.add_argument("--label", default=None,
                     help="name of this board's own database next to its sources (default: $%s or %r)"
                          % (sources.LABEL_ENV, sources.DEFAULT_LABEL))
+    ap.add_argument("--threshold", action="append", default=[], metavar="NAME=VALUE",
+                    help="a health threshold the page flags against: stalled, gate_wait (seconds, or with "
+                         "s/m/h/d), retries, fanout, depth, samples, window (counts); repeatable; adds to $%s "
+                         "(comma-separated); see docs/reference/configuration.md" % thresholds.ENV)
     ap.add_argument("--no-redact", action="store_true",
                     help="show secrets found in Orca data (tokens, keys, passwords) instead of masking them")
     ap.add_argument("--version", action="version", version="orca-board " + __version__)
@@ -1041,6 +1088,12 @@ def main(argv=None):
     except ValueError as exc:
         sys.stderr.write("orca-board: %s\n" % exc)
         return 2
+    try:
+        limits = thresholds.parse([os.environ.get(thresholds.ENV, "")] + args.threshold)
+    except ValueError as exc:
+        sys.stderr.write("orca-board: %s\n" % exc)
+        return 2
+
     # What a service needs to start the board with the same sources (None when there are none).
     extra = {"label": label if (remotes or label != sources.DEFAULT_LABEL) else None, "sources": remotes}
 
@@ -1066,7 +1119,7 @@ def main(argv=None):
     finally:
         conn.close()
     return serve(path, port, allowed_hosts=allowed, redacted=not args.no_redact,
-                 board_sources=sources.Sources(label, remotes))
+                 board_sources=sources.Sources(label, remotes), health_thresholds=limits)
 
 
 if __name__ == "__main__":

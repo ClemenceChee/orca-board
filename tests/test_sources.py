@@ -91,6 +91,8 @@ class FakeBoard:
                     return self._json(200, {"ok": True, "schema_ok": True, "missing": []})
                 if path == "/api/history":
                     return self._json(404, {"error": "unknown run"})
+                if path == "/api/profiles":
+                    return self._json(200, {"run": "run_x", "agents": [], "thresholds": {"stalled_s": 120}})
                 return self._json(404, {"error": "not found"})
 
             def _json(self, status, obj):
@@ -260,10 +262,13 @@ class AllowlistTests(unittest.TestCase):
         self.assertEqual(sources.query_for("/api/snapshot", {"run": "run_a", "messages": "5", "source": "R"}),
                          "run=run_a&messages=5")
         self.assertEqual(sources.query_for("/api/events", {"run": "all", "since": "7"}), "run=all&since=7")
+        self.assertEqual(sources.query_for("/api/profiles", {"run": "run_a", "window": "20", "source": "R"}),
+                         "run=run_a&window=20")
         for path, q in [("/api/sources", {}), ("/", {}), ("/vendor/d3.min.js", {}), ("/api/nope", {}),
                         ("/api/snapshot", {"extra": "1"}), ("/api/snapshot", {"run": "../x"}),
                         ("/api/snapshot", {"messages": "5;x"}), ("/api/health", {"run": "a"}),
-                        ("/api/history", {"run": "a b"}), ("/api/events", {"run": "x" * 129})]:
+                        ("/api/history", {"run": "a b"}), ("/api/events", {"run": "x" * 129}),
+                        ("/api/profiles", {"window": "-1"}), ("/api/profiles", {"messages": "5"})]:
             with self.assertRaises(ValueError, msg=(path, q)):
                 sources.query_for(path, q)
 
@@ -297,6 +302,9 @@ class RelayTests(unittest.TestCase):
         self.assertNotIn("Cookie", headers)
         status, body = get(self.board.port, "/api/history?run=run_x&source=Remote")
         self.assertEqual((status, body), (404, {"error": "unknown run"}), "the source's 404 is passed on")
+        status, body = get(self.board.port, "/api/profiles?run=run_x&window=5&source=Remote")
+        self.assertEqual((status, body["thresholds"]), (200, {"stalled_s": 120}), "the source's own thresholds")
+        self.assertIn("/api/profiles?run=run_x&window=5", self.fake.paths())
 
     def test_the_local_source_is_the_default_and_answers_by_its_label(self):
         status, local = get(self.board.port, "/api/snapshot?messages=0")

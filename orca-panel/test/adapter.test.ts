@@ -72,6 +72,7 @@ function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Recor
       }
       if (input.path === '/api/health') return { status: 200, text: JSON.stringify({ ok: true, schema_ok: src !== 's2', missing: src === 's2' ? ['x.y'] : [] }) }
       if (input.path === '/api/history') return { status: 200, text: JSON.stringify({ run: { id: input.query.run }, events: [{ kind: 'task_created', data: { id: 't1', run_id: input.query.run } }] }) }
+      if (input.path === '/api/profiles') return { status: 200, text: JSON.stringify({ run: input.query.run, window: { runs: Number(input.query.window || 20) }, thresholds: { stalled_s: src === 's2' ? 120 : 300 } }) }
       if (input.query.run !== 'active' && input.query.run !== 'run_a' && input.query.run !== `run_${who}`) return { status: 404, text: '{"error": "unknown run"}' }
       return { status: 200, text: JSON.stringify(snapshotOf(who, input.query.run, activity[src] ?? '')) }
     }
@@ -193,6 +194,21 @@ test('a namespaced run is drawn, replayed and followed from its own source, with
   const health = await (await net.fetch('/api/health')).json()
   assert.deepEqual(health, { ok: true, schema_ok: false, missing: ['x.y'] }, 'schema drift on any source shows')
   await assert.rejects(net.fetch('/vendor/d3.min.js'), /not a board API path/)
+})
+
+test('profiles and thresholds come from the run\'s own source', async () => {
+  const f = fakeFrame()
+  const net = load(f.win)
+  await net.ready
+  await net.fetch('/api/snapshot?run=active&messages=500')
+  f.requests.length = 0
+  const p = await (await net.fetch('/api/profiles?run=s2~run_a&window=50')).json()
+  assert.deepEqual(gets(f.requests), [{ path: '/api/profiles', query: { run: 'run_a', window: '50' }, source: 's2' }])
+  assert.deepEqual([p.run, p.window.runs, p.thresholds.stalled_s], ['run_a', 50, 120])
+  const q = await (await net.fetch('/api/profiles?run=s1~run_a')).json()
+  assert.deepEqual(gets(f.requests)[1], { path: '/api/profiles', query: { run: 'run_a' }, source: 's1' })
+  assert.equal(q.thresholds.stalled_s, 300)
+  await assert.rejects(net.fetch('/api/profiles?run=run_a'), /unknown run/)
 })
 
 test('one unreachable source is marked with its address, retried, and never breaks the others', async () => {

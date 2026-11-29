@@ -124,8 +124,9 @@ header {
 #board { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 #board:active { cursor: grabbing; }
 .tools { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; }
+.tools.corner { top: auto; left: auto; right: 10px; bottom: 10px; }
 #legend {
-  position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: calc(100% - 20px);
+  position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: calc(100% - 130px);  /* room for Show done */
   background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--border); border-radius: 8px;
   padding: 5px 9px; font-size: 11px; color: var(--muted); pointer-events: none;
 }
@@ -154,12 +155,27 @@ header {
 .seg { display: flex; gap: 2px; height: 6px; margin: 4px 0 3px; }
 .seg i { display: block; min-width: 4px; border-radius: 3px; }
 .seg.empty { background: var(--surface2); border-radius: 3px; }
+.stat.act { cursor: pointer; }
+.stat.act:hover, .stat.act:focus-visible { border-color: var(--accent); }
+.stat .k .go { float: right; color: var(--accent); text-transform: none; letter-spacing: 0; }
+.stat.warn { border-color: color-mix(in srgb, var(--m-amber) 70%, var(--border)); }
 
 /* svg */
 .link { fill: none; stroke: var(--edge); stroke-width: 1.5; }
 .link.spawn { stroke-dasharray: 2 4; stroke-width: 2; }
 .dep { fill: none; stroke: var(--dep); stroke-width: 1.3; stroke-dasharray: 6 4; opacity: .85; }
 .dep.met { opacity: .45; }
+.node.dim .stripe { fill: var(--s-pending); }
+.node.chip .card { fill: var(--surface2); stroke: var(--edge); stroke-dasharray: 4 3; }
+.node.chip.open .card { fill: var(--surface); }
+.node.chip .stripe, .node.chip .meta, .node.chip .badge, .node.chip .retry, .node.chip .gate { display: none; }
+.node.chip .title { font-weight: 600; fill: var(--muted); }
+.node .badge text.lt { fill: var(--s-dispatched); font-weight: 700; font-family: var(--font); }
+.faded { fill-opacity: .3; stroke-opacity: .3; }
+.hflag rect { fill: var(--m-amber); }
+.hflag text { font-size: 9.5px; font-weight: 700; fill: #1b1f24; }
+.hflag.bad rect { fill: var(--s-failed); }
+.hflag.bad text { fill: #fff; }
 #arrow path { fill: var(--dep); }
 .node { cursor: pointer; outline: none; }
 .node .card { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
@@ -255,6 +271,20 @@ code, .mono { font-family: var(--mono); font-size: 11px; }
 .msg-s { font-weight: 600; margin-top: 1px; }
 .msg details summary { cursor: pointer; color: var(--muted); font-size: 11px; }
 .none { color: var(--muted); font-style: italic; }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-align: left; font-weight: 600; }
+.linkbtn:hover { text-decoration: underline; }
+.p-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 2px; font-size: 12px; color: var(--muted); }
+.hf { border-left: 3px solid var(--m-amber); }
+.hf.bad { border-left-color: var(--s-failed); }
+.hf .reason { margin: 4px 0 5px; }
+.chip.hfc { --mc: var(--m-amber); } .chip.hfc.bad { --mc: var(--s-failed); }
+table.prof { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+table.prof th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; padding: 3px 4px; border-bottom: 1px solid var(--border); }
+table.prof td { padding: 3px 4px 1px; vertical-align: top; }
+table.prof .n { text-align: right; white-space: nowrap; }
+table.prof tr.cur td { color: var(--muted); font-size: 11px; padding-top: 0; padding-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+table.prof td.pat { word-break: break-word; }
+table.prof td.pat small { display: block; color: var(--muted); }
 
 /* bottom */
 footer { border-top: 1px solid var(--border); background: var(--surface); display: grid; grid-template-rows: auto 112px; min-width: 0; }
@@ -319,6 +349,7 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
       <g id="viewport"><g id="links"></g><g id="deps"></g><g id="nodes"></g><g id="particles"></g></g>
     </svg>
     <div class="tools"><button id="fitBtn" title="Fit the tree to the view">Fit</button></div>
+    <div class="tools corner"><button id="doneBtn" aria-pressed="false" title="Show finished tasks at full strength instead of folding them into chips">Show done</button></div>
     <div id="stats" hidden role="group" aria-label="Run statistics"></div>
     <div id="legend" aria-hidden="true"></div>
     <div id="empty">Loading…</div>
@@ -355,11 +386,8 @@ const el = (tag, cls, text) => {
 const params = new URLSearchParams(location.search);
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const motion = () => !reduceMotion.matches;
-const COORD = '__coord';
 const TASK_STATUSES = ['pending', 'ready', 'dispatched', 'completed', 'failed', 'blocked'];
 const stClass = (s) => 'st-' + (TASK_STATUSES.includes(s) ? s : 'other');
-// Orca leaves worker_presence at 'working' after a dispatch settles, so presence only counts while the state is live.
-const isRunning = (d) => !!d && (d.state === 'starting' || d.state === 'ready' || (d.presence === 'working' && !['succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown'].includes(d.state)));
 const msgClass = (type) => type === 'dispatch' ? 'm-dispatch'
   : type === 'worker_done' ? 'm-done'
   : (type === 'question' || type === 'escalation' || type === 'decision_gate') ? 'm-amber'
@@ -369,18 +397,285 @@ const cmp = (a, b) => (a == null ? '' : String(a)) < (b == null ? '' : String(b)
 const tms = (t) => { const d = parseT(t); return d ? d.getTime() : -Infinity; };
 const cmpT = (a, b) => tms(a) - tms(b);
 const asArray = (v) => Array.isArray(v) ? v : [];
-const parseT = (t) => {
-  if (!t) return null;
-  const s = String(t);
-  const d = new Date(/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s.replace(' ', 'T') : s.replace(' ', 'T') + 'Z');
-  return isNaN(d) ? null : d;
-};
 const fmtT = (t) => { const d = parseT(t); return d ? d.toLocaleTimeString([], { hour12: false }) : ''; };
 const fmtDT = (t) => { const d = parseT(t); return d ? d.toLocaleString([], { hour12: false }) : (t ? String(t) : '—'); };
 const shortId = (id) => id ? String(id).replace(/^[a-z]+_/, '').slice(-6) : '';
 const trunc = (s, n) => { s = s == null ? '' : String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const wtShort = (w) => w ? String(w).split(/[\\/:]/).filter(Boolean).pop() || String(w) : '';
 const taskTitle = (t) => t ? (t.title || t.display_name || t.id) : '';
+
+// board-logic:begin
+// Focus on active work, run times and health flags: plain functions of the board state (no DOM, no d3),
+// so live view and replay (the state at the scrubber position) behave the same. The board only shows what
+// they find; it never acts. Node tests load this block on its own (orca-panel/test/logic.test.ts).
+const COORD = '__coord';
+const FINAL_STATES = ['succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown', 'done'];
+// Orca leaves worker_presence at 'working' after a dispatch settles, so presence only counts while the state is live.
+const isRunning = (d) => !!d && (d.state === 'starting' || d.state === 'ready' || (d.presence === 'working' && !FINAL_STATES.includes(d.state)));
+const parseT = (t) => {
+  if (!t) return null;
+  const s = String(t);
+  const d = new Date(/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s.replace(' ', 'T') : s.replace(' ', 'T') + 'Z');
+  return isNaN(d) ? null : d;
+};
+const tMs = (t) => { const d = parseT(t); return d ? d.getTime() : null; };
+const list = (v) => (v instanceof Map ? [...v.values()] : Array.isArray(v) ? v : []);
+const fmtDur = (s) => {
+  if (s == null || !isFinite(s) || s < 0) return '—';
+  s = Math.round(s);
+  if (s < 60) return s + 's';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + 'm ' + String(s % 60).padStart(2, '0') + 's';
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+  return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+};
+// Short run time for a card: "45s", "12m", "3h 05m", "2d 4h".
+const fmtShort = (s) => (s == null || !isFinite(s) || s < 0 ? '' : s < 60 ? Math.round(s) + 's'
+  : s < 3600 ? Math.floor(s / 60) + 'm' : fmtDur(s).replace(/ \d+s$/, ''));
+// The same as board_sql.title_pattern: 'Probe #3' and 'Probe #12' are one kind of task.
+const titlePattern = (title) => {
+  if (title == null) return null;
+  const s = String(title).toLowerCase().replace(/[0-9]+/g, '#').split(/\s+/).filter(Boolean).join(' ').slice(0, 80);
+  return s || null;
+};
+// Nearest rank: the value at rank ceil(p/100 * n), as /api/profiles computes it.
+const percentile = (values, p) => {
+  const v = values.filter((x) => x != null && isFinite(x)).sort((a, b) => a - b);
+  return v.length ? v[Math.max(0, Math.ceil((p / 100) * v.length) - 1)] : null;
+};
+const secs = (a, b) => (a == null || b == null ? null : Math.max(0, (b - a) / 1000));
+
+// One worker: from its dispatch to completed_at (else its last update once it has settled), or to
+// `now` while it runs.
+function workerSpan(d, now) {
+  const start = tMs(d.dispatched_at) ?? tMs(d.created_at);
+  const live = isRunning(d);
+  const end = live ? null : (tMs(d.completed_at) ?? tMs(d.updated_at));
+  return { start, end, live, run_s: start == null ? null : secs(start, live ? now : (end ?? now)) };
+}
+
+// One task: `phase` is running (a worker is live), done (completed or failed) or waiting. run_s runs
+// from its first worker's dispatch to completed_at (or now); wait_s is the time before the first
+// worker; waiting_s is how long a waiting task has waited so far (since it was made, or since its
+// last worker ended); gate_s adds up the time its decision gates were (or are) open.
+function taskSpan(t, ds, gates, now) {
+  const created = tMs(t.created_at);
+  const ws = list(ds).map((d) => workerSpan(d, now)).filter((w) => w.start != null).sort((a, b) => a.start - b.start);
+  const live = ws.some((w) => w.live);
+  const closed = t.status === 'completed' || t.status === 'failed';
+  const lastEnd = ws.length ? Math.max(...ws.map((w) => (w.live ? now : (w.end ?? w.start)))) : null;
+  const end = closed && !live ? (tMs(t.completed_at) ?? lastEnd) : null;
+  const phase = live ? 'running' : closed ? 'done' : 'waiting';
+  const first = ws.length ? ws[0].start : null;
+  const out = { phase, start: first, end, run_s: null, wait_s: null, waiting_s: null, gate_s: null, gates_open: 0 };
+  if (first != null) {
+    out.run_s = secs(first, live ? now : (end ?? lastEnd ?? now));
+    out.wait_s = secs(created, first);
+  } else if (created != null) out.wait_s = secs(created, end ?? now);
+  if (phase === 'waiting') out.waiting_s = secs(lastEnd ?? created, now);
+  let g = 0, any = false;
+  for (const x of list(gates)) {
+    const a = tMs(x.created_at);
+    if (a == null) continue;
+    const open = x.status === 'pending';
+    const b = open ? now : (tMs(x.resolved_at) ?? a);
+    g += Math.max(0, b - a) / 1000; any = true;
+    if (open) out.gates_open++;
+  }
+  out.gate_s = any ? g : null;
+  return out;
+}
+
+// Seconds a live worker has run at `now` (ms): from dispatched_at (else created_at). Null when it is not live.
+function liveSeconds(d, now) {
+  if (!isRunning(d)) return null;
+  const start = tMs(d.dispatched_at) ?? tMs(d.created_at);
+  return start == null ? null : Math.max(0, (now - start) / 1000);
+}
+
+// The tree's parent of each task: parent_id, else the task of the worker that started this task's
+// worker. Cycles are cut. `spawned` holds the tasks whose parent comes from a worker.
+function effectiveParents(tasks, dispatches, dispByTask) {
+  const T = tasks instanceof Map ? tasks : new Map(list(tasks).map((t) => [t.id, t]));
+  const D = dispatches instanceof Map ? dispatches : new Map(list(dispatches).map((d) => [d.id, d]));
+  const parentOf = new Map(), spawned = new Set();
+  for (const t of T.values()) {
+    let p = null;
+    if (t.parent_id && t.parent_id !== t.id && T.has(t.parent_id)) p = t.parent_id;
+    else {
+      for (const d of (dispByTask && dispByTask.get(t.id)) || []) {
+        const c = d.creator_dispatch_id ? D.get(d.creator_dispatch_id) : null;
+        if (c && c.task_id && c.task_id !== t.id && T.has(c.task_id)) { p = c.task_id; spawned.add(t.id); break; }
+      }
+    }
+    parentOf.set(t.id, p);
+  }
+  for (const id of parentOf.keys()) {
+    const seen = new Set([id]);
+    let p = parentOf.get(id);
+    while (p) {
+      if (seen.has(p)) { parentOf.set(id, null); spawned.delete(id); break; }
+      seen.add(p); p = parentOf.get(p);
+    }
+  }
+  return { parentOf, spawned };
+}
+
+// Done: completed with no live worker. Failed is never done here, so focus never hides a failed task.
+const isDone = (t, ds) => !!t && t.status === 'completed' && !list(ds).some(isRunning);
+
+// What focus on active work does to the tree. `ids` are the task ids, `parentOf` their tree parents (null:
+// the coordinator), `done` the set of done ids, `expanded` the chip ids the viewer opened.
+// - focus off ("Show done"): nothing changes.
+// - focus on: under each parent, the child subtrees that are done all through fold into one chip
+//   ("4 done"); their lines go with them. An opened chip shows them, dimmed, and stays as the handle to
+//   fold them again; subtrees inside it fold the same way. A done task above something that is not done
+//   stays, dimmed, so nothing active loses its path to the coordinator.
+// Returns { hidden, dim, chips: [{ id, parent, members, roots, expanded }], memberOf: id -> chip id }.
+function focusPlan(ids, parentOf, done, focus, expanded) {
+  const out = { hidden: new Set(), dim: new Set(), chips: [], memberOf: new Map() };
+  if (!focus) return out;
+  const kids = new Map([[COORD, []]]);
+  for (const id of ids) if (!kids.has(id)) kids.set(id, []);
+  for (const id of ids) {
+    const p = parentOf.get(id) && kids.has(parentOf.get(id)) ? parentOf.get(id) : COORD;
+    kids.get(p).push(id);
+  }
+  const fin = new Map();
+  const finished = (id) => {  // done, and everything under it done
+    if (fin.has(id)) return fin.get(id);
+    fin.set(id, false);
+    const v = done.has(id) && kids.get(id).every(finished);
+    fin.set(id, v);
+    return v;
+  };
+  const subtree = (id, acc) => { acc.push(id); for (const k of kids.get(id)) subtree(k, acc); return acc; };
+  for (const id of ids) if (done.has(id)) out.dim.add(id);
+  const visit = (p) => {
+    const ks = kids.get(p) || [];
+    const roots = ks.filter(finished);
+    let folded = null;
+    if (roots.length) {
+      const members = [];
+      for (const r of roots) subtree(r, members);
+      const id = 'chip:' + p;
+      const open = !!(expanded && expanded.has(id));
+      out.chips.push({ id, parent: p, members, roots, expanded: open });
+      if (!open) {
+        folded = new Set(roots);
+        for (const m of members) { out.hidden.add(m); out.memberOf.set(m, id); }
+      }
+    }
+    for (const k of ks) if (!folded || !folded.has(k)) visit(k);
+  };
+  visit(COORD);
+  return out;
+}
+const DEFAULT_THRESHOLDS = { stalled_s: 300, gate_wait_s: 600, retry_storm: 3, fanout_children: 12, fanout_depth: 3,
+  long_running_min_samples: 5, long_running_percentile: 95 };
+const HEALTH_ORDER = ['stalled', 'gate', 'long', 'retries', 'fanout'];  // most urgent first
+const HEALTH_LABEL = { stalled: 'stalled', long: 'long-running', retries: 'retry storm', fanout: 'fan-out', gate: 'waiting on you' };
+const FROM_TEXT = { configured: 'set on the board server', heartbeats: '3× the usual gap between heartbeats',
+  history: '95th percentile of earlier runs', default: 'default' };
+// The thresholds and baselines in use: from /api/profiles when the board server sent them, else the defaults.
+function healthConfig(profile) {
+  const p = profile && typeof profile === 'object' ? profile : {};
+  return {
+    th: Object.assign({}, DEFAULT_THRESHOLDS, p.thresholds || {}),
+    from: Object.assign({}, p.derived_from || {}),
+    base: { agent: (p.baselines && p.baselines.agent) || {}, pattern: (p.baselines && p.baselines.pattern) || {} },
+    history: p.history || {},
+  };
+}
+
+// Health flags of the board state at time `now` (ms). Input: { tasks, dispatches, gates, messages,
+// parentOf, now, profile }. Each flag: { kind, label, target (task id or COORD), dispatch, reason,
+// numbers }. Rules (thresholds in docs/reference/configuration.md):
+// - stalled: a live worker that is 'working' with no heartbeat, message or update for over stalled_s;
+// - long: a live worker running longer than the P95 of finished workers of the same task title
+//   pattern (else the same agent), when that P95 has at least long_running_min_samples samples;
+// - retries: a task dispatched more than retry_storm times over (retry_storm retries or more);
+// - fanout: more than fanout_children child tasks under one parent, or a worker deeper than fanout_depth;
+// - gate: a decision gate pending for over gate_wait_s, waiting on the human.
+function healthFlags(input) {
+  const { th, from, base, history } = healthConfig(input.profile);
+  const now = input.now;
+  const tasks = input.tasks instanceof Map ? input.tasks : new Map(list(input.tasks).map((t) => [t.id, t]));
+  const flags = [];
+  const lim = (key, fmt) => fmt(th[key]) + ' (' + (FROM_TEXT[from[key]] || 'default') + ')';
+  const add = (kind, target, dispatch, reason, numbers) => flags.push({ kind, label: HEALTH_LABEL[kind], target, dispatch, reason, numbers });
+  const title = (t) => (t ? (t.title || t.display_name || null) : null);
+
+  const lastSign = new Map();
+  for (const m of list(input.messages)) {
+    if (!m || !m.from || m.from.kind !== 'dispatch') continue;
+    const t = tMs(m.created_at);
+    if (t != null && t <= now && t > (lastSign.get(m.from.id) ?? -Infinity)) lastSign.set(m.from.id, t);
+  }
+  const byTask = new Map();
+  for (const d of list(input.dispatches)) {
+    if (!byTask.has(d.task_id)) byTask.set(d.task_id, []);
+    byTask.get(d.task_id).push(d);
+    if (!isRunning(d)) continue;
+    const start = tMs(d.dispatched_at) ?? tMs(d.created_at);
+    if (d.presence === 'working' || d.presence == null) {
+      const seen = [start, tMs(d.updated_at), tMs(d.presence_at), lastSign.get(d.id)].filter((x) => x != null && x <= now);
+      const last = seen.length ? Math.max(...seen) : null;
+      const quiet = secs(last, now);
+      if (quiet != null && quiet > th.stalled_s) {
+        add('stalled', tasks.has(d.task_id) ? d.task_id : COORD, d.id,
+          'No heartbeat, message or update for ' + fmtDur(quiet) + '; the limit is ' + lim('stalled_s', fmtDur) + '.',
+          { quiet_s: Math.round(quiet), limit_s: th.stalled_s, last_sign: last == null ? null : new Date(last).toISOString() });
+      }
+    }
+    const ran = secs(start, now);
+    const pat = titlePattern(title(tasks.get(d.task_id)));
+    const agent = d.agent || 'unknown';
+    const pb = pat != null ? base.pattern[pat] : null, ab = base.agent[agent];
+    const ok = (b) => b && b.p95_s != null && (b.samples || 0) >= th.long_running_min_samples;
+    const b = ok(pb) ? pb : ok(ab) ? ab : null;
+    if (b && ran != null && ran > b.p95_s) {
+      const what = b === pb ? 'the ' + b.samples + ' finished "' + pat + '" workers' : 'the ' + b.samples + ' finished ' + agent + ' workers';
+      add('long', tasks.has(d.task_id) ? d.task_id : COORD, d.id,
+        'Running for ' + fmtDur(ran) + '; ' + th.long_running_percentile + '% of ' + what + ' in the last runs took ' + fmtDur(b.p95_s) + ' or less.',
+        { running_s: Math.round(ran), p95_s: b.p95_s, samples: b.samples, compared_with: b === pb ? 'title pattern' : 'agent', key: b === pb ? pat : agent });
+    }
+    if (d.depth != null && d.depth > th.fanout_depth) {
+      add('fanout', tasks.has(d.task_id) ? d.task_id : COORD, d.id,
+        'A worker at depth ' + d.depth + ' (workers starting workers); the limit is ' + lim('fanout_depth', String) + '.',
+        { depth: d.depth, limit: th.fanout_depth });
+    }
+  }
+  for (const [tid, ds] of byTask) {
+    if (!tasks.has(tid) || ds.length - 1 < th.retry_storm) continue;
+    add('retries', tid, null, 'Dispatched ' + ds.length + ' times (' + (ds.length - 1) + ' retries); the limit is '
+      + lim('retry_storm', (n) => n + ' retr' + (n === 1 ? 'y' : 'ies')) + '.', { dispatches: ds.length, retries: ds.length - 1, limit: th.retry_storm });
+  }
+  const kids = new Map();
+  for (const t of tasks.values()) {
+    const p = (input.parentOf && input.parentOf.get(t.id)) || COORD;
+    kids.set(p, (kids.get(p) || 0) + 1);
+  }
+  for (const [p, n] of kids) {
+    if (n <= th.fanout_children) continue;
+    const runs = from.fanout_children === 'history' && history.earlier_runs ? ' over ' + history.earlier_runs + ' runs' : '';
+    add('fanout', p, null, n + ' child tasks under one ' + (p === COORD ? 'coordinator' : 'task') + '; the limit is '
+      + lim('fanout_children', String) + runs + '.', { children: n, limit: th.fanout_children });
+  }
+  for (const g of list(input.gates)) {
+    if (g.status !== 'pending') continue;
+    const open = secs(tMs(g.created_at), now);
+    if (open == null || open <= th.gate_wait_s) continue;
+    const q = g.question ? String(g.question) : '';
+    add('gate', g.task_id && tasks.has(g.task_id) ? g.task_id : COORD, null,
+      'Waiting on you: the decision gate ' + (q ? '"' + (q.length > 80 ? q.slice(0, 79) + '…' : q) + '" ' : '')
+        + 'has been open for ' + fmtDur(open) + '; the limit is ' + lim('gate_wait_s', fmtDur) + '.',
+      { open_s: Math.round(open), limit_s: th.gate_wait_s, gate: g.id });
+  }
+  return flags.sort((a, b) => HEALTH_ORDER.indexOf(a.kind) - HEALTH_ORDER.indexOf(b.kind));
+}
+// board-logic:end
 
 // ------------------------------------------------------------ transport
 // orca-adapter:begin
@@ -585,6 +880,12 @@ function boardTransport(win, relay) {
     for (const e of asArray(j.events)) tagRow(want.src, e.data);
     return resp(200, JSON.stringify(j));
   }
+  async function profiles(query) {
+    const want = decompose(query.run);
+    if (!want) throw new TypeError('unknown run');
+    const r = await get(want.src, '/api/profiles', Object.assign({ run: want.id }, query.window ? { window: query.window } : {}));
+    return resp(r.status, r.text);
+  }
   async function health() {
     // Health is advisory: a source its server already reports as down is not asked.
     const got = (await Promise.all(usable().filter((s) => !(s.shown && s.status === 'unreachable')).map((src) => get(src, '/api/health', {}).then((r) => (r.status === 200 ? JSON.parse(r.text) : null), () => null)))).filter(Boolean);
@@ -597,6 +898,7 @@ function boardTransport(win, relay) {
     if (path === '/api/snapshot') return snapshot(query);
     if (path === '/api/history') return history(query);
     if (path === '/api/health') return health();
+    if (path === '/api/profiles') return profiles(query);
     throw new TypeError('not a board API path: ' + path);
   }
   let streams = 0;
@@ -828,12 +1130,21 @@ function preferredCopy(copies, status, rank) {
 const net = boardTransport(window);
 
 // ------------------------------------------------------------ state
+// "Show done" is remembered per viewer. Storage can be missing or refused (a sandboxed frame): then the
+// board starts with finished work folded each time.
+const SHOW_DONE_KEY = 'orca-board.showDone';
+function readShowDone() { try { return window.localStorage.getItem(SHOW_DONE_KEY) === '1'; } catch (e) { return false; } }
+function writeShowDone(on) { try { window.localStorage.setItem(SHOW_DONE_KEY, on ? '1' : '0'); } catch (e) { /* no storage */ } }
+// Side panel views that are not a task: the Health list and the agent profiles.
+const PANEL_VIEWS = ['__health', '__profiles'];
 const S = {
   runs: new Map(), runId: params.get('run') || 'active', run: null,
   tasks: new Map(), dispatches: new Map(), gates: new Map(),
   messages: [], msgIds: new Set(), lastSeq: null, cursor: null,
   selected: params.get('select') || null, mode: 'live', layout: null, fittedRun: null,
   stats: null, statsAt: 0,
+  showDone: readShowDone(), expanded: new Set(), skew: 0,
+  profiles: null, profilesFor: null, profilesError: null, profileWindow: null, healthSig: '',
 };
 const MAX_MESSAGES = 4000, MAX_TICKER = 120;
 
@@ -968,9 +1279,21 @@ function railRun(r, curId) {
 
 // ------------------------------------------------------------ layout
 // Left to right: depth runs along x (columns), siblings stack along y (rows).
-const TW = 198, TH = 68, CW = 260, CH = 68, GAP_COL = 84, GAP_ROW = 18;
+const TW = 198, TH = 68, CW = 260, CH = 68, GAP_COL = 84, GAP_ROW = 18, CHIP_H = 34;
+const DIM_OPACITY = 0.45;
+// The clock for live run times: the server's time when live (snapshot generated_at corrects this
+// machine's clock), the scrubber position in replay.
+function boardNow() {
+  if (S.mode === 'replay') {
+    const e = R.events[Math.min(R.i, R.events.length) - 1];
+    const t = e ? tMs(e.t) : null;
+    return t != null ? t : Date.now();
+  }
+  return Date.now() - S.skew;
+}
 
 function buildLayout() {
+  const now = boardNow();
   const dispByTask = new Map();
   for (const d of S.dispatches.values()) {
     if (!dispByTask.has(d.task_id)) dispByTask.set(d.task_id, []);
@@ -979,26 +1302,10 @@ function buildLayout() {
   for (const arr of dispByTask.values()) arr.sort((a, b) => cmpT(a.created_at, b.created_at) || cmp(a.id, b.id));
 
   // effective parent: parent_id, else the task of the worker that spawned this task's worker
-  const parentOf = new Map(), spawned = new Set();
-  for (const t of S.tasks.values()) {
-    let p = null;
-    if (t.parent_id && t.parent_id !== t.id && S.tasks.has(t.parent_id)) p = t.parent_id;
-    else {
-      for (const d of dispByTask.get(t.id) || []) {
-        const c = d.creator_dispatch_id ? S.dispatches.get(d.creator_dispatch_id) : null;
-        if (c && c.task_id && c.task_id !== t.id && S.tasks.has(c.task_id)) { p = c.task_id; spawned.add(t.id); break; }
-      }
-    }
-    parentOf.set(t.id, p);
-  }
-  for (const id of parentOf.keys()) { // break cycles
-    const seen = new Set([id]);
-    let p = parentOf.get(id);
-    while (p) {
-      if (seen.has(p)) { parentOf.set(id, null); spawned.delete(id); break; }
-      seen.add(p); p = parentOf.get(p);
-    }
-  }
+  const { parentOf, spawned } = effectiveParents(S.tasks, S.dispatches, dispByTask);
+  const ids = [...S.tasks.keys()];
+  const done = new Set(ids.filter((id) => isDone(S.tasks.get(id), dispByTask.get(id))));
+  const plan = focusPlan(ids, parentOf, done, !S.showDone, S.expanded);
 
   const gatesByTask = new Map();
   for (const g of S.gates.values()) {
@@ -1011,49 +1318,65 @@ function buildLayout() {
     const pend = arr.filter((g) => g.status === 'pending').sort((a, b) => cmpT(b.created_at, a.created_at));
     return pend[0] || [...arr].sort((a, b) => cmpT(b.resolved_at || b.created_at, a.resolved_at || a.created_at))[0];
   };
+  const spans = new Map(ids.map((id) => [id, taskSpan(S.tasks.get(id), dispByTask.get(id), gatesByTask.get(id) || [], now)]));
+  const flags = healthFlags({ tasks: S.tasks, dispatches: S.dispatches, gates: S.gates, messages: S.messages, parentOf, now, profile: S.profiles });
+  const flagsBy = new Map();
+  for (const f of flags) { if (!flagsBy.has(f.target)) flagsBy.set(f.target, []); flagsBy.get(f.target).push(f); }
 
   const rows = [{ id: COORD, parentId: null, created_at: '' }];
-  for (const t of S.tasks.values()) rows.push({ id: t.id, parentId: parentOf.get(t.id) || COORD, created_at: t.created_at });
+  for (const t of S.tasks.values()) if (!plan.hidden.has(t.id)) rows.push({ id: t.id, parentId: parentOf.get(t.id) || COORD, created_at: t.created_at });
+  const chips = new Map();
+  for (const c of plan.chips) {
+    if (c.parent !== COORD && plan.hidden.has(c.parent)) continue;
+    chips.set(c.id, c);
+    rows.push({ id: c.id, parentId: c.parent, created_at: '', chip: true });
+  }
   const root = d3.stratify().id((d) => d.id).parentId((d) => d.parentId)(rows);
-  root.sort((a, b) => cmpT(a.data.created_at, b.data.created_at) || cmp(a.id, b.id));
+  // A chip goes after its siblings, so the active work stays on top.
+  root.sort((a, b) => (a.data.chip ? 1 : 0) - (b.data.chip ? 1 : 0) || cmpT(a.data.created_at, b.data.created_at) || cmp(a.id, b.id));
   // d3.tree's x is the breadth axis (rows here); depth picks the column.
   d3.tree().nodeSize([TH + GAP_ROW, TW + GAP_COL]).separation((a, b) => a.parent === b.parent ? 1 : 1.25)(root);
 
   const nodes = [], pos = new Map(), links = [];
   root.each((n) => {
-    const isC = n.id === COORD;
-    const w = isC ? CW : TW, h = isC ? CH : TH;
+    const isC = n.id === COORD, chip = chips.get(n.id);
+    const w = isC ? CW : TW, h = isC ? CH : chip ? CHIP_H : TH;
     // Node convention used everywhere below: x = horizontal centre, y = top edge.
     const cx = isC ? CW / 2 : CW + GAP_COL + (n.depth - 1) * (TW + GAP_COL) + TW / 2;
-    const node = { id: n.id, kind: isC ? 'coord' : 'task', x: cx, y: n.x - h / 2, w, h };
-    if (!isC) {
+    const node = { id: n.id, kind: isC ? 'coord' : chip ? 'chip' : 'task', x: cx, y: n.x - h / 2, w, h, flags: chip ? [] : flagsBy.get(n.id) || [] };
+    if (chip) node.chip = chip;
+    else if (!isC) {
       node.task = S.tasks.get(n.id);
       const ds = dispByTask.get(n.id) || [];
       node.disp = ds[ds.length - 1] || null;
       node.ndisp = ds.length;
       node.running = ds.some(isRunning);
+      node.dim = plan.dim.has(n.id);
+      node.span = spans.get(n.id);
     }
-    const gs = gatesByTask.get(n.id) || [];
+    const gs = chip ? [] : gatesByTask.get(n.id) || [];
     node.gate = pickGate(gs); node.ngates = gs.length;
     nodes.push(node); pos.set(n.id, node);
   });
   root.each((n) => {
     if (!n.parent) return;
-    links.push({ id: n.id, source: pos.get(n.parent.id), target: pos.get(n.id), spawn: spawned.has(n.id) });
+    const t = pos.get(n.id);
+    links.push({ id: n.id, source: pos.get(n.parent.id), target: t, spawn: spawned.has(n.id), faint: !!t.dim || t.kind === 'chip' });
   });
+  // Lines go with what is folded away: a dependency on a folded task is not drawn.
   const deps = [];
   for (const t of S.tasks.values()) {
     for (const dep of asArray(t.deps)) {
       const s = pos.get(String(dep)), tg = pos.get(t.id);
-      if (s && tg && s !== tg) deps.push({ id: s.id + '>' + tg.id, source: s, target: tg, met: s.task && s.task.status === 'completed' });
+      if (s && tg && s !== tg) deps.push({ id: s.id + '>' + tg.id, source: s, target: tg, met: s.task && s.task.status === 'completed', faint: !!tg.dim });
     }
   }
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const n of nodes) {
     x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2 + (n.gate ? 12 : 0));
-    y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y + n.h);
+    y0 = Math.min(y0, n.y - (n.flags.length ? 10 : 0)); y1 = Math.max(y1, n.y + n.h);
   }
-  return { nodes, pos, links, deps, bounds: { x0, x1, y0, y1 } };
+  return { nodes, pos, links, deps, bounds: { x0, x1, y0, y1 }, plan, flags, spans, parentOf, dispByTask, gatesByTask, now };
 }
 
 const fitCache = new Map();
@@ -1117,25 +1440,32 @@ function render(animate) {
   S.layout = L;
   const dur = animate && motion() ? 420 : 0;
   const T = (sel) => dur ? sel.transition().duration(dur) : sel;
+  // Folding and unfolding re-flow smoothly: new elements fade in, removed ones fade out. One that comes
+  // back while it is still fading out must stay, so its fade (and the remove() at its end) is stopped.
+  const back = (x) => x.interrupt().style('pointer-events', null);
+  const gone = (x) => dur ? x.style('pointer-events', 'none').transition().duration(dur * 0.7).style('opacity', 0).remove() : x.remove();
   $('#empty').textContent = S.run ? '' : 'No run to show.';
+  renderShowDone(L);
 
   const lk = d3.select('#links').selectAll('path').data(L.links, (d) => d.id)
-    .join((en) => en.append('path').attr('d', linkPath));
+    .join((en) => en.append('path').attr('d', linkPath).style('opacity', dur ? 0 : null), back, gone);
   lk.attr('class', (d) => 'link' + (d.spawn ? ' spawn' : '') + (d.source.id === COORD ? ' root' : ''));
-  T(lk).attr('d', linkPath);
+  T(lk).attr('d', linkPath).style('opacity', (d) => d.faint ? 0.25 : 1);
 
   const dp = d3.select('#deps').selectAll('path').data(L.deps, (d) => d.id)
-    .join((en) => en.append('path').attr('d', depPath).attr('marker-end', 'url(#arrow)'));
+    .join((en) => en.append('path').attr('d', depPath).attr('marker-end', 'url(#arrow)').style('opacity', dur ? 0 : null), back, gone);
   dp.attr('class', (d) => 'dep' + (d.met ? ' met' : ''));
-  T(dp).attr('d', depPath);
+  T(dp).attr('d', depPath).style('opacity', (d) => d.faint ? 0.15 : d.met ? 0.45 : 0.85);
 
   const sel = d3.select('#nodes').selectAll('g.node').data(L.nodes, (d) => d.id);
-  sel.exit().remove();
+  back(sel);
+  gone(sel.exit());
   const en = sel.enter().append('g')
     .attr('data-id', (d) => d.id).attr('tabindex', 0).attr('role', 'button')
     .attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`)
-    .on('click', (e, d) => { e.stopPropagation(); select(d.id); })
-    .on('keydown', (e, d) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(d.id); } });
+    .style('opacity', dur ? 0 : null)
+    .on('click', (e, d) => { e.stopPropagation(); activate(d); })
+    .on('keydown', (e, d) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(d); } });
   en.append('title');
   const body = en.append('g').attr('class', 'body');
   body.append('rect').attr('class', 'halo').attr('x', -4).attr('y', -4).attr('rx', 11);
@@ -1147,9 +1477,14 @@ function render(animate) {
   bd.append('rect').attr('rx', 5).attr('height', 17);
   bd.append('circle').attr('class', 'pdot').attr('r', 3.5);
   bd.append('text');
+  bd.append('text').attr('class', 'lt').attr('text-anchor', 'end');
   const rt = body.append('g').attr('class', 'retry');
   rt.append('rect').attr('rx', 8).attr('width', 28).attr('height', 16).append('title');
   rt.append('text').attr('x', 14).attr('y', 12).attr('text-anchor', 'middle');
+  const hf = en.append('g').attr('class', 'hflag');
+  hf.append('rect').attr('rx', 6).attr('height', 13);
+  hf.append('text').attr('x', 6).attr('y', 9.5);
+  hf.append('title');
   const gt = en.append('g').attr('class', 'gate');
   gt.append('line');
   gt.append('path').attr('class', 'diamond').attr('d', 'M0,-9L9,0L0,9L-9,0Z');
@@ -1161,10 +1496,17 @@ function render(animate) {
     const c = ['node', d.kind];
     if (d.kind === 'task') c.push(stClass(d.task.status));
     if (d.running) c.push('running');
+    if (d.dim) c.push('dim');
+    if (d.flags.length) c.push('flagged');
+    if (d.kind === 'chip' && d.chip.expanded) c.push('open');
     if (d.id === S.selected) c.push('selected');
     return c.join(' ');
-  }).attr('aria-label', (d) => d.kind === 'coord' ? 'Coordinator' : 'Task ' + taskTitle(d.task) + ', ' + d.task.status);
-  T(all).attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`);
+  }).attr('aria-label', (d) => d.kind === 'coord' ? 'Coordinator'
+    : d.kind === 'chip' ? d.chip.members.length + ' done, ' + (d.chip.expanded ? 'shown; activate to fold them' : 'folded; activate to show them')
+    : 'Task ' + taskTitle(d.task) + ', ' + d.task.status + (d.flags.length ? ', health: ' + d.flags.map((f) => f.label).join(', ') : ''))
+    .attr('aria-expanded', (d) => d.kind === 'chip' ? String(d.chip.expanded) : null);
+  T(all).attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`).style('opacity', (d) => d.dim ? DIM_OPACITY : 1);
+  const now = boardNow();
 
   all.each(function (d) {
     const g = d3.select(this);
@@ -1178,13 +1520,22 @@ function render(animate) {
       meta = r.objective || '';
       badge = 'run …' + shortId(r.raw_id || r.id) + ' · ' + (r.active_workers || 0) + ' active';
       tip = 'Coordinator of ' + (r.raw_id || r.id || '?') + (r.source_label ? ' (' + r.source_label + ')' : '') + '\n' + (r.objective || '');
+    } else if (d.kind === 'chip') {
+      const n = d.chip.members.length;
+      title = (d.chip.expanded ? '▾ ' : '▸ ') + n + ' done';
+      meta = '';
+      badge = null;
+      tip = n + ' finished task' + (n === 1 ? '' : 's') + (d.chip.expanded ? ' (shown, dimmed); click to fold' : '; click to show')
+        + '\n' + d.chip.members.slice(0, 12).map((id) => '· ' + taskTitle(S.tasks.get(id))).join('\n') + (n > 12 ? '\n…' : '');
     } else {
       const t = d.task, w = d.disp;
       title = taskTitle(t);
       meta = (t.status || '?') + ' · …' + shortId(t.id) + (w && w.stage ? ' · ' + w.stage : '');
       badge = w ? ([w.agent, w.model, wtShort(w.worktree_id)].filter(Boolean).join(' · ') || 'worker …' + shortId(w.id)) : null;
       pres = w ? (w.presence || 'gone') : null;
-      tip = taskTitle(t) + '\n' + t.id + ' · ' + t.status + (w ? '\nworker: ' + [w.agent, w.model, w.worktree_id, w.state].filter(Boolean).join(' · ') : '');
+      tip = taskTitle(t) + '\n' + t.id + ' · ' + t.status + spanTip(d.span)
+        + (w ? '\nworker: ' + [w.agent, w.model, w.worktree_id, w.state].filter(Boolean).join(' · ') : '')
+        + (d.flags.length ? '\n' + d.flags.map((f) => '⚠ ' + f.label + ': ' + f.reason).join('\n') : '');
     }
     g.select(':scope > title').text(tip);
     fitText(g.select('.title').node(), title, d.w - 18 - (d.ndisp > 1 ? 34 : 0) - (d.gate ? 16 : 0));
@@ -1193,7 +1544,20 @@ function render(animate) {
     if (badge) {
       bg.select('rect').attr('width', d.w - 20);
       bg.select('circle').attr('cx', 9).attr('cy', 8.5).attr('class', 'pdot ' + (pres || '')).style('display', pres ? null : 'none');
-      fitText(bg.select('text').attr('x', pres ? 17 : 7).attr('y', 12.5).node(), badge, d.w - 20 - (pres ? 23 : 13));
+      // A live worker shows how long it has run, at the end of its worker line.
+      const lt = d.kind === 'task' && d.disp ? fmtShort(liveSeconds(d.disp, now)) : '';
+      const ltn = bg.select('.lt').attr('x', d.w - 26).attr('y', 12.5).text(lt);
+      const room = lt ? ltn.node().getComputedTextLength() + 8 : 0;
+      fitText(bg.select('text:not(.lt)').attr('x', pres ? 17 : 7).attr('y', 12.5).node(), badge, d.w - 20 - (pres ? 23 : 13) - room);
+    }
+    const hfl = g.select('.hflag').style('display', d.flags.length ? null : 'none');
+    if (d.flags.length) {
+      // Quiet: one small pill above the card, the most urgent flag first; the reasons are in its tooltip and the Health list.
+      const bad = d.flags.some((f) => f.kind === 'stalled' || f.kind === 'gate');
+      hfl.attr('class', 'hflag' + (bad ? ' bad' : '')).attr('transform', 'translate(12,-7)');
+      const tx = hfl.select('text').text('⚠ ' + d.flags[0].label + (d.flags.length > 1 ? ' +' + (d.flags.length - 1) : ''));
+      hfl.select('rect').attr('width', tx.node().getComputedTextLength() + 12);
+      hfl.select('title').text(d.flags.map((f) => f.label + ': ' + f.reason).join('\n'));
     }
     g.select('.retry').style('display', d.ndisp > 1 ? null : 'none').attr('transform', `translate(${d.w - (d.gate ? 50 : 34)},6)`)
       .select('text').text('×' + d.ndisp);
@@ -1210,7 +1574,44 @@ function render(animate) {
   });
   // retry pill tooltip
   all.select('.retry rect title').text((d) => d.ndisp > 1 ? d.ndisp + ' dispatches (retries)' : '');
+  S.healthSig = healthSig(L.flags);
+  renderStats();
   if (S.run && S.fittedRun !== S.run.id) { fit(false); S.fittedRun = S.run.id; }
+}
+const healthSig = (flags) => flags.map((f) => f.kind + ':' + f.target + ':' + (f.dispatch || '')).sort().join('|');
+// The run-time line of a task's tooltip: running time, final run time, or waiting time.
+function spanTip(sp) {
+  if (!sp) return '';
+  if (sp.phase === 'running') return '\nrunning for ' + fmtDur(sp.run_s);
+  if (sp.phase === 'done') return sp.run_s != null ? '\nrun time ' + fmtDur(sp.run_s) : '';
+  return '\nwaiting for ' + fmtDur(sp.waiting_s);
+}
+// Clicking a card selects it; clicking a chip shows or folds its finished tasks.
+function activate(d) {
+  if (d.kind === 'chip') {
+    if (S.expanded.has(d.id)) S.expanded.delete(d.id); else S.expanded.add(d.id);
+    render(true);
+    return;
+  }
+  select(d.id);
+}
+// Live run times count up every second without a full render.
+function tickTimes() {
+  const L = S.layout;
+  if (!L) return;
+  const now = boardNow();
+  for (const n of L.nodes) {
+    if (n.kind === 'task' && n.span && n.span.phase !== 'done') {
+      n.span = taskSpan(n.task, L.dispByTask.get(n.id), L.gatesByTask.get(n.id), now);
+      L.spans.set(n.id, n.span);
+    }
+    if (!n.running || !n.disp) continue;
+    const t = nodeG(n.id) && nodeG(n.id).querySelector('.badge .lt');
+    const text = fmtShort(liveSeconds(n.disp, now));
+    if (t && t.textContent !== text) t.textContent = text;
+  }
+  const st = document.getElementById('statTaskTimes');
+  if (st) taskTimesInto(st);
 }
 
 function fit(animate) {
@@ -1253,7 +1654,8 @@ function nodeForRef(ref, m) {
   if (ref.kind === 'dispatch') {
     const d = S.dispatches.get(ref.id);
     const tid = d ? d.task_id : (m.dispatch_id === ref.id ? m.task_id : null);
-    return tid ? S.layout.pos.get(tid) || null : null;
+    // A task folded into a chip sends and receives from the chip.
+    return tid ? S.layout.pos.get(tid) || S.layout.pos.get(S.layout.plan.memberOf.get(tid)) || null : null;
   }
   return null;
 }
@@ -1261,7 +1663,8 @@ let particleSlot = 0, inFlight = 0;
 function particle(m) {
   const a = nodeForRef(m.from, m), b = nodeForRef(m.to, m);
   if (!a || !b) return;
-  const cls = msgClass(m.type);
+  // Particles from finished work still fly, faded.
+  const cls = msgClass(m.type) + (a.dim || a.kind === 'chip' ? ' faded' : '');
   const layer = d3.select('#particles');
   const bx = b.x, by = b.y + b.h / 2;
   const ripple = (delay) => {
@@ -1420,16 +1823,6 @@ function resetBoard() {
 }
 
 // ------------------------------------------------------------ stats strip
-const fmtDur = (s) => {
-  if (s == null || !isFinite(s) || s < 0) return '—';
-  s = Math.round(s);
-  if (s < 60) return s + 's';
-  const m = Math.floor(s / 60);
-  if (m < 60) return m + 'm ' + String(s % 60).padStart(2, '0') + 's';
-  const h = Math.floor(m / 60);
-  if (h < 48) return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
-  return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
-};
 const STAT_STATUSES = ['completed', 'dispatched', 'ready', 'pending', 'blocked', 'failed'];
 // Message types grouped exactly as the particles colour them (see msgClass and the legend).
 const MSG_GROUPS = [
@@ -1474,7 +1867,7 @@ function renderStats() {
   box.hidden = false;
   const live = S.mode === 'live';
   box.classList.toggle('dim', !live);
-  box.title = live ? '' : 'Totals for the whole run, not the replay position';
+  box.title = live ? '' : 'Totals for the whole run, not the replay position (health and task times follow the replay position)';
   const T = st.tasks, W = st.workers, M = st.messages, G = st.gates, Tm = st.time;
   const top = (obj, n) => Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, n);
 
@@ -1490,8 +1883,9 @@ function renderStats() {
   const extras = [W.retries ? W.retries + ' retr' + (W.retries === 1 ? 'y' : 'ies') : null,
     W.spawned ? W.spawned + ' spawned' : null].filter(Boolean).join(' · ');
   const workers = statTile('Workers', W.active, 'active · ' + W.total + ' total', null,
-    [W.active ? { color: 'var(--p-working)', text: agents } : agents], extras || null);
+    [W.active ? { color: 'var(--p-working)', text: agents } : agents], (extras ? extras + '\n' : '') + 'Open the agent profiles');
   if (extras) workers.append(el('div', 'sub', extras));
+  actTile(workers, '__profiles', 'profiles ›', 'Workers: open the agent profiles');
 
   const groups = MSG_GROUPS.map(([cls, label, v]) => ({
     n: Object.entries(M.by_type).filter(([t]) => msgClass(t) === cls).reduce((a, [, n]) => a + n, 0),
@@ -1509,13 +1903,69 @@ function renderStats() {
     'Elapsed = run start to last activity. Started ' + fmtDT(Tm.started_at) + ' · first worker after '
       + fmtDur(Tm.first_dispatch_s) + ' · median worker ' + fmtDur(Tm.median_worker_s));
   time.querySelector('.sub').append(idle);
-  time.append(el('div', 'sub', 'median task ' + fmtDur(Tm.median_task_s)));
+  const tt = el('div', 'sub');
+  tt.id = 'statTaskTimes';
+  taskTimesInto(tt);
+  time.append(tt);
 
-  box.replaceChildren(tasks, workers, messages, gates, time);
+  const flags = S.layout ? S.layout.flags : [];
+  const byKind = new Map();
+  for (const f of flags) byKind.set(f.label, (byKind.get(f.label) || 0) + 1);
+  const kinds = [...byKind].sort((a, b) => b[1] - a[1]).map(([k, n]) => n + ' ' + k);
+  const health = statTile('Health', flags.length, flags.length === 1 ? 'flag' : 'flags', null,
+    [flags.length ? { color: 'var(--m-amber)', text: kinds.slice(0, 2).join(' · ') } : 'nothing flagged'],
+    flags.length ? kinds.join('\n') : 'No health flags');
+  if (flags.length) health.classList.add('warn');
+  actTile(health, '__health', 'list ›', 'Health: ' + flags.length + ' flags; open the list');
+
+  const had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.view : null;
+  box.replaceChildren(tasks, workers, messages, gates, health, time);
+  if (had) { const again = box.querySelector('[data-view="' + had + '"]'); if (again) again.focus(); }
 }
-setInterval(() => {  // idle time counts up between stats events without re-rendering the strip
+// A stats tile that opens a side panel view (Health, Profiles).
+function actTile(tile, view, more, label) {
+  tile.classList.add('act');
+  tile.dataset.view = view;
+  tile.tabIndex = 0;
+  tile.setAttribute('role', 'button');
+  tile.setAttribute('aria-label', label);
+  tile.querySelector('.k').append(el('span', 'go', more));
+  tile.addEventListener('click', () => select(view));
+  tile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(view); } });
+}
+// Median run time of the done tasks and the longest of all (a running one counts with its time so far).
+function taskTimesText() {
+  const L = S.layout;
+  if (!L) return { text: '', title: '' };
+  let longest = null, longId = null;
+  const done = [];
+  for (const [id, sp] of L.spans) {
+    if (sp.run_s == null) continue;
+    if (sp.phase === 'done') done.push(sp.run_s);
+    if (longest == null || sp.run_s > longest) { longest = sp.run_s; longId = id; }
+  }
+  const t = longId && S.tasks.get(longId);
+  return { text: 'tasks: median ' + fmtDur(percentile(done, 50)) + ' · longest ' + fmtDur(longest),
+    title: 'Median run time of the done tasks; longest of all tasks' + (t ? ' (' + taskTitle(t) + ')' : '') };
+}
+function taskTimesInto(node) {
+  const x = taskTimesText();
+  if (node.textContent !== x.text) node.textContent = x.text;
+  node.title = x.title;
+}
+let clockN = 0;
+setInterval(() => {  // idle and live run times count up between events without re-rendering
   const s = document.getElementById('statIdle');
   if (s && S.mode === 'live') s.textContent = 'idle ' + fmtDur(liveIdle());
+  if (S.mode !== 'live' || !S.layout) return;
+  tickTimes();
+  // Stalled workers and gates waiting too long appear with time alone: look every 5 s.
+  if (++clockN % 5 === 0) {
+    const L = S.layout;
+    const flags = healthFlags({ tasks: S.tasks, dispatches: S.dispatches, gates: S.gates, messages: S.messages,
+      parentOf: L.parentOf, now: boardNow(), profile: S.profiles });
+    if (healthSig(flags) !== S.healthSig) schedule();
+  }
 }, 1000);
 
 function applySnapshot(j) {
@@ -1531,7 +1981,9 @@ function applySnapshot(j) {
   for (const m of msgs) { S.messages.push(m); S.msgIds.add(m.id); }
   S.lastSeq = msgs.length ? msgs[msgs.length - 1].sequence : (S.cursor ? S.cursor.message_seq : null);
   if (S.cursor && typeof S.cursor.message_seq === 'number') S.lastSeq = Math.max(S.lastSeq || 0, S.cursor.message_seq);
-  if (S.selected && S.selected !== COORD && !S.tasks.has(S.selected)) S.selected = null;
+  if (S.selected && S.selected !== COORD && !PANEL_VIEWS.includes(S.selected) && !S.tasks.has(S.selected)) S.selected = null;
+  const gen = tMs(j.generated_at);
+  if (gen != null) S.skew = Date.now() - gen;
   S.stats = j.stats || null; S.statsAt = Date.now();
   renderStats();
   renderRail(); renderHeader(); render(false);
@@ -1612,10 +2064,13 @@ async function focusRun(id) {
   setReplayUi(false);
   renderStats();
   disconnect();
-  if (S.run && id !== S.run.id) { S.selected = null; S.fittedRun = null; }
+  if (S.run && id !== S.run.id) {
+    S.selected = PANEL_VIEWS.includes(S.selected) ? S.selected : null;
+    S.fittedRun = null; S.expanded = new Set(); S.profiles = null; S.profilesFor = null;
+  }
   S.runId = id;
   setConn('connecting');
-  try { await loadSnapshot(id); connect(); }
+  try { await loadSnapshot(id); connect(); loadProfiles(); }
   catch (e) { console.warn(e); $('#empty').textContent = 'Cannot reach the Orca Board API.' + (net.hint() ? ' ' + net.hint() : ''); scheduleReconnect(); }
 }
 function syncUrl() {
@@ -1731,6 +2186,8 @@ function goLive() {
 // ------------------------------------------------------------ side panel
 const openBodies = new Set();
 function select(id) {
+  const chip = S.layout && S.layout.plan.memberOf.get(id);
+  if (chip) S.expanded.add(chip);  // a task folded into a chip (from the ticker): show it
   S.selected = id;
   render(false);
   renderPanel(true);
@@ -1798,7 +2255,7 @@ function renderMessages(p, msgs) {
 function renderPanel(resetScroll) {
   const p = $('#panel');
   const id = S.selected;
-  if (!id || (id !== COORD && !S.tasks.has(id))) { p.hidden = true; p.replaceChildren(); return; }
+  if (!id || (id !== COORD && !PANEL_VIEWS.includes(id) && !S.tasks.has(id))) { p.hidden = true; p.replaceChildren(); return; }
   const scroll = resetScroll ? 0 : p.scrollTop;
   p.hidden = false;
   p.replaceChildren();
@@ -1807,6 +2264,13 @@ function renderPanel(resetScroll) {
   close.title = 'Close (Esc)';
   close.setAttribute('aria-label', 'Close panel');
   close.addEventListener('click', closePanel);
+  const flagsFor = (tid) => (S.layout ? S.layout.flags.filter((f) => f.target === tid) : []);
+  if (PANEL_VIEWS.includes(id)) {
+    head.append(close);
+    if (id === '__health') renderHealthPanel(p, head); else renderProfilesPanel(p, head);
+    p.scrollTop = scroll;
+    return;
+  }
 
   if (id === COORD) {
     const r = S.run || {};
@@ -1822,6 +2286,8 @@ function renderPanel(resetScroll) {
       ['handles', asArray(r.coordinator_handles).join(', ')], ['tasks', counts],
       ['active workers', r.active_workers], ['pending gates', r.pending_gates],
       ['created', fmtDT(r.created_at)], ['updated', fmtDT(r.updated_at)], ['last activity', fmtDT(r.last_activity)]]));
+    const cf = flagsFor(COORD);
+    if (cf.length) { section(p, 'Health (' + cf.length + ')'); cf.forEach((f) => p.append(flagCard(f, false))); }
     const gs = [...S.gates.values()].filter((g) => !g.task_id || !S.tasks.has(g.task_id));
     if (gs.length) { section(p, 'Decision gates'); gs.forEach((g) => p.append(renderGate(g))); }
     renderMessages(p, S.messages.filter((m) => (m.from && m.from.kind === 'coordinator') || (m.to && m.to.kind === 'coordinator')));
@@ -1839,6 +2305,18 @@ function renderPanel(resetScroll) {
   const deps = asArray(t.deps).map((d) => { const x = S.tasks.get(String(d)); return x ? trunc(taskTitle(x), 40) : String(d); });
   p.append(kv([['parent', parent ? taskTitle(parent) : t.parent_id], ['depends on', deps.join(', ')],
     ['created', fmtDT(t.created_at)], ['completed', t.completed_at ? fmtDT(t.completed_at) : null]]));
+  const tf = flagsFor(id);
+  if (tf.length) { section(p, 'Health (' + tf.length + ')'); tf.forEach((f) => p.append(flagCard(f, false))); }
+  const now = boardNow();
+  const sp = taskSpan(t, [...S.dispatches.values()].filter((d) => d.task_id === id), [...S.gates.values()].filter((g) => g.task_id === id), now);
+  section(p, 'Run time');
+  const iso = (ms) => (ms == null ? null : fmtDT(new Date(ms).toISOString()));
+  p.append(kv([['state', sp.phase === 'running' ? 'running (live)' : sp.phase === 'done' ? 'done' : 'waiting'],
+    ['started', iso(sp.start)], ['ended', iso(sp.end)],
+    ['run time', sp.run_s != null ? fmtDur(sp.run_s) + (sp.phase === 'running' ? ' so far' : '') : null],
+    ['waited before', sp.start != null ? fmtDur(sp.wait_s) : null],
+    ['waiting', sp.phase === 'waiting' ? fmtDur(sp.waiting_s) + ' so far' : null],
+    ['on gates', sp.gate_s != null ? fmtDur(sp.gate_s) + (sp.gates_open ? ' (' + sp.gates_open + ' open)' : '') : null]]));
   section(p, 'Spec');
   p.append(t.spec ? pre(typeof t.spec === 'string' ? t.spec : JSON.stringify(t.spec, null, 2)) : el('div', 'none', 'No spec.'));
   section(p, 'Result');
@@ -1859,7 +2337,8 @@ function renderPanel(resetScroll) {
       ['worktree', d.worktree_id], ['dispatch', d.id],
       ['spawned by', creator ? (taskTitle(S.tasks.get(creator.task_id)) || creator.id) + ' (' + creator.id + ')' : d.creator_dispatch_id],
       ['retry of', d.retry_of_dispatch_id], ['depth', d.depth], ['terminal', d.terminal_handle],
-      ['dispatched', fmtDT(d.dispatched_at || d.created_at)], ['completed', d.completed_at ? fmtDT(d.completed_at) : null]]));
+      ['dispatched', fmtDT(d.dispatched_at || d.created_at)], ['completed', d.completed_at ? fmtDT(d.completed_at) : null],
+      ['run time', (() => { const w = workerSpan(d, now); return w.run_s == null ? null : fmtDur(w.run_s) + (w.live ? ' so far' : ''); })()]]));
     if (d.last_error) c.append(pre(d.last_error, 'err'));
     p.append(c);
   });
@@ -1871,6 +2350,151 @@ function renderPanel(resetScroll) {
   renderMessages(p, S.messages.filter((m) => m.task_id === id || (m.dispatch_id && dids.has(m.dispatch_id))
     || (m.from && m.from.kind === 'dispatch' && dids.has(m.from.id)) || (m.to && m.to.kind === 'dispatch' && dids.has(m.to.id))));
   p.scrollTop = scroll;
+}
+
+// ------------------------------------------------------------ health and profiles views
+const THRESHOLD_ROWS = [
+  ['stalled_s', 'stalled after', fmtDur], ['long_running_percentile', 'long-running above', (v) => 'P' + v + ' of the same kind'],
+  ['long_running_min_samples', 'long-running needs', (v) => v + ' samples'], ['retry_storm', 'retry storm at', (v) => v + ' retries'],
+  ['fanout_children', 'fan-out above', (v) => v + ' children'], ['fanout_depth', 'depth above', String],
+  ['gate_wait_s', 'gate waiting after', fmtDur]];
+function thresholdList() {
+  const { th, from } = healthConfig(S.profiles);
+  return kv(THRESHOLD_ROWS.map(([k, label, f]) => [label, f(th[k]) + (from[k] ? ' · ' + (FROM_TEXT[from[k]] || from[k]) : k === 'long_running_percentile' ? '' : ' · default')]));
+}
+function profilesNote() {
+  if (S.profiles) return null;
+  return el('div', 'none', S.profilesError ? 'Profiles and thresholds from the board server are not available ('
+    + S.profilesError + '); the defaults apply and long-running is not flagged.' : 'Loading profiles…');
+}
+const NUMBER_LABEL = { quiet_s: 'silent for', limit_s: 'limit', limit: 'limit', last_sign: 'last sign of life',
+  running_s: 'running for', p95_s: 'P95 of those', samples: 'compared with', compared_with: 'same', key: 'kind',
+  dispatches: 'dispatches', retries: 'retries', children: 'child tasks', depth: 'depth', open_s: 'open for', gate: 'gate' };
+function flagCard(f, withTask) {
+  const bad = f.kind === 'stalled' || f.kind === 'gate';
+  const c = el('div', 'card-p hf' + (bad ? ' bad' : ''));
+  const h = el('div', 'msg-h');
+  h.append(el('span', 'chip hfc' + (bad ? ' bad' : ''), '⚠ ' + f.label));
+  if (withTask) {
+    const name = f.target === COORD ? 'Coordinator' : taskTitle(S.tasks.get(f.target));
+    const b = el('button', 'linkbtn', trunc(name, 60));
+    b.addEventListener('click', () => select(f.target));
+    h.append(b);
+  }
+  c.append(h, el('div', 'reason', f.reason));
+  const nums = Object.entries(f.numbers || {}).filter(([, v]) => v != null)
+    .map(([k, v]) => [NUMBER_LABEL[k] || k.replace(/_/g, ' '), /_s$/.test(k) ? fmtDur(v) + ' (' + v + ' s)' : k === 'last_sign' ? fmtDT(v) : String(v)]);
+  if (f.dispatch) nums.push(['worker', f.dispatch]);
+  if (nums.length) c.append(kv(nums));
+  return c;
+}
+function renderHealthPanel(p, head) {
+  head.prepend(el('h2', null, 'Health'));
+  p.append(head);
+  const flags = S.layout ? S.layout.flags : [];
+  const sub = el('div', 'p-sub', flags.length + ' flag' + (flags.length === 1 ? '' : 's') + (S.mode === 'replay' ? ' at the replay position' : ' now'));
+  p.append(sub);
+  const tools = el('div', 'p-tools');
+  const go = el('button', null, 'Agent profiles ›');
+  go.addEventListener('click', () => select('__profiles'));
+  tools.append(go, document.createTextNode('The board only shows these; it never acts on them.'));
+  p.append(tools);
+  if (!flags.length) p.append(el('div', 'none', 'Nothing flagged.'));
+  for (const kind of HEALTH_ORDER) {
+    const fs = flags.filter((f) => f.kind === kind);
+    if (!fs.length) continue;
+    section(p, HEALTH_LABEL[kind] + ' (' + fs.length + ')');
+    fs.forEach((f) => p.append(flagCard(f, true)));
+  }
+  section(p, 'Thresholds');
+  const note = profilesNote();
+  if (note) p.append(note);
+  p.append(thresholdList());
+}
+const PROFILE_WINDOWS = [10, 20, 50, 100, 200];
+function renderProfilesPanel(p, head) {
+  head.prepend(el('h2', null, 'Agent profiles'));
+  p.append(head);
+  const pr = S.profiles;
+  const src = S.run && S.run.source_label ? ' of ' + S.run.source_label : '';
+  const w = pr && pr.window;
+  p.append(el('div', 'p-sub', w ? 'The last ' + w.runs + ' runs' + src + ' up to this one (' + w.included + ' found, '
+    + fmtDT(w.from).split(',')[0] + ' to ' + fmtDT(w.to).split(',')[0] + '), next to this run' : 'Run history' + src));
+  const tools = el('div', 'p-tools');
+  const pick = el('select');
+  pick.setAttribute('aria-label', 'How many runs to profile');
+  for (const n of PROFILE_WINDOWS) {
+    const o = el('option', null, 'last ' + n + ' runs'); o.value = String(n);
+    if (w && w.runs === n) o.selected = true;
+    pick.append(o);
+  }
+  if (w && !PROFILE_WINDOWS.includes(w.runs)) { const o = el('option', null, 'last ' + w.runs + ' runs'); o.value = String(w.runs); o.selected = true; pick.prepend(o); }
+  pick.addEventListener('change', () => { S.profileWindow = Number(pick.value); loadProfiles(); });
+  const back = el('button', null, '‹ Health');
+  back.addEventListener('click', () => select('__health'));
+  tools.append(pick, back);
+  p.append(tools);
+  const note = profilesNote();
+  if (note) { p.append(note); return; }
+
+  section(p, 'Per agent');
+  const t = el('table', 'prof');
+  const hr = el('tr');
+  for (const [h, n] of [['Agent'], ['Dispatches', 1], ['Failed', 1], ['Median', 1], ['P95', 1]]) { const th = el('th', n ? 'n' : null, h); hr.append(th); }
+  t.append(hr);
+  const rate = (r) => r.failure_rate == null ? '—' : Math.round(r.failure_rate * 100) + '%';
+  for (const a of asArray(pr.agents)) {
+    const tr = el('tr');
+    tr.append(el('td', null, a.agent), el('td', 'n', a.dispatches), el('td', 'n', rate(a) + (a.failed ? ' (' + a.failed + ')' : '')),
+      el('td', 'n', fmtDur(a.median_s)), el('td', 'n', fmtDur(a.p95_s)));
+    tr.title = a.samples + ' finished without failing, ' + a.finished + ' finished';
+    const cr = el('tr', 'cur');
+    const c = a.run;
+    cr.append(el('td', null, 'this run'), el('td', 'n', c ? c.dispatches : 0), el('td', 'n', c ? rate(c) + (c.failed ? ' (' + c.failed + ')' : '') : '—'),
+      el('td', 'n', c ? fmtDur(c.median_s) : '—'), el('td', 'n', c ? fmtDur(c.p95_s) : '—'));
+    t.append(tr, cr);
+  }
+  if (!asArray(pr.agents).length) p.append(el('div', 'none', 'No workers in these runs.')); else p.append(t);
+  p.append(el('div', 'none', 'Median and P95 of the run time of workers that finished without failing (dispatch to completion). Failed: share of finished workers.'));
+
+  section(p, 'Slowest kinds of task (P95)');
+  const slow = asArray(pr.slowest);
+  if (!slow.length) p.append(el('div', 'none', 'No finished workers yet.'));
+  else {
+    const st = el('table', 'prof');
+    const h2 = el('tr');
+    for (const [h, n] of [['Task title (numbers as #)'], ['Done', 1], ['Median', 1], ['P95', 1]]) h2.append(el('th', n ? 'n' : null, h));
+    st.append(h2);
+    for (const r of slow) {
+      const tr = el('tr');
+      const td = el('td', 'pat', r.pattern);
+      if (r.example && r.example.toLowerCase() !== r.pattern) td.append(el('small', null, 'e.g. ' + trunc(r.example, 60)));
+      tr.append(td, el('td', 'n', r.samples + (r.failed ? ' · ' + r.failed + ' failed' : '')), el('td', 'n', fmtDur(r.median_s)), el('td', 'n', fmtDur(r.p95_s)));
+      st.append(tr);
+    }
+    p.append(st);
+  }
+  section(p, 'Health thresholds');
+  p.append(thresholdList());
+}
+let profileTimer = null;
+async function loadProfiles() {
+  const run = S.run;
+  clearTimeout(profileTimer);
+  if (!run) return;
+  const q = '/api/profiles?run=' + encodeURIComponent(run.id) + (S.profileWindow ? '&window=' + S.profileWindow : '');
+  let got = null, err = null;
+  try {
+    const r = await net.fetch(q, { cache: 'no-store' });
+    if (r.ok) got = await r.json();
+    else err = r.status === 404 ? 'this board server does not offer them; it may be an older version' : 'HTTP ' + r.status;
+  } catch (e) { err = (e && e.message) || String(e); }
+  if (!S.run || S.run.id !== run.id) return;
+  if (got || !S.profiles) { S.profiles = got; S.profilesError = err; }
+  S.profilesFor = run.id;
+  schedule();  // new thresholds or baselines can change the health flags
+  // The numbers move slowly; the server caches them for 30 s. Refreshed while live.
+  profileTimer = setTimeout(() => { if (S.mode === 'live') loadProfiles(); }, 60000);
 }
 
 // ------------------------------------------------------------ legend, controls, start
@@ -1887,6 +2511,19 @@ function buildLegend() {
 }
 
 $('#fitBtn').addEventListener('click', () => fit(true));
+$('#doneBtn').addEventListener('click', () => {
+  S.showDone = !S.showDone;
+  writeShowDone(S.showDone);
+  render(true);
+});
+function renderShowDone(L) {
+  const b = $('#doneBtn');
+  b.classList.toggle('on', S.showDone);
+  b.setAttribute('aria-pressed', String(S.showDone));
+  const folded = L.plan.memberOf.size;
+  b.title = S.showDone ? 'Fold finished tasks into chips again' : 'Show finished tasks at full strength'
+    + (folded ? ' (' + folded + ' folded now)' : '');
+}
 $('#replayBtn').addEventListener('click', startReplay);
 $('#liveBtn').addEventListener('click', goLive);
 $('#playBtn').addEventListener('click', () => (R.playing ? pause() : play()));

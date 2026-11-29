@@ -141,7 +141,9 @@ Open the right sidebar and pick **Orca Board** (the full board) or **Orca Board 
 most recently active run across all sources. Its run rail lists the runs of every source under the source's label
 and status; pick a run and the board draws it, follows it live and replays it from that source. The stats strip and
 the side panel belong to the selected run. In a narrow sidebar the runs and the stats become scrolling strips, so the
-tree keeps the room; drag and scroll to pan and zoom, and press **Fit** to fit it.
+tree keeps the room; drag and scroll to pan and zoom, and press **Fit** to fit it. Finished work folds into "N done" chips by default
+(**Show done** at the bottom right brings it back), and the Health and Workers tiles open the health list and the
+agent profiles of the selected run's own source.
 
 ### As a tab: `.orcaboard` files
 
@@ -251,7 +253,7 @@ this, so prefer it for the remote source.
   `orca.plugin.request('board.get', …)`; the worker pushes the live event stream back to the frame. In a browser,
   where `window.orca` does not exist, the page uses `fetch` and `EventSource` exactly as before.
 - The worker (`orca-panel/src/relay.ts`) reaches only the board's documented GET endpoints (`/api/health`,
-  `/api/snapshot`, `/api/history`, `/api/sources`, and `/api/events` as a stream), only with their documented query
+  `/api/snapshot`, `/api/history`, `/api/profiles`, `/api/sources`, and `/api/events` as a stream), only with their documented query
   parameters (including `source=<label>` for a board server's own sources), and
   only on the addresses in Board sources (or an `.orcaboard` file's `baseUrl`), under the address rules above. It is
   not a general proxy. Every request names its source; inside the page, run ids are kept apart per source, so two

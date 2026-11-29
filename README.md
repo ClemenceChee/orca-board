@@ -18,6 +18,10 @@ they report back, what failed and where a human decision is waiting. It reads Or
 ## Features
 
 - **Task tree, left to right**: tasks nest by `parent_id` under the coordinator, with dashed dependency edges.
+- **Focus on active work**: finished tasks fold into a small "N done" chip under their parent (click to show them,
+  dimmed), live workers show their run time, and **Show done** brings everything back.
+- **Health flags and agent profiles**: small flags for stalled, long-running, retried, wide or waiting work, and
+  per-agent failure rates and run times over recent runs, both one click from the stats strip.
 - **Workers on every task**: agent, model and presence badges, retry counts, and sub-workers that workers started.
 - **Motion that means something**: a pulse while busy, a flash on completion, a shake on failure.
 - **Message particles by type**: dispatches, reports, questions and escalations, heartbeats.

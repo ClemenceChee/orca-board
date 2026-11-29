@@ -28,7 +28,9 @@ test('board.get reaches only the documented GET endpoints with their documented 
   assert.deepEqual(JSON.parse(ok.text), { ok: true })
   await relay.get({ path: '/api/health' })
   await relay.get({ path: '/api/history', query: { run: 'active' } })
-  assert.deepEqual(seen, [`${BASE}/api/snapshot?run=run_a&messages=500`, `${BASE}/api/health`, `${BASE}/api/history?run=active`])
+  await relay.get({ path: '/api/profiles', query: { run: 'run_a', window: '20' } })
+  assert.deepEqual(seen, [`${BASE}/api/snapshot?run=run_a&messages=500`, `${BASE}/api/health`, `${BASE}/api/history?run=active`,
+    `${BASE}/api/profiles?run=run_a&window=20`])
 
   for (const bad of [
     { path: '/api/events' }, // a stream, only through board.stream.open
@@ -43,11 +45,13 @@ test('board.get reaches only the documented GET endpoints with their documented 
     { path: '/api/snapshot', query: { run: '../etc' } },
     { path: '/api/snapshot', query: { messages: '5; drop' } },
     { path: '/api/snapshot', query: { run: ['a'] } },
-    { path: '/api/health', query: { run: 'run_a' } }
+    { path: '/api/health', query: { run: 'run_a' } },
+    { path: '/api/profiles', query: { run: 'run_a', window: '1e3' } },
+    { path: '/api/profiles', query: { run: 'run_a', messages: '5' } }
   ]) {
     await assert.rejects(relay.get(bad as any), isRefusal, JSON.stringify(bad))
   }
-  assert.equal(seen.length, 3, 'a refused request never reaches the network')
+  assert.equal(seen.length, 4, 'a refused request never reaches the network')
 })
 
 test('board addresses: loopback http on any port, or https with a host name; nothing else', () => {

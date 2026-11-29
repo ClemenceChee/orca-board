@@ -26,7 +26,7 @@ no-store`. The checks run in this order:
 | `400` | A path with `..`, `%`-encoding, a backslash or other characters outside `A-Z a-z 0-9 . _ / -`. | `{"error": "bad path"}` |
 | `403` | An `/api/*` request whose `Origin` header is not one of the allowed hosts (`null` included). Requests without `Origin` (curl, scripts) pass. | Plain text naming the refused origin. |
 | `404` | Any other path, or an unknown run id. | `{"error": "not found"}` or `{"error": "unknown run"}` |
-| `400` | A non-integer `messages` or `since`. | `{"error": "... must be an integer"}` |
+| `400` | A non-integer `messages`, `since` or `window`. | `{"error": "... must be an integer"}` |
 | `404` | A `source=` that names no source (see [sources](#sources-source-and-get-apisources)). | `{"error": "unknown source"}` |
 | `400` | A request for a remote source with a parameter that is not documented for that endpoint, or a value that does not match its pattern. Nothing is sent to the source. | `{"error": "query parameter not allowed on ...: ..."}` or `{"error": "bad value for ..."}` |
 | `502` / `504` | A remote source did not answer (`504`: it timed out), or answered something that is not an Orca Board answer (a redirect, `421`, not JSON). | `{"error": "<label>: not reachable (<short reason>)"}` and similar |
@@ -58,6 +58,7 @@ Dispatch { "id", "run_id", "task_id", "status",                  // dispatch_con
            "creator_dispatch_id": str|null, "retry_of_dispatch_id": str|null, "depth": int|null,
            "agent": str|null, "model": str|null,                  // start_options.launch.effective.*, then worker_dock_facts.model
            "presence": "working"|"resting"|"prompt"|"gone"|null,  // worker_presence
+           "presence_at": str|null,                               // worker_presence.updated_at
            "dispatched_at", "completed_at", "created_at", "updated_at" }
 Gate     { "id", "run_id", "task_id", "question", "options": [any], "status", "resolution": str|null, "created_at", "resolved_at": str|null }
 Message  { "id", "run_id", "sequence": int, "type", "priority", "from_handle", "to_handle", "from": Ref, "to": Ref,
@@ -125,10 +126,56 @@ Every event of one run in time order, for the replay scrubber.
 
 Sorted by `t`, then by `seq` when present, so messages keep `messages.sequence` order.
 
+## `GET /api/profiles?run=<run_id>|active&window=<N>`
+
+Agent profiles, the slowest kinds of task, and the thresholds the page's health flags use, for one run. Read with
+aggregate SELECTs on the read-only connection and cached for 30 s per run and window.
+
+- `run` defaults to `active`.
+- `window` is the number of runs to profile (default 20, or `--threshold window=N`; at most 200, larger values are
+  clamped): the N runs created at or before `run`, `run` included. A run is compared with what came before it, never
+  with later runs. This is a count of runs, not a time span.
+
+```jsonc
+{ "generated_at": str, "run": str,
+  "window":  { "kind": "runs", "runs": int,             // the window asked for
+               "included": int,                          // runs actually in it (fewer when the database is young)
+               "from": str|null, "to": str|null },       // created_at of its oldest and newest run
+  "agents": [ Profile & { "agent": str,                  // start_options.launch.effective.agent, "unknown" when unset
+                          "run": Profile|null } ],       // the same numbers for `run` alone; most dispatches first
+  "slowest": [ { "pattern": str, "example": str|null,    // a task title with digits as "#", and one real title
+                 "dispatches": int, "failed": int, "samples": int,
+                 "median_s": int|null, "p95_s": int|null } ],   // the 10 highest P95 first
+  "baselines": { "agent":   { "<agent>":   { "samples": int, "p95_s": int } },
+                 "pattern": { "<pattern>": { "samples": int, "p95_s": int } } },  // only with enough samples
+  "history": { "earlier_runs": int,                      // runs in the window before `run`
+               "fanout_p95": int|null,                   // P95 of each earlier run's widest fan-out
+               "depth_p95": int|null,                    // P95 of each earlier run's deepest worker (dispatch_contexts.depth)
+               "heartbeat_gaps": int, "heartbeat_p95_s": int|null },  // gaps between one sender's heartbeat messages
+  "thresholds": { "stalled_s": int, "gate_wait_s": int, "retry_storm": int, "fanout_children": int,
+                  "fanout_depth": int, "long_running_min_samples": int, "long_running_percentile": 95,
+                  "window_runs": int },
+  "derived_from": { "<threshold>": "configured"|"history"|"heartbeats"|"default" } }
+Profile { "dispatches": int,         // every dispatch of the agent in the window
+          "finished": int,           // completed_at set, status completed/failed, or a settled worker state
+          "failed": int,             // dispatch_contexts.status = 'failed' or worker_dispatches.state = 'failed'
+          "failure_rate": float|null,   // failed / finished
+          "samples": int,            // finished without failing: these give the durations
+          "median_s": int|null, "p95_s": int|null }   // dispatch start (dispatched_at, else created_at) to completed_at
+```
+
+Percentiles are nearest-rank: the value at rank ceil(p/100 × n) of the sorted durations, so each one is a real
+recorded duration. A widest fan-out is the larger of the most child tasks under one parent (`tasks.parent_id`, or
+the coordinator for tasks without one) and the most workers started by one worker (`creator_dispatch_id`). How the
+thresholds are chosen: [configuration](configuration.md#health-thresholds). The health flags themselves are worked
+out by the page from the board state and these numbers, so they also follow the replay position.
+
+An unknown run id returns 404 `{"error": "unknown run"}`.
+
 ## Sources: `source=` and `GET /api/sources`
 
 A board started with `--source LABEL=URL` ([configuration](configuration.md#sources)) also answers for other board
-servers. `/api/health`, `/api/snapshot`, `/api/history` and `/api/events` take an extra parameter:
+servers. `/api/health`, `/api/snapshot`, `/api/history`, `/api/profiles` and `/api/events` take an extra parameter:
 
 - `source=<label>`: the source to read, matched case-insensitively. Without it, or with the board's own label
   (`--label`, default `This machine`), the board answers from its own database exactly as before, so older clients
@@ -140,6 +187,8 @@ servers. `/api/health`, `/api/snapshot`, `/api/history` and `/api/events` take a
   message seen (`since=`) after 1 s and 3 s. A source's new `hello` after a reopen tells the page to reload the
   snapshot. If the source stays away, the stream ends and the client reconnects as usual.
 - Sources are not transitive: the remote board is asked for its own database, never for its sources.
+- `/api/profiles` from a remote source carries that board's own thresholds (its `--threshold` settings and its
+  history), so each source is judged against its own runs.
 
 ```jsonc
 // GET /api/sources: this board's own database first, then each --source in the order given
