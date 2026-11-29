@@ -9,7 +9,7 @@ For people whose Orca runs on one machine (a workstation, a build box) and who w
 
 Both options below keep the board on `127.0.0.1` and bring your own device to it. They are also the way in for people
 who run Orca headless only (`orca serve`, no desktop app). With the Orca desktop app and workspaces on an SSH host,
-you can instead show the board inside Orca: see [Orca Board inside Orca](orca-panel.md#ssh-remote-workspaces).
+you can instead show the board inside Orca: see [Orca Board inside Orca](orca-panel.md#desktop-orca-with-workspaces-on-an-ssh-host).
 
 The board answers only requests addressed to `127.0.0.1`, `localhost` or `[::1]` with its own port, which keeps
 other web pages from reading it (see [security model](../explanation/security.md)). If your browser reaches it under
