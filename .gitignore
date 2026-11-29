@@ -44,3 +44,6 @@ node_modules/
 # Orca plugin tooling: `orca plugin types` / `dev load` write typings and shots here (repo root is the
 # plugin folder). An install hashes every committed file, so keep these out.
 .orca/
+
+# Not a secret: the health-thresholds example (examples/README.md).
+!examples/thresholds.env
