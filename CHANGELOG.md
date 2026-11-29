@@ -7,10 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-29
+
+The run rail says which runs need you, and the plugin has a page in Orca's plugin directory.
+
 - feat: the run rail groups runs by where they stand: Needs you (open gate), Needs attention (failed or blocked, nothing
   running), Running, Quiet, Stale 6h+ (open work, quiet 6 to 12 hours), Stale 12h+ and Done, newest activity first. Each run says why
   in a few words ("1 gate open", "2 failed · 40m ago", "1 worker · quiet 57m", "done 3h ago"). Stale 12h+ and Done fold
   into their heading and the choice is remembered. Logic in `runState`/`sortRuns`, tested in `orca-panel/test/logic.test.ts`.
+- plugin: a cover and four screenshots for the plugin page in Orca's directory (`cover` and `screenshots` in
+  `orca-plugin.json`, images in `docs/plugin/`, shot from the synthetic mock run).
 
 ## [0.4.0] - 2026-11-29
 
@@ -213,7 +219,8 @@ First public release.
 - Hardened systemd user unit.
 - Documentation, licence (MIT) and community files.
 
-[Unreleased]: https://github.com/ClemenceChee/orca-board/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ClemenceChee/orca-board/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/ClemenceChee/orca-board/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ClemenceChee/orca-board/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/ClemenceChee/orca-board/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ClemenceChee/orca-board/compare/v0.2.0...v0.3.0

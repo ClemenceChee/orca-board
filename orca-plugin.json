@@ -3,13 +3,39 @@
   "manifestVersion": 2,
   "id": "board-panel",
   "name": "Orca Board",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "The Orca Board inside Orca: the live task tree, workers, gates, messages and replay of orchestration runs, read from this desktop's own Orca (no server needed) and from any number of board servers, as a sidebar panel and as a .orcaboard tab.",
   "author": {
     "name": "ClemenceChee"
   },
   "repository": "https://github.com/ClemenceChee/orca-board",
   "license": "MIT",
+  "cover": {
+    "path": "docs/plugin/cover.png",
+    "alt": "Orca Board: the live task tree of an orchestration run, with the run rail, stats strip and health flags"
+  },
+  "screenshots": [
+    {
+      "path": "docs/plugin/board.png",
+      "alt": "The board: runs grouped by state on the left, the stats strip on top and the task tree with workers, gates and health flags",
+      "caption": "Live task tree, finished work folded"
+    },
+    {
+      "path": "docs/plugin/side-panel.png",
+      "alt": "The side panel of a task: its health flags (waiting on you, long-running, fan-out) and run time",
+      "caption": "Why a task needs you"
+    },
+    {
+      "path": "docs/plugin/health.png",
+      "alt": "The Health list: stalled, waiting-on-you and long-running tasks with their limits",
+      "caption": "Health flags for the whole run"
+    },
+    {
+      "path": "docs/plugin/dark.png",
+      "alt": "The board in dark mode",
+      "caption": "Dark mode"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.248"
   },
