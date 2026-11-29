@@ -31,11 +31,11 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/ClemenceChee/orca-board"
-Documentation = "https://github.com/ClemenceChee/orca-board/tree/main/docs"
-Issues = "https://github.com/ClemenceChee/orca-board/issues"
-Changelog = "https://github.com/ClemenceChee/orca-board/blob/main/CHANGELOG.md"
-Source = "https://github.com/ClemenceChee/orca-board"
+Homepage = "https://github.com/Contextum-AI/orca-board"
+Documentation = "https://github.com/Contextum-AI/orca-board/tree/main/docs"
+Issues = "https://github.com/Contextum-AI/orca-board/issues"
+Changelog = "https://github.com/Contextum-AI/orca-board/blob/main/CHANGELOG.md"
+Source = "https://github.com/Contextum-AI/orca-board"
 
 [project.scripts]
 orca-board = "orca_board.server:main"

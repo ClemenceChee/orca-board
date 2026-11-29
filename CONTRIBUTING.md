@@ -24,7 +24,7 @@ The test suite checks most of this automatically (see [architecture](docs/explan
 You need Python 3.9+ and, for the panel tests, Node.js 22 or newer. There is nothing to install.
 
 ```sh
-git clone https://github.com/ClemenceChee/orca-board && cd orca-board
+git clone https://github.com/Contextum-AI/orca-board && cd orca-board
 python3 dev/mock_api.py          # synthetic data on http://127.0.0.1:8519
 ```
 

@@ -112,7 +112,7 @@ only, which the firewall does not block.
 The same on every system (use `py` instead of `python3` on Windows):
 
 ```sh
-git clone https://github.com/ClemenceChee/orca-board
+git clone https://github.com/Contextum-AI/orca-board
 cd orca-board
 python3 server.py                 # or: python3 -m orca_board
 python3 -m unittest -v            # the test suite; needs no Orca install

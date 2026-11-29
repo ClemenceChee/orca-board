@@ -63,23 +63,23 @@ names starting with "Orca" for its own plugins). It adds:
 In Orca: **Settings → Plugins → Add plugin → From a Git URL…**, then enter
 
 ```text
-https://github.com/ClemenceChee/orca-board
+https://github.com/Contextum-AI/orca-board
 ```
 
 Orca installs the newest version tag (`vX.Y.Z`), or the default branch when there is none, pinned to its exact
-commit. To install a branch or tag, add it after `#`, for example `https://github.com/ClemenceChee/orca-board#main`.
+commit. To install a branch or tag, add it after `#`, for example `https://github.com/Contextum-AI/orca-board#main`.
 
 From a terminal, the same:
 
 ```sh
-orca plugin install ClemenceChee/orca-board@main
+orca plugin install Contextum-AI/orca-board@main
 ```
 
 These commands use `orca`, Orca's CLI on macOS and Windows and inside Orca's own terminals. On Linux, where `orca`
 can be the GNOME screen reader, use `orca-ide` instead ([Orca's install docs](https://orca.dev/docs/install)).
 
 Orca then asks you to approve the plugin (on the command line it prints `approval_required` and the command to
-re-run with `--approve <fingerprint>`). Git URL installs show as **Unverified** with the publisher `clemencechee`,
+re-run with `--approve <fingerprint>`). Git URL installs show as **Unverified** with the publisher `contextum-ai`,
 because the plugin is not listed in an Orca catalog.
 
 ### Update
@@ -87,7 +87,7 @@ because the plugin is not listed in an Orca catalog.
 Orca has no update button for a Git URL install; update from a terminal that talks to the desktop Orca:
 
 ```sh
-orca plugin update clemencechee.board-panel    # or: orca plugin update --all
+orca plugin update contextum-ai.board-panel    # or: orca plugin update --all
 ```
 
 An install from a version tag (the default) moves to the newest version tag, so it changes only when a new

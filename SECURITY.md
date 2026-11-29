@@ -15,7 +15,7 @@ Security fixes go into the latest release. Orca Board is young; please upgrade t
 Please **do not open a public issue** for a security problem.
 
 Report it privately through GitHub's private vulnerability reporting:
-<https://github.com/ClemenceChee/orca-board/security/advisories/new> (the repository's **Security** tab, then
+<https://github.com/Contextum-AI/orca-board/security/advisories/new> (the repository's **Security** tab, then
 **Report a vulnerability**).
 
 Include what you found, how to reproduce it, the version (`orca-board --version`) and the impact you see. You will get

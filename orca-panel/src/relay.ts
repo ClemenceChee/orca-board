@@ -190,7 +190,7 @@ export function resolveTarget(input: { source?: unknown; baseUrl?: unknown } | u
 }
 
 /** Where the views send people when a board server does not answer. */
-export const GUIDE_URL = 'https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md#troubleshooting'
+export const GUIDE_URL = 'https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md#troubleshooting'
 /** The one command that starts a board server on this computer (macOS, Linux and Windows). */
 export const START_COMMAND = 'uvx orca-board'
 

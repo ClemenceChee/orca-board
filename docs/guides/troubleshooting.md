@@ -17,7 +17,7 @@ board at another file with `--db PATH` or `ORCA_BOARD_DB`.
 
 Your Orca version renamed or dropped a column the board reads. `/api/health` lists them in `missing`, and the server
 warns about them at startup; the parts of the board that use them come out empty. The board is tested with Orca
-1.4.274. Please [open a bug report](https://github.com/ClemenceChee/orca-board/issues/new?template=bug_report.md)
+1.4.274. Please [open a bug report](https://github.com/Contextum-AI/orca-board/issues/new?template=bug_report.md)
 with your Orca version and the `missing` list.
 
 ## The board is empty
