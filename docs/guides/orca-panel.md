@@ -142,11 +142,6 @@ Examples:
 | `This desktop = http://127.0.0.1:8510` | A board server on this computer instead of the built-in reader (the default in 0.3.x); the server must be running |
 | `Mock = http://127.0.0.1:8519` | The synthetic mock (`python3 dev/mock_api.py`) |
 
-**Upgrading from 0.3.** The plugin never rewrites your setting. If you had saved the old default,
-`This desktop = http://127.0.0.1:8510`, it keeps reading that board server. To switch to the built-in reader,
-change the line to `This desktop = local` (or clear the setting to get the default) and stop the server if nothing
-else needs it.
-
 Every view lists the sources with a status dot: **live**, **reconnecting** or **unreachable**. An unreachable source
 shows the address it tried and where to change it, and keeps being retried; the other sources carry on. Change the
 setting and the open views start over with the new list.
@@ -154,6 +149,16 @@ setting and the open views start over with the new list.
 A board server must accept the address you reach it by: for anything other than `127.0.0.1:<port>`,
 `localhost:<port>` or `[::1]:<port>` with its own port, start it with `--allow-host <host[:port]>` (or set
 `ORCA_BOARD_ALLOWED_HOSTS`); otherwise it answers `421` ([remote access](remote-access.md)).
+
+### Updating from 0.3
+
+The plugin never rewrites your setting. If Board sources holds the 0.3 default, `This desktop = http://127.0.0.1:8510`
+(or another `http://127.0.0.1:<port>` line), the plugin keeps reading that board server, as before. When that is
+the only source and nothing has ever answered there, the setup card (or the empty board) adds one line: **Or switch Board sources to This desktop = local
+(no server needed): Settings → Plugins → Orca Board → Board sources.** It appears only when this Orca can run the
+built-in reader, never for a remote `https` source or after a fallback. To switch, open **Settings → Plugins → Orca
+Board → Board sources** and change the line to `This desktop = local` (or clear the setting to get the default); stop
+the server if nothing else needs it. Other lines, such as remote boards, stay as they are.
 
 ### When you still want a board server
 
@@ -329,8 +334,9 @@ uvx orca-board
 The same command works on macOS, Linux and Windows; it needs [uv](https://docs.astral.sh/uv/getting-started/installation/)
 (`pipx run orca-board` works too, see [install](install.md)). Keep the terminal open, or run the board as a
 [service](run-as-a-service.md) so it survives closing the terminal and restarts at logon. The board connects by
-itself as soon as the server answers; the card does not come back once the source has answered. When the built-in
-reader is available, the card also offers it: set Board sources to `This desktop = local` and no server is needed.
+itself as soon as the server answers; the card does not come back once the source has answered. When this Orca can
+run the built-in reader (not in the fallback case), the card also offers it: switch Board sources to
+`This desktop = local` and no server is needed ([updating from 0.3](#updating-from-03)).
 
 ### Error messages
 

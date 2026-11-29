@@ -52,7 +52,7 @@ function snapshotOf(source: string, run: string, lastActivity: string) {
  * A fake Orca frame over a fake worker with two sources, Desktop (s1) and Remote (s2). `down` makes a
  * source unreachable; requests, timers and intervals are recorded so the test can drive them.
  */
-function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Record<string, string>; serverSources?: Record<string, any[]> } = {}) {
+function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Record<string, string>; serverSources?: Record<string, any[]>; localAvailable?: boolean } = {}) {
   const requests: { name: string; input: any }[] = []
   const listeners = new Map<string, Set<(p: any) => void>>()
   const timers: { fn: () => void; ms: number }[] = []
@@ -63,7 +63,8 @@ function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Recor
   const address: Record<string, string> = { s1: 'http://127.0.0.1:8519', s2: 'https://board.example.ts.net' }
   const answer = (name: string, input: any): any => {
     if (name === 'board.sources') {
-      return { sources: opts.sources ?? [{ id: 's1', label: 'Desktop', address: address.s1 }, { id: 's2', label: 'Remote', address: address.s2 }] }
+      return { sources: opts.sources ?? [{ id: 's1', label: 'Desktop', address: address.s1 }, { id: 's2', label: 'Remote', address: address.s2 }],
+        ...(opts.localAvailable !== undefined ? { localAvailable: opts.localAvailable } : {}) }
     }
     if (name === 'board.get') {
       const src = input.baseUrl ? 'pinned' : input.source
@@ -589,6 +590,43 @@ test('first run: the built-in local source never shows the card; a fallback to 8
   await net.ready
   assert.equal(net.firstRun(), true)
   assert.equal(net.fallback(), reason)
+})
+
+test('0.3 hint: a saved http line that never answered, with node:sqlite here, suggests This desktop = local', async () => {
+  const hinted = async (sources: any[], localAvailable: boolean | undefined) => {
+    const f = fakeFrame({ sources, localAvailable })
+    for (const s of sources) f.down.add(s.id)
+    const net = load(f.win)
+    await net.ready
+    await assert.rejects(net.fetch('/api/snapshot?run=active&messages=500'))
+    return net.localHint()
+  }
+  const saved = [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510' }]
+  assert.equal(await hinted(saved, true), true, 'shown: the 0.3 default saved in the setting, never answered')
+  assert.equal(await hinted([{ id: 's1', label: 'Mine', address: 'http://localhost:8511' }], true), true, 'shown: any loopback http address')
+  // Not shown:
+  assert.equal(await hinted(saved, false), false, 'node:sqlite unavailable here: local cannot run')
+  assert.equal(await hinted(saved, undefined), false, 'a worker that does not say (older plugin): not offered')
+  assert.equal(await hinted([{ ...saved[0], fallback: 'node:sqlite is not available' }], true), false, 'the fallback case')
+  assert.equal(await hinted([{ id: 's1', label: 'Remote', address: 'https://board.example.ts.net' }], true), false, 'a remote https source')
+  assert.equal(await hinted([{ id: 's1', label: 'This desktop', address: 'local', kind: 'local' }], true), false, 'already local')
+  // Once the server has answered, an outage is an error, not a reason to switch.
+  const f = fakeFrame({ sources: saved, localAvailable: true })
+  const net = load(f.win)
+  await net.ready
+  await (await net.fetch('/api/snapshot?run=active&messages=500')).json()
+  f.down.add('s1')
+  await assert.rejects(net.fetch('/api/snapshot?run=active&messages=500'))
+  assert.equal(net.localHint(), false)
+  assert.equal(load({ document: fakeDocument(), fetch: () => Promise.reject(new TypeError('x')), EventSource: class {} }).localHint(), false, 'a browser')
+})
+
+test('the setup card and the empty board carry the switch line only through localHint()', () => {
+  const fn = /function showNoServer\(\) \{[\s\S]*?\n\}/.exec(html)![0]
+  assert.match(html, /const LOCAL_HINT = 'Or switch Board sources to This desktop = local \(no server needed\): Settings → Plugins → Orca Board → Board sources\.';/)
+  assert.match(fn, /const switchHint = net\.localHint && net\.localHint\(\) \? LOCAL_HINT : '';/)
+  assert.equal((fn.match(/LOCAL_HINT|This desktop = local/g) || []).length, 1, 'no other place in the card offers local')
+  assert.match(fn, /if \(switchHint\) card\.append/)
 })
 
 test('first run: not for another address, several sources, a pinned file or a browser', async () => {

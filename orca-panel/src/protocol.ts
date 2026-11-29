@@ -99,7 +99,7 @@ declare module 'orca' {
     'board.watch': { input: { run: string }; output: { watching: string } }
     /** Full board: one GET of an allowlisted endpoint (src/relay.ts), relayed as the server sent it. */
     /** The sources from the "Board sources" setting, refused entries included with their error. */
-    'board.sources': { input: Record<string, never> | undefined; output: { sources: BoardSourceInfo[] } }
+    'board.sources': { input: Record<string, never> | undefined; output: { sources: BoardSourceInfo[]; localAvailable?: boolean } }
     'board.get': {
       input: { path: string; query?: Record<string, string>; source?: string; baseUrl?: string }
       output: { status: number; text: string; more?: { id: string; chunks: number }; error?: string }

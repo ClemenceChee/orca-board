@@ -95,6 +95,7 @@ test('an existing Board sources setting with the old http default is kept as it 
   const worker = await mountWorker(main, { host })
   const sources = await worker.request('board.sources', {})
   assert.deepEqual(sources.sources.map((s) => [s.label, s.address]), [['This desktop', 'http://127.0.0.1:8510']])
+  assert.equal(sources.localAvailable, true, 'so the setup card may offer This desktop = local')
   await worker.deactivate()
 })
 
@@ -109,6 +110,7 @@ test('without node:sqlite (an older Orca) local falls back to a board server at 
     const worker = await mountWorker(main, { host })
     const sources = await worker.request('board.sources', {})
     assert.equal(sources.sources[0].address, 'http://127.0.0.1:8510')
+    assert.equal(sources.localAvailable, false, 'the setup card does not offer local')
     assert.equal((sources.sources[0] as { fallback?: string }).fallback, "node:sqlite is not available in this Orca's worker runtime (stub)")
     await worker.request('board.get', { path: '/api/health', query: {}, source: 's1' })
     assert.deepEqual(seen, ['http://127.0.0.1:8510/api/health'])

@@ -704,7 +704,7 @@ function boardTransport(win, relay) {
   const orcaPlugin = orca && typeof orca === 'object' ? orca.plugin : null;
   const inOrca = !!(orcaPlugin && typeof orcaPlugin.request === 'function' && typeof orcaPlugin.on === 'function');
   if (!inOrca && !relay) {
-    const plain = { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {}, firstRun: () => false, fallback: () => '' };
+    const plain = { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {}, firstRun: () => false, fallback: () => '', localHint: () => false };
     // One look at /api/sources: an older server (404) or one without --source stays exactly as before.
     plain.ready = (async () => {
       let list = [];
@@ -733,7 +733,7 @@ function boardTransport(win, relay) {
   const cfg = { run: null, source: null, baseUrl: null };
   const sources = [];
   const listeners = [];
-  let lastError = '', current = null;
+  let lastError = '', current = null, localAvailable = false;
   const notify = () => { for (const fn of listeners) { try { fn(); } catch (e) { console.warn(e); } } };
   const setStatus = (src, status, detail) => {
     if (src.status === status && src.detail === (detail || '')) return;
@@ -1012,7 +1012,11 @@ function boardTransport(win, relay) {
       try { label = new URL(cfg.baseUrl).host; } catch (e) { /* the worker refuses it with the reason */ }
       list = [{ id: 'file', label, address: cfg.baseUrl, pinned: true }];
     } else {
-      try { list = asArray((await plugin.request('board.sources', {})).sources); }
+      try {
+        const got = await plugin.request('board.sources', {});
+        list = asArray(got && got.sources);
+        localAvailable = !!(got && got.localAvailable === true);
+      }
       catch (e) { lastError = (e && e.message) || String(e); }
       if (cfg.source) {
         const want = cfg.source.toLowerCase();
@@ -1053,6 +1057,15 @@ function boardTransport(win, relay) {
     },
     // Why the built-in local source fell back to DEFAULT_LOCAL ('' when it did not).
     fallback: () => (sources.length === 1 && sources[0].fallback) || '',
+    // The only source is a board server on this computer (loopback http, typically a Board sources line saved
+    // with 0.3) that never answered, and this Orca can run the built-in local source: the page suggests
+    // switching to it. Not after a fallback (local cannot run here), and never for a remote https source.
+    localHint: () => {
+      if (!inOrca || !localAvailable || sources.length !== 1) return false;
+      const s = sources[0];
+      return !s.pinned && !s.fallback && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(String(s.address || ''))
+        && !s.everUp && s.fails > 0;
+    },
   };
 }
 // The board server address a `local` Board sources entry falls back to (orca-panel/src/relay.ts DEFAULT_BASE_URL).
@@ -2053,11 +2066,15 @@ function probeHealth() {
 // The board has no run to draw because the API does not answer: the reason, or in Orca, when the only source
 // is a board server on this computer that never answered, the steps to start one (or to use the built-in
 // local source instead, when this Orca can run it).
+// Offered when net.localHint() says so: a Board sources line for a server here that never answered, where the
+// plugin could read this desktop itself.
+const LOCAL_HINT = 'Or switch Board sources to This desktop = local (no server needed): Settings → Plugins → Orca Board → Board sources.';
 function showNoServer() {
   if (S.run) return;
   const box = $('#empty');
+  const switchHint = net.localHint && net.localHint() ? LOCAL_HINT : '';
   if (!(net.firstRun && net.firstRun())) {
-    box.textContent = 'Cannot reach the Orca Board API.' + (net.hint() ? ' ' + net.hint() : '');
+    box.textContent = 'Cannot reach the Orca Board API.' + (net.hint() ? ' ' + net.hint() : '') + (switchHint ? ' ' + switchHint : '');
     return;
   }
   const card = el('div', 'setup');
@@ -2077,10 +2094,7 @@ function showNoServer() {
     el('pre', null, 'uvx orca-board'),
     el('p', null, 'It needs uv (docs.astral.sh/uv); pipx run orca-board works too. Keep the terminal open, or run it as a service. '
       + 'The board connects by itself once the server answers.'));
-  if (!why) {
-    card.append(el('p', null, 'Or let the plugin read this desktop\'s runs itself, with no server: in Settings → Plugins → Orca Board → Board sources, write'),
-      el('pre', null, 'This desktop = local'));
-  }
+  if (switchHint) card.append(el('p', 'switch-local', switchHint));
   card.append(help);
   box.replaceChildren(card);
 }

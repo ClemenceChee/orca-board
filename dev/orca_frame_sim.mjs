@@ -77,6 +77,7 @@ const pushes = new Map() // frame id -> SSE response
 const local = createLocal()
 const relay = new Relay({
   fetch: routingFetch(local.reader),
+  local: { available: !!local.reader, reason: local.reason },
   sources: async () => parseSources(SOURCES, { available: !!local.reader, reason: local.reason }),
   post: (event, payload, target) => {
     const data = 'data: ' + JSON.stringify({ event, payload }) + '\n\n'
