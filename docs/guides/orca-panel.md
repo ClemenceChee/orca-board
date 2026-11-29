@@ -233,6 +233,15 @@ combine:
 - A source the server lists under an address Board sources already has (the same origin) is shown once, under the
   Board sources entry.
 - Sources are not transitive: a remote board's own sources are not followed.
+- **Copies of the same run are merged.** A desktop Orca that works through a remote runtime (an SSH host) may keep
+  its own copy of the runs that run there, so the desktop's database and the remote board list the same run ids.
+  The board lists such a run once, in an **On several sources** section of the run rail, with a badge per source
+  that has it (for example `This desktop · Build server`). It is drawn from the copy with the newest activity on a
+  source that answers (on a tie, the one listed first, the desktop's own); click a badge, in the rail or next to the
+  run's title, to switch to the other copy. Runs only one source has stay in that source's section, whose header
+  shows its label, status and run count. The same applies to a browser on the desktop's board.
+
+  ![Run rail with a section per source and a run on two sources, listed once with a badge per source](../screenshots/board-sources-1440.png)
 - The compact panel shows each Board sources entry's own database only; use the full board for a server's sources.
 
 Watch for a port clash: when the desktop board holds local `8510`, a Ports-tab forward of the remote `8510` lands on

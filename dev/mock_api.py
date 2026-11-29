@@ -6,6 +6,9 @@ SYNTHETIC data. It never opens ~/.orca/orchestration.db.
 
     python3 dev/mock_api.py            # http://127.0.0.1:8519/
     python3 dev/mock_api.py --port 8520 --name Remote   # a second board source for the Orca plugin
+    python3 dev/mock_api.py --port 8520 --name Remote --shared-runs   # shares one run id with other
+                                         # --shared-runs mocks, as a desktop Orca that keeps copies of a
+                                         # remote runtime's runs does; the board lists it once
 
 Timeline after start (so every board effect can be seen):
   every ~3 s    heartbeat / status messages from the working workers
@@ -18,6 +21,7 @@ Timeline after start (so every board effect can be seen):
 """
 
 import argparse
+import hashlib
 import json
 import os
 import socket
@@ -33,6 +37,7 @@ STATIC = os.path.join(ROOT, "orca_board", "static")
 VENDOR = os.path.join(STATIC, "vendor")
 DEFAULT_PORT = 8519
 NAME = "Mock"  # run objectives start with this; --name sets it, to tell two mocks apart
+SHARED = False  # --shared-runs: the live run has the same id and objective in every mock that sets it
 FORBIDDEN_PORT = 8510  # the real server's port; the mock never takes it
 
 LOCK = threading.Condition()
@@ -46,6 +51,19 @@ R1 = "run_7f3c9a1e2b40"
 R2 = "run_2a9d0c55e111"
 COORD_TERM = {R1: "term_00c0ffee-0000-4000-8000-00000000c001",
               R2: "term_00c0ffee-0000-4000-8000-00000000c002"}
+
+
+def set_run_ids(name, shared):
+    """Run ids per mock: the default mock keeps the fixed ids above. A named mock gets ids of its own,
+    so two sources have different runs; with --shared-runs its live run keeps the fixed id."""
+    global R1, R2, COORD_TERM
+    if name == "Mock" and not shared:
+        return
+    own = lambda n: "run_" + hashlib.sha256(("%s/%d" % (name, n)).encode("utf-8")).hexdigest()[:12]  # noqa: E731
+    r1 = R1 if shared else own(1)
+    r2 = own(2)
+    COORD_TERM = {r1: COORD_TERM[R1], r2: COORD_TERM[R2]}
+    R1, R2 = r1, r2
 
 
 def ts(offset_s=0.0):
@@ -255,7 +273,7 @@ def seed():
     add_message(R2, "heartbeat", "dispatch:ctx_d0c502", c2, "alive", created=-85000)
     add_message(R2, "worker_done", "dispatch:ctx_d0c502", c2, "Spell-check clean", created=-84100)
 
-    RUNS[R1] = {"id": R1, "objective": NAME + ": build a live board", "coordinator_handle": COORD_TERM[R1],
+    RUNS[R1] = {"id": R1, "objective": ("Shared" if SHARED else NAME) + ": build a live board", "coordinator_handle": COORD_TERM[R1],
                 "coordinator_handles": [COORD_TERM[R1], "run:" + R1], "created_at": ts(-1500), "updated_at": ts(-5)}
     add_task("task_e7a101", R1, "T1 evaluate existing tools", "completed",
              created=-1480, completed=-1100,
@@ -580,9 +598,14 @@ def main():
     ap.add_argument("--port", type=int, default=int(os.environ.get("MOCK_PORT", DEFAULT_PORT)))
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--name", default="Mock", help="prefix of the run objectives (two mocks: --name Desktop, --name Remote)")
+    ap.add_argument("--shared-runs", action="store_true",
+                    help="keep the live run's id and objective the same as other --shared-runs mocks; the other "
+                         "run gets an id of its own (without this, a mock with a --name has only ids of its own)")
     a = ap.parse_args()
-    global NAME
+    global NAME, SHARED
     NAME = a.name[:40] or "Mock"
+    SHARED = a.shared_runs
+    set_run_ids(NAME, SHARED)
     if a.port == FORBIDDEN_PORT:
         sys.exit("mock_api: port %d belongs to the real server; pick another" % FORBIDDEN_PORT)
     with socket.socket() as s:

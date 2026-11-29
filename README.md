@@ -96,8 +96,11 @@ and add it as a source of the desktop's board:
 orca-board --source "Remote=https://board.example.ts.net:8510"
 ```
 
-Open <http://127.0.0.1:8510>: the run rail lists **This machine** and **Remote**, each with a live / reconnecting /
-unreachable dot, and every run is drawn, followed and replayed from its own Orca. Your browser only talks to the
+Open <http://127.0.0.1:8510>: the run rail has a section per source (**This machine**, **Remote**) with a live /
+reconnecting / unreachable dot and a run count, and every run is drawn, followed and replayed from its own Orca. A
+desktop Orca that works through a remote runtime may keep its own copies of the remote's runs; the board merges them
+by run id and lists such a run once, under **On several sources**, with a badge per source: it is drawn from the copy
+with the newest activity, and a click on a badge switches to the other copy. Your browser only talks to the
 desktop's board, which reads the remote one with GET requests (allowlisted endpoints only). In the Orca plugin, point
 Board sources at the desktop's board alone; it shows the remote source too. Details:
 [sources](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md#sources).
