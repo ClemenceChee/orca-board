@@ -141,7 +141,9 @@ jobs:
         with:
           python-version: "3.14"
       - name: Versions
-        run: node -e "console.log(process.version, 'sqlite', require('node:sqlite').constants ? 'yes' : 'no')"; python --version
+        run: |
+          node -e "console.log(process.version, 'node:sqlite', typeof require('node:sqlite').DatabaseSync)"
+          python --version
       # A quoted glob: node --test expands it itself (Node 21+); it does not take a directory.
       - name: Node tests
         run: node --test 'orca-panel/test/**/*.test.ts'
