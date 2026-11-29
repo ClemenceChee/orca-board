@@ -15,10 +15,13 @@ const html = readFileSync(PAGE, 'utf8')
 const block = /\/\/ orca-adapter:begin\n([\s\S]*?)\/\/ orca-adapter:end/.exec(html)
 if (!block) throw new Error('orca-adapter markers not found in index.html')
 
+let guardIn: any = null
+
 /** Loads boardTransport into a fresh context, with the page helper it uses. */
 function load(win: any) {
   const ctx = vm.createContext({ URL, URLSearchParams, JSON, Map, Set, Promise, console, Date, Math, String, Object, Array, TypeError, window: win })
-  vm.runInContext('const asArray = (v) => Array.isArray(v) ? v : [];\n' + block![1] + '\nthis.boardTransport = boardTransport; this.groupRuns = groupRuns;', ctx)
+  vm.runInContext('const asArray = (v) => Array.isArray(v) ? v : [];\n' + block![1] + '\nthis.boardTransport = boardTransport; this.groupRuns = groupRuns; this.staleGuard = staleGuard;', ctx)
+  guardIn = (ctx as any).staleGuard
   const net = (ctx as any).boardTransport(win)
   // Values made in the vm context are other-realm objects; compare them as plain JSON.
   if (typeof net.sources === 'function') {
@@ -550,4 +553,72 @@ test('switching a shared run to its other copy reads that source', async () => {
   assert.deepEqual([r1.run.source_id, r2.run.source_id], ['s1', 's2'])
   const g = groupRunsOf(r2.runs, JSON.parse(JSON.stringify(net.sources())))
   assert.deepEqual(g.shared.map((m: any) => m.copies.map((r: any) => r.id)), [['s1~run_a', 's2~run_a']])
+})
+
+test('first run: the only source is the default local address and it never answered', async () => {
+  const fresh = [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510' }]
+  const f = fakeFrame({ sources: fresh })
+  f.down.add('s1')
+  const net = load(f.win)
+  await net.ready
+  // ready already asked it once (GET /api/sources), and that failed
+  assert.equal(net.sources()[0].status, 'unreachable')
+  assert.equal(net.firstRun(), true, 'the page shows the setup card, not a red error')
+  // The server starts: the card goes and never comes back, also when the server stops again.
+  f.down.delete('s1')
+  await (await net.fetch('/api/snapshot?run=active&messages=500')).json()
+  assert.equal(net.firstRun(), false)
+  f.down.add('s1')
+  await assert.rejects(net.fetch('/api/snapshot?run=active&messages=500'))
+  assert.equal(net.sources()[0].status, 'unreachable')
+  assert.equal(net.firstRun(), false, 'once reachable, an outage is an error with its cause')
+})
+
+test('first run: not for another address, several sources, a pinned file or a browser', async () => {
+  for (const sources of [
+    [{ id: 's1', label: 'Mine', address: 'http://127.0.0.1:8519' }],
+    [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510' }, { id: 's2', label: 'Remote', address: 'https://board.example.ts.net' }]
+  ]) {
+    const f = fakeFrame({ sources })
+    f.down.add('s1'); f.down.add('s2')
+    const net = load(f.win)
+    await net.ready
+    await assert.rejects(net.fetch('/api/snapshot?run=active&messages=500'))
+    assert.equal(net.firstRun(), false, JSON.stringify(sources))
+  }
+  const pinned = fakeFrame({ document: { get: async () => ({ content: { kind: 'text', text: '{"baseUrl": "http://127.0.0.1:8510"}' } }) } })
+  pinned.down.add('pinned')
+  const net = load(pinned.win)
+  await net.ready
+  await assert.rejects(net.fetch('/api/snapshot?run=active&messages=500'))
+  assert.equal(net.firstRun(), false, 'an .orcaboard file chose that address itself')
+  const browser = load({ document: fakeDocument(), fetch: () => Promise.reject(new TypeError('Failed to fetch')), EventSource: class {} })
+  assert.equal(browser.firstRun(), false)
+})
+
+test('browser streams: a quiet stream is checked with /api/health and ended when that does not answer', async () => {
+  load(fakeFrame().win)
+  const timers: { fn: () => void; ms: number; id: number }[] = []
+  let seq = 0
+  const win = {
+    setTimeout: (fn: () => void, ms: number) => (timers.push({ fn, ms, id: ++seq }), seq),
+    clearTimeout: (id: number) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1) }
+  }
+  const fire = async () => { const t = timers.shift()!; assert.equal(t.ms, 45000); t.fn(); await settle(); await settle() }
+  let healthy = true, probes = 0, stale = 0
+  const g = guardIn(win, 45000, async () => (probes++, healthy), () => stale++)
+  g.touch(); g.touch()
+  assert.equal(timers.length, 1, 'an event re-arms the one timer')
+  await fire()
+  assert.deepEqual([probes, stale, timers.length], [1, 0, 1], 'an idle run on a healthy server stays live')
+  healthy = false
+  await fire()
+  assert.deepEqual([probes, stale, timers.length], [2, 1, 0], 'no answer: the stream is ended once')
+  const t = guardIn(win, 45000, async () => { throw new TypeError('Failed to fetch') }, () => stale++)
+  await fire()
+  assert.equal(stale, 2, 'a probe that fails counts as no answer')
+  const s = guardIn(win, 45000, async () => false, () => stale++)
+  s.stop()
+  assert.equal(timers.length, 0)
+  void t
 })

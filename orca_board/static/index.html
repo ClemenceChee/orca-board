@@ -102,6 +102,7 @@ header {
 #runs .src-label { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #runs .src-state { margin-left: auto; white-space: nowrap; }
 #runs .src-err { padding: 0 8px 6px 22px; font-size: 11px; color: var(--s-failed); word-break: break-word; }
+#runs .src-err.setup { color: var(--muted); }
 #runs .src-h { margin-top: 8px; padding: 7px 8px 5px; border-top: 1px solid var(--border); font-size: 11px;
   text-transform: uppercase; letter-spacing: .05em; }
 #runs .src-h:first-child { margin-top: 0; border-top: 0; }
@@ -134,6 +135,15 @@ header {
 #legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); display: inline-block; }
 #legend i.sq { border-radius: 2px; }
 #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+/* first run in Orca: how to start a board server, instead of an error */
+#empty .setup {
+  pointer-events: auto; user-select: text; max-width: min(420px, calc(100% - 24px)); padding: 14px 16px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--border); color: var(--text); font-size: 12px; line-height: 1.45;
+}
+#empty .setup h2 { font-size: 13px; margin: 0 0 6px; }
+#empty .setup p { margin: 6px 0; color: var(--muted); }
+#empty .setup pre { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--surface2); font-family: var(--mono); font-size: 12px; }
+#empty .setup a { color: inherit; word-break: break-all; }
 
 /* stats strip: run totals across the top of the stage */
 #stats {
@@ -694,7 +704,7 @@ function boardTransport(win, relay) {
   const orcaPlugin = orca && typeof orca === 'object' ? orca.plugin : null;
   const inOrca = !!(orcaPlugin && typeof orcaPlugin.request === 'function' && typeof orcaPlugin.on === 'function');
   if (!inOrca && !relay) {
-    const plain = { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {} };
+    const plain = { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {}, firstRun: () => false };
     // One look at /api/sources: an older server (404) or one without --source stays exactly as before.
     plain.ready = (async () => {
       let list = [];
@@ -755,7 +765,7 @@ function boardTransport(win, relay) {
     win.clearTimeout(src.timer);
     src.timer = win.setTimeout(() => poll(src), ms != null ? ms : RETRY_MS[Math.min(Math.max(src.fails - 1, 0), RETRY_MS.length - 1)]);
   }
-  function markUp(src) { src.fails = 0; setStatus(src, 'live'); schedule(src, POLL_MS); if (!src.probed) expand(src); }
+  function markUp(src) { src.fails = 0; src.everUp = true; setStatus(src, 'live'); schedule(src, POLL_MS); if (!src.probed) expand(src); }
   function markDown(src, msg) { lastError = msg; src.fails++; setStatus(src, 'unreachable', msg); schedule(src); }
   function updateRuns(src, runs, inject) {
     src.runs = new Map(asArray(runs).map((r) => [String(r.id), tagRun(src, r)]));
@@ -1031,7 +1041,38 @@ function boardTransport(win, relay) {
     inOrca, fetch: relayFetch, EventSource: RelayEventSource, ready, hint: () => lastError,
     sources: () => sources.map((s) => ({ id: s.id, label: s.label, address: s.shown || s.address, status: s.status, detail: s.detail })),
     onSources: (fn) => { listeners.push(fn); },
+    // A fresh install: the only source is the plugin's default local address, and it never answered.
+    // The page then shows how to start a board server instead of a red error.
+    firstRun: () => {
+      if (!inOrca || sources.length !== 1) return false;
+      const s = sources[0];
+      return !s.pinned && s.address === DEFAULT_LOCAL && !s.everUp && s.fails > 0;
+    },
   };
+}
+// The plugin's default Board sources entry (orca-panel/src/relay.ts DEFAULT_SOURCES).
+const DEFAULT_LOCAL = 'http://127.0.0.1:8510';
+
+// A browser's EventSource cannot see the server's ": ping" comments, so a server that accepted the
+// connection and then stopped answering (a suspended job, a hung process) would look live forever.
+// After `quietMs` without an event the page asks `probe()` (GET /api/health with a time limit); if that
+// does not answer either, `onStale()` ends the stream and the page reconnects. In Orca the plugin's
+// relay watches the stream's bytes itself.
+function staleGuard(win, quietMs, probe, onStale) {
+  let timer = null, stopped = false, gen = 0;
+  const arm = () => {
+    if (stopped) return;
+    win.clearTimeout(timer);
+    const my = ++gen;
+    timer = win.setTimeout(() => {
+      Promise.resolve().then(probe).then((ok) => !!ok, () => false).then((ok) => {
+        if (stopped || my !== gen) return;
+        if (ok) arm(); else { stopped = true; onStale(); }
+      });
+    }, quietMs);
+  };
+  arm();
+  return { touch: arm, stop: () => { stopped = true; win.clearTimeout(timer); } };
 }
 
 // In a browser whose board server has sources: the same requests the plugin's worker answers in Orca
@@ -1217,7 +1258,8 @@ function renderRail() {
       el('span', 'src-state', src.status));
     h.title = (src.address || 'address refused') + (src.detail ? '\n' + src.detail : '');
     items.push(h);
-    if (src.status === 'unreachable' && src.detail) items.push(el('li', 'src-err', src.detail));
+    if (net.firstRun && net.firstRun()) items.push(el('li', 'src-err setup', 'no board server yet; see the setup steps'));
+    else if (src.status === 'unreachable' && src.detail) items.push(el('li', 'src-err', src.detail));
     for (const r of g.perSource.get(src.id)) items.push(railRun(r, curId));
   }
   if (g.shared.length) {
@@ -1993,7 +2035,41 @@ function applySnapshot(j) {
 }
 
 // ------------------------------------------------------------ networking
-let es = null, backoff = 1000, retryTimer = null, loadToken = 0;
+let es = null, backoff = 1000, retryTimer = null, loadToken = 0, guard = null, apiDown = false;
+// In a browser: a stream without an event for this long is checked with GET /api/health (staleGuard).
+const STALE_MS = 45000, PROBE_MS = 10000;
+const GUIDE_URL = 'https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md#troubleshooting';
+function probeHealth() {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(false), PROBE_MS);
+    net.fetch('/api/health', { cache: 'no-store' }).then((r) => { clearTimeout(t); resolve(!!r && r.ok); }, () => { clearTimeout(t); resolve(false); });
+  });
+}
+// The board has no run to draw because the API does not answer: the reason, or on a fresh install in
+// Orca the steps to start a board server (the wording changes once the plugin reads this desktop itself).
+function showNoServer() {
+  if (S.run) return;
+  const box = $('#empty');
+  if (!(net.firstRun && net.firstRun())) {
+    box.textContent = 'Cannot reach the Orca Board API.' + (net.hint() ? ' ' + net.hint() : '');
+    return;
+  }
+  const card = el('div', 'setup');
+  card.setAttribute('role', 'note');
+  const link = el('a', null, GUIDE_URL);
+  link.href = GUIDE_URL; link.target = '_blank'; link.rel = 'noopener noreferrer';
+  const help = el('p', null, 'Setup and troubleshooting: ');
+  help.append(link);
+  card.append(
+    el('h2', null, 'Start Orca Board on this computer'),
+    el('p', null, 'This view reads Orca\'s runs from a small board server on this computer. None answers at ' + DEFAULT_LOCAL.replace('http://', '') + ' yet.'),
+    el('p', null, 'Run this in a terminal (macOS, Linux and Windows alike):'),
+    el('pre', null, 'uvx orca-board'),
+    el('p', null, 'It needs uv (docs.astral.sh/uv); pipx run orca-board works too. Keep the terminal open, or run it as a service. '
+      + 'The board connects by itself once the server answers.'),
+    help);
+  box.replaceChildren(card);
+}
 async function loadSnapshot(runId) {
   const my = ++loadToken;
   const r = await net.fetch('/api/snapshot?run=' + encodeURIComponent(runId || 'active') + '&messages=500', { cache: 'no-store' });
@@ -2001,10 +2077,12 @@ async function loadSnapshot(runId) {
   if (!r.ok) throw new Error('snapshot HTTP ' + r.status);
   const j = await r.json();
   if (my !== loadToken) return false;
+  apiDown = false;
   applySnapshot(j);
   return true;
 }
 function disconnect() {
+  if (guard) { guard.stop(); guard = null; }
   if (es) { es.close(); es = null; }
   clearTimeout(retryTimer); retryTimer = null;
 }
@@ -2016,7 +2094,14 @@ function connect() {
   if (S.lastSeq != null) url += '&since=' + encodeURIComponent(S.lastSeq);
   const src = new net.EventSource(url);
   es = src;
+  const g = guard = net.inOrca ? null : staleGuard(window, STALE_MS, probeHealth, () => {
+    if (es !== src) return;
+    console.warn('Orca Board: no event for ' + STALE_MS / 1000 + ' s and /api/health does not answer; reconnecting');
+    src.close(); es = null; guard = null;
+    scheduleReconnect();
+  });
   const on = (name, fn) => src.addEventListener(name, (e) => {
+    if (g) g.touch();
     if (es !== src || S.mode !== 'live') return;
     let data;
     try { data = JSON.parse(e.data); } catch (err) { console.warn('bad SSE payload', name); return; }
@@ -2037,7 +2122,8 @@ function connect() {
   on('stats', (st) => { S.stats = st; S.statsAt = Date.now(); renderStats(); });
   src.onerror = () => {
     if (es !== src) return;
-    src.close(); es = null;
+    if (g) g.stop();
+    src.close(); es = null; guard = null;
     scheduleReconnect();
   };
 }
@@ -2054,6 +2140,7 @@ function scheduleReconnect() {
       connect();
     } catch (e) {
       setConn('offline');
+      apiDown = true; showNoServer();
       scheduleReconnect();
     }
   }, wait);
@@ -2071,7 +2158,7 @@ async function focusRun(id) {
   S.runId = id;
   setConn('connecting');
   try { await loadSnapshot(id); connect(); loadProfiles(); }
-  catch (e) { console.warn(e); $('#empty').textContent = 'Cannot reach the Orca Board API.' + (net.hint() ? ' ' + net.hint() : ''); scheduleReconnect(); }
+  catch (e) { console.warn(e); apiDown = true; showNoServer(); scheduleReconnect(); }
 }
 function syncUrl() {
   const p = new URLSearchParams(location.search);
@@ -2536,7 +2623,11 @@ function start() {
   checkHealth();
   focusRun(S.runId).then(() => { if (params.get('replay') === '1') startReplay(); });
 }
-net.ready.then((cfg) => { if (cfg.run) S.runId = cfg.run; net.onSources(renderRail); renderRail(); start(); });
+net.ready.then((cfg) => {
+  if (cfg.run) S.runId = cfg.run;
+  net.onSources(() => { renderRail(); if (apiDown) showNoServer(); });
+  renderRail(); start();
+});
 })();
 </script>
 </body>

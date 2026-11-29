@@ -421,6 +421,23 @@ def refused_origin_text(origin, port):
 
 
 # --------------------------------------------------------------------------------------------- HTTP
+class StreamCount:
+    """The open event streams, counted for a one-line stderr note per open and close when ORCA_BOARD_LOG
+    is set, so a report of a stream leak comes with numbers."""
+
+    def __init__(self, limit):
+        self.limit = limit
+        self.open = 0
+        self._lock = threading.Lock()
+
+    def change(self, delta, who, what):
+        with self._lock:
+            self.open += delta
+            n = self.open
+        if os.environ.get("ORCA_BOARD_LOG"):
+            sys.stderr.write("%s - event stream %s (%d of %d open)\n" % (who, what, n, self.limit))
+        return n
+
 
 class Handler(BaseHTTPRequestHandler):
     server: "BoardServer"
@@ -619,6 +636,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self._json(503, {"error": "too many event streams"},
                               (("Retry-After", "10"), ("Connection", "close")))
+        self.server.stream_count.change(1, self.address_string(), "opened, source %s" % remote.label)
         try:
             if not remote.streams.acquire(blocking=False):
                 self.close_connection = True
@@ -630,6 +648,7 @@ class Handler(BaseHTTPRequestHandler):
                 remote.streams.release()
         finally:
             self.server.sse_slots.release()
+            self.server.stream_count.change(-1, self.address_string(), "closed, source %s" % remote.label)
 
     def _wait_or_gone(self, seconds):
         """Sleep up to `seconds`, pinging the client; False when the client left or the server stops."""
@@ -749,10 +768,12 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self._json(503, {"error": "too many event streams"},
                               (("Retry-After", "10"), ("Connection", "close")))
+        self.server.stream_count.change(1, self.address_string(), "opened")
         try:
             self._stream(run_param, since)
         finally:
             self.server.sse_slots.release()
+            self.server.stream_count.change(-1, self.address_string(), "closed")
 
     def _stream(self, run_param, since):
         conn = board_sql.connect(self.server.db_path)  # this client's own connection
@@ -829,6 +850,7 @@ class BoardServer(ThreadingHTTPServer):
         self.stopping = threading.Event()
         self.redact = redact
         self.sse_slots = threading.BoundedSemaphore(max_sse)
+        self.stream_count = StreamCount(max_sse)
         self.page_csp = page_csp()
         super().__init__(addr, handler)
         self.hosts = HostPolicy(self.server_address[1], allowed_hosts)

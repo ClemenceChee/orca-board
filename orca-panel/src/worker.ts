@@ -8,7 +8,7 @@
 //   editor): board.get / board.stream.*, relayed as the server sent them (src/relay.ts).
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { BoardMessage, BoardOverview, BoardSnapshot, BoardSourceView } from './protocol'
-import { callerId, DEFAULT_BASE_URL, parseSources, Relay, RelayError, unreachable, type BoardSource, type Target } from './relay.ts'
+import { callerId, DEFAULT_BASE_URL, parseSources, Relay, RelayError, silenceWatch, silent, STREAM_SILENCE_MS, unreachable, type BoardSource, type Target } from './relay.ts'
 
 export { DEFAULT_BASE_URL }
 /** The setting that lists the board servers ("Board sources"): one `label = address` per line. */
@@ -105,7 +105,7 @@ export async function fetchSnapshot(where: Target, runId: string): Promise<Board
     if (!res.ok) return { ok: false, baseUrl: base, error: `${base} answered ${res.status}; ${where.fix}` }
     return toSnapshot(base, (await res.json()) as Json)
   } catch (err) {
-    return { ok: false, baseUrl: base, error: unreachable(where, (err as Error).message) }
+    return { ok: false, baseUrl: base, error: unreachable(where, err) }
   }
 }
 
@@ -148,17 +148,28 @@ export function sseEventNames(buffer: string): { names: string[]; rest: string }
 
 const CHANGE_EVENTS = new Set(['message', 'task', 'dispatch', 'gate', 'run'])
 
-class Watcher {
+/** What a Watcher uses from its surroundings; tests pass fakes. */
+export interface WatcherDeps {
+  fetch?: typeof fetch
+  timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }
+}
+
+/** Follows one source's /api/events for the compact panel; a change makes the panel re-read the snapshot. */
+export class Watcher {
   private abort: AbortController | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private retry: ReturnType<typeof setTimeout> | null = null
   run = ''
   private orca: OrcaWorkerApi
   private source: BoardSource
+  private fetch: typeof fetch
+  private timers: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }
 
-  constructor(orca: OrcaWorkerApi, source: BoardSource) {
+  constructor(orca: OrcaWorkerApi, source: BoardSource, deps: WatcherDeps = {}) {
     this.orca = orca
     this.source = source
+    this.fetch = deps.fetch ?? ((...args) => fetch(...args))
+    this.timers = deps.timers ?? globalThis
   }
 
   watch(run: string): void {
@@ -173,17 +184,27 @@ class Watcher {
     this.abort = abort
     const url = `${this.source.address}/api/events?run=${encodeURIComponent(this.run === 'active' ? 'all' : this.run)}`
     const source = this.source.id
+    const where = { address: this.source.address!, label: this.source.label, fix: 'change it in Settings → Plugins → Orca Board → Board sources' }
+    // No byte for STREAM_SILENCE_MS (three missed pings): end the stream and reconnect, as after an error.
+    let quiet = false
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+    const watch = silenceWatch(STREAM_SILENCE_MS, () => {
+      quiet = true
+      abort.abort()
+      reader?.cancel().catch(() => {})
+    }, this.timers)
     try {
-      const res = await fetch(url, { headers: { accept: 'text/event-stream' }, signal: abort.signal })
-      if (!res.ok || !res.body) throw new Error(`events answered ${res.status}`)
+      const res = await this.fetch(url, { headers: { accept: 'text/event-stream' }, signal: abort.signal })
+      if (!res.ok || !res.body) throw Object.assign(new Error(`events answered ${res.status}`), { answered: true })
       this.orca.panels.post('board.stream', { source, connected: true, error: null })
       attempt = 0
-      const reader = res.body.getReader()
+      reader = res.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
       for (;;) {
         const { value, done } = await reader.read()
         if (done) break
+        watch.touch()
         buffer += decoder.decode(value, { stream: true })
         const { names, rest } = sseEventNames(buffer)
         buffer = rest
@@ -191,16 +212,20 @@ class Watcher {
       }
       throw new Error('event stream ended')
     } catch (err) {
-      if (abort.signal.aborted || this.abort !== abort) return
-      this.orca.panels.post('board.stream', { source, connected: false, error: (err as Error).message })
+      if (this.abort !== abort || (abort.signal.aborted && !quiet)) return
+      const e = err as Error & { answered?: boolean }
+      const message = quiet ? silent(where) : e.answered || e.message === 'event stream ended' ? e.message : unreachable(where, err)
+      this.orca.panels.post('board.stream', { source, connected: false, error: message })
       const wait = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]
-      this.retry = setTimeout(() => void this.connect(attempt + 1), wait)
+      this.retry = this.timers.setTimeout(() => void this.connect(attempt + 1), wait)
+    } finally {
+      watch.stop()
     }
   }
 
   private changed(): void {
     if (this.timer) return
-    this.timer = setTimeout(() => {
+    this.timer = this.timers.setTimeout(() => {
       this.timer = null
       this.orca.panels.post('board.changed', { source: this.source.id, run: this.run })
     }, DEBOUNCE_MS)
@@ -209,8 +234,8 @@ class Watcher {
   stop(): void {
     this.abort?.abort()
     this.abort = null
-    if (this.timer) clearTimeout(this.timer)
-    if (this.retry) clearTimeout(this.retry)
+    if (this.timer) this.timers.clearTimeout(this.timer)
+    if (this.retry) this.timers.clearTimeout(this.retry)
     this.timer = this.retry = null
   }
 }
