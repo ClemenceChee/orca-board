@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Python 3.9 is the minimum (was 3.11), so the Python that comes with the macOS Command Line Tools runs the board;
+  CI tests 3.9 and 3.14 on Linux, macOS and Windows and 3.10 to 3.13 on Linux.
 - docs: neutral mock agent name, larger demo GIF
 
 ## [0.3.0] - 2026-11-29

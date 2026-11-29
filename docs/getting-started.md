@@ -5,7 +5,7 @@ and then point it at your own Orca.
 
 ## 1. Run the board on synthetic data
 
-You need Python 3.11 or newer and nothing else. In a clone of the repo:
+You need Python 3.9 or newer and nothing else. In a clone of the repo:
 
 ```sh
 python3 dev/mock_api.py

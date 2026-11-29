@@ -20,7 +20,7 @@ The test suite checks most of this automatically (see [architecture](docs/explan
 
 ## Development setup
 
-You need Python 3.11+ and, for the panel tests, Node.js 22 or newer. There is nothing to install.
+You need Python 3.9+ and, for the panel tests, Node.js 22 or newer. There is nothing to install.
 
 ```sh
 git clone https://github.com/ClemenceChee/orca-board && cd orca-board
@@ -63,7 +63,8 @@ column read from Orca goes into `REQUIRED_COLUMNS` and [docs/reference/data-map.
 
 ## Style
 
-- Python: standard library only, Python 3.11 compatible. No new runtime dependencies.
+- Python: standard library only, Python 3.9 compatible (no `match`, no `X | Y` unions evaluated at run time, no
+  `tomllib` or `datetime.UTC`). No new runtime dependencies.
 - Front end: plain JavaScript in `index.html`, no build step, no CDN. Render database text with `textContent`, never as
   HTML.
 - Screenshots and GIFs come from `dev/mock_api.py`, never from a real database.

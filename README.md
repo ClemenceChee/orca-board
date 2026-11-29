@@ -3,7 +3,7 @@
 **A live, read-only board of Orca agent orchestration: coordinators, workers, task lineage, message flow and decision gates.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ClemenceChee/orca-board/blob/main/LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](https://github.com/ClemenceChee/orca-board/blob/main/docs/explanation/architecture.md)
 [![CI](https://github.com/ClemenceChee/orca-board/actions/workflows/ci.yml/badge.svg)](https://github.com/ClemenceChee/orca-board/actions/workflows/ci.yml)
 
@@ -38,7 +38,7 @@ they report back, what failed and where a human decision is waiting. It reads Or
 
 ## Install
 
-You need Python 3.11+ and an Orca install that has run at least one orchestration (it creates `orchestration.db`).
+You need Python 3.9+ (the Python that comes with the macOS Command Line Tools works) and an Orca install that has run at least one orchestration (it creates `orchestration.db`).
 
 ```sh
 uvx orca-board            # one command, nothing to clone
@@ -55,6 +55,7 @@ git clone https://github.com/ClemenceChee/orca-board && cd orca-board && python3
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
+| Python | 3.9+ | 3.9+ (the Python that comes with the macOS Command Line Tools works) | 3.9+ |
 | Install | `uvx orca-board` or `pipx run orca-board` | the same | the same (or `py -m pip install orca-board`) |
 | Orca's database, found by default | `~/.orca/orchestration.db` (confirmed) | `~/.orca/` or `~/Library/Application Support/orca/` | `%USERPROFILE%\.orca\` or `%APPDATA%\orca\` (desktop app, confirmed) |
 | Run in the background | `--print-systemd-unit` (systemd) | `--print-launchd-plist` (launchd) | `--print-windows-task` (Task Scheduler) |
