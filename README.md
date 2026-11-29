@@ -107,9 +107,10 @@ Details: [architecture and the read-only guarantee](https://github.com/ClemenceC
 
 - **Server**: `uvx orca-board@latest` (uvx caches the version it ran first), `uv tool upgrade orca-board`,
   `pipx upgrade orca-board` or `pip install -U orca-board`, then restart it (or its service).
-- **Plugin**: in a terminal on the desktop, `orca-ide plugin update clemencechee.board-panel` (or `--all`). A Git URL
-  install follows version tags, so it moves when a new `vX.Y.Z` is out (`#main` follows main). Without a terminal,
-  remove the plugin and add it again from the Git URL.
+- **Plugin**: in a terminal on the desktop, `orca plugin update clemencechee.board-panel` (or `--all`). On Linux,
+  where `orca` can be the GNOME screen reader, use `orca-ide` instead. A Git URL install follows version tags, so it
+  moves when a new `vX.Y.Z` is out (`#main` follows main). Without a terminal, remove the plugin and add it again
+  from the Git URL.
 - **From 0.3**: the plugin keeps your saved Board sources. If it says `This desktop = http://127.0.0.1:8510`, change it
   to `This desktop = local` to use the built-in reader (the setup card suggests it when that server has never
   answered), and stop the local server if nothing else needs it.
