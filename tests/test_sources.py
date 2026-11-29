@@ -677,6 +677,28 @@ class EventReaderTests(unittest.TestCase):
             fake.stop()
 
 
+class MockRunIdTests(unittest.TestCase):
+    """dev/mock_api.py --shared-runs: two mocks share one run id (the merge on the page), not the other."""
+
+    def ids(self, name, shared):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("mock_api_%s_%s" % (name, shared),
+                                                      os.path.join(ROOT, "dev", "mock_api.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.set_run_ids(name, shared)
+        self.assertEqual(set(mod.COORD_TERM), {mod.R1, mod.R2})
+        return mod.R1, mod.R2
+
+    def test_shared_runs(self):
+        classic = self.ids("Mock", False)
+        self.assertEqual(classic, ("run_7f3c9a1e2b40", "run_2a9d0c55e111"), "the default mock is unchanged")
+        a, b = self.ids("Alpha", True), self.ids("Beta", True)
+        self.assertEqual(a[0], b[0], "the live run is shared")
+        self.assertNotEqual(a[1], b[1], "the other run is not")
+        self.assertTrue(set(self.ids("Alpha", False)).isdisjoint(self.ids("Beta", False)))
+
+
 # --------------------------------------------------------------------------------------------- services
 
 class PrinterTests(unittest.TestCase):

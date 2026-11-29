@@ -102,6 +102,21 @@ header {
 #runs .src-label { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #runs .src-state { margin-left: auto; white-space: nowrap; }
 #runs .src-err { padding: 0 8px 6px 22px; font-size: 11px; color: var(--s-failed); word-break: break-word; }
+#runs .src-h { margin-top: 8px; padding: 7px 8px 5px; border-top: 1px solid var(--border); font-size: 11px;
+  text-transform: uppercase; letter-spacing: .05em; }
+#runs .src-h:first-child { margin-top: 0; border-top: 0; }
+#runs .src-h .src-label { font-size: 12px; }
+#runs .src-count { color: var(--muted); white-space: nowrap; text-transform: none; letter-spacing: 0; }
+#runs .src-h.shared .src-label { color: var(--accent); }
+.src-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: -2px 0 4px 23px; font-size: 11px; }
+.src-badges .sep { color: var(--muted); }
+#runs .src-badges button, .src-badges button {
+  display: inline; width: auto; margin: 0; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; font-size: 11px; line-height: 16px; color: var(--muted);
+}
+.src-badges button.on { border-color: var(--accent); color: var(--text); font-weight: 600; }
+.src-badges.in-header { display: inline-flex; flex-wrap: nowrap; margin: 0; }
+#runSrc { flex: none; min-width: 0; }
 .cnt::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--c, var(--s-other)); }
 
 /* stage */
@@ -256,7 +271,9 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
   :root.orca-frame .rail-h { display: none; }
   :root.orca-frame #runs { display: flex; gap: 4px; padding: 4px 6px; }
   :root.orca-frame #runs li { flex: 0 0 min(220px, 70%); }
-  :root.orca-frame #runs li.src-h { flex: 0 0 auto; max-width: 70%; }
+  :root.orca-frame #runs li.src-h { flex: 0 0 auto; max-width: 70%; margin: 0; padding: 4px 8px; border-top: 0;
+    border-left: 2px solid var(--border); align-self: flex-start; text-transform: none; letter-spacing: 0; }
+  :root.orca-frame #runs li.src-h.shared { border-left-color: var(--accent); }
   :root.orca-frame #runs li.src-err { flex: 0 0 min(260px, 80%); }
   :root.orca-frame #runs button { margin: 0; }
   :root.orca-frame #stats { left: 52px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 124px; overflow-x: auto; }
@@ -282,6 +299,7 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
 <header>
   <div class="brand">Orca Board</div>
   <div id="runTitle"></div>
+  <div id="runSrc" hidden></div>
   <div class="spacer"></div>
   <span id="health" class="badge-h" hidden></span>
   <span id="conn" class="badge-h connecting" role="status" aria-live="polite"><i></i><span>connecting</span></span>
@@ -700,6 +718,8 @@ function boardTransport(win, relay) {
     // Board servers with sources of their own: asked once here (a slow one is expanded when it answers).
     alone = sources.length === 1;
     await Promise.race([Promise.all(usable().map(expand)), new Promise((r) => win.setTimeout(r, 3000))]);
+    // Every source lists its runs from the start, also when the page opens on one source's run.
+    for (const src of usable()) if (src.status === 'connecting') schedule(src, 0);
     // The setting changed: start over with the new list.
     plugin.on('board.sources.changed', () => win.location.reload());
     notify();
@@ -763,6 +783,47 @@ function serverRelay(win) {
     },
   };
 }
+
+// Runs of several sources, for the run rail. A run id that several sources have is listed once (a
+// desktop Orca that works through a remote runtime keeps its own copy of the remote's runs): its
+// copies are kept together, and the one to draw is the copy with the newest activity on a source that
+// is not unreachable (tie: the source listed first, which is the local one). Every other run stays
+// under its own source.
+function groupRuns(runs, sources) {
+  const order = new Map(sources.map((s, i) => [s.id, i]));
+  const status = new Map(sources.map((s) => [s.id, s.status]));
+  const rank = (r) => (order.has(r.source_id) ? order.get(r.source_id) : 1e9);
+  const text = (v) => (v == null ? '' : String(v));
+  const newest = (a, b) => (text(b.created_at) > text(a.created_at) ? 1 : text(b.created_at) < text(a.created_at) ? -1
+    : text(b.raw_id) > text(a.raw_id) ? 1 : text(b.raw_id) < text(a.raw_id) ? -1 : 0);
+  const byRaw = new Map();
+  for (const r of runs) {
+    if (!order.has(r.source_id)) continue;
+    const key = text(r.raw_id != null ? r.raw_id : r.id);
+    if (!byRaw.has(key)) byRaw.set(key, []);
+    byRaw.get(key).push(r);
+  }
+  const perSource = new Map(sources.map((s) => [s.id, []]));
+  const counts = new Map(sources.map((s) => [s.id, 0]));
+  const shared = [];
+  for (const copies of byRaw.values()) {
+    copies.sort((a, b) => rank(a) - rank(b));
+    for (const r of copies) counts.set(r.source_id, counts.get(r.source_id) + 1);
+    if (copies.length === 1) { perSource.get(copies[0].source_id).push(copies[0]); continue; }
+    shared.push({ run: preferredCopy(copies, status, rank), copies });
+  }
+  for (const list of perSource.values()) list.sort(newest);
+  shared.sort((a, b) => newest(a.run, b.run));
+  return { perSource, shared, counts };
+}
+function preferredCopy(copies, status, rank) {
+  const up = copies.filter((r) => status.get(r.source_id) !== 'unreachable');
+  const pool = up.length ? up : copies;
+  return pool.reduce((best, r) => {
+    const a = String(r.last_activity || ''), b = String(best.last_activity || '');
+    return a > b || (a === b && rank(r) < rank(best)) ? r : best;
+  });
+}
 // orca-adapter:end
 const net = boardTransport(window);
 
@@ -792,11 +853,26 @@ function setConn(state, waitMs) {
   }
 }
 function renderHeader() {
-  const h = $('#runTitle');
+  const h = $('#runTitle'), src = $('#runSrc');
   h.replaceChildren();
+  src.replaceChildren();
+  src.hidden = true;
   if (!S.run) return;
   h.append(el('b', null, S.run.objective || '(no objective)'), document.createTextNode('  ·  '),
     el('code', null, S.run.raw_id || S.run.id));
+  const sources = net.sources ? net.sources() : null;
+  if (!sources || S.run.source_id == null) return;
+  // Several sources: which one this run is drawn from, and the other sources that have it.
+  const raw = String(S.run.raw_id != null ? S.run.raw_id : S.run.id);
+  const copies = [...S.runs.values()].filter((r) => String(r.raw_id) === raw && r.source_id != null);
+  if (!copies.some((r) => r.id === S.run.id)) copies.push(S.run);
+  const order = new Map(sources.map((s, i) => [s.id, i]));
+  copies.sort((a, b) => (order.get(a.source_id) ?? 99) - (order.get(b.source_id) ?? 99));
+  const label = new Map(sources.map((s) => [s.id, s.label]));
+  const box = sourceBadges(copies, S.run.id, label);
+  box.classList.add('in-header');
+  src.append(box);
+  src.hidden = false;
 }
 async function checkHealth() {
   try {
@@ -818,17 +894,49 @@ function renderRail() {
   const curId = S.run ? S.run.id : null;
   const sources = net.sources ? net.sources() : null;
   if (!sources) { ul.replaceChildren(...runs.map((r) => railRun(r, curId))); return; }
-  // Several sources: runs grouped under their board source, each with its status and address.
+  // Several sources: a section per source (label, status, run count) with the runs only it has, then
+  // the runs several sources have, listed once with a badge per source.
+  const g = groupRuns(runs, sources);
   const items = [];
   for (const src of sources) {
+    const own = g.perSource.get(src.id).length, both = (g.counts.get(src.id) || 0) - own;
     const h = el('li', 'src-h ' + src.status);
-    h.append(el('i'), el('span', 'src-label', src.label), el('span', 'src-state', src.status));
+    h.append(el('i'), el('span', 'src-label', src.label),
+      el('span', 'src-count', own + (own === 1 ? ' run' : ' runs') + (both ? ' · ' + both + ' shared' : '')),
+      el('span', 'src-state', src.status));
     h.title = (src.address || 'address refused') + (src.detail ? '\n' + src.detail : '');
     items.push(h);
     if (src.status === 'unreachable' && src.detail) items.push(el('li', 'src-err', src.detail));
-    for (const r of runs) if (r.source_id === src.id) items.push(railRun(r, curId));
+    for (const r of g.perSource.get(src.id)) items.push(railRun(r, curId));
+  }
+  if (g.shared.length) {
+    const h = el('li', 'src-h shared');
+    h.append(el('span', 'src-label', 'On several sources'), el('span', 'src-count', String(g.shared.length)));
+    h.title = 'Runs with the same id on several sources (for example a desktop Orca that keeps copies of a remote '
+      + 'runtime\'s runs), listed once. Drawn from the copy with the newest activity; pick a source on the badge.';
+    items.push(h);
+    const label = new Map(sources.map((s) => [s.id, s.label]));
+    for (const m of g.shared) {
+      const mine = m.copies.find((r) => r.id === curId);
+      const li = railRun(mine || m.run, curId);
+      li.append(sourceBadges(m.copies, mine ? mine.id : m.run.id, label));
+      items.push(li);
+    }
   }
   ul.replaceChildren(...items);
+}
+// One small button per source that has this run; the copy drawn is marked. Clicking another switches.
+function sourceBadges(copies, shownId, label) {
+  const box = el('div', 'src-badges');
+  copies.forEach((r, i) => {
+    if (i) box.append(el('span', 'sep', '·'));
+    const b = el('button', 'src-badge' + (r.id === shownId ? ' on' : ''), label.get(r.source_id) || r.source_label || '?');
+    b.title = r.id === shownId ? 'Drawn from ' + b.textContent : 'Show the copy on ' + b.textContent
+      + (r.last_activity ? ' (last activity ' + fmtDT(r.last_activity) + ')' : '');
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (r.id !== (S.run && S.run.id)) focusRun(r.id); });
+    box.append(b);
+  });
+  return box;
 }
 function railRun(r, curId) {
   const li = el('li');
@@ -1252,6 +1360,7 @@ function applyRun(r) {
   if (!r || !r.id) return;
   S.runs.set(r.id, r);
   if (S.run && r.id === S.run.id) { S.run = r; headerDirty = true; }
+  else if (S.run && r.raw_id != null && r.raw_id === S.run.raw_id) headerDirty = true;  // another source's copy
   railDirty = true;
   schedule();
 }

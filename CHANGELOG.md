@@ -43,6 +43,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In the plugin, a board server that has sources is expanded into them, and a source the plugin already lists under
   the same address is not listed twice. The relay allowlist adds `/api/sources` and `source=`.
 - `--print-systemd-unit`, `--print-launchd-plist` and `--print-windows-task` carry `--source` and `--label`.
+- Runs with the same id on several sources (a desktop Orca that works through a remote runtime keeps copies of the
+  remote's runs) are listed once, under **On several sources**, with a badge per source; drawn from the copy with the
+  newest activity on a reachable source (tie: the local one), switchable from the badges in the rail and next to the
+  run title. Each source's section header shows its label, status and run count, and the selected run's source shows
+  next to its title, also in the narrow Orca sidebar.
+- `dev/mock_api.py --shared-runs`: two mocks share the live run's id, to try the merge; a mock with a `--name` now
+  has run ids of its own otherwise.
 
 ### Changed
 

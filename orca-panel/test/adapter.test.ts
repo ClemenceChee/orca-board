@@ -18,7 +18,7 @@ if (!block) throw new Error('orca-adapter markers not found in index.html')
 /** Loads boardTransport into a fresh context, with the page helper it uses. */
 function load(win: any) {
   const ctx = vm.createContext({ URL, URLSearchParams, JSON, Map, Set, Promise, console, Date, Math, String, Object, Array, TypeError, window: win })
-  vm.runInContext('const asArray = (v) => Array.isArray(v) ? v : [];\n' + block![1] + '\nthis.boardTransport = boardTransport;', ctx)
+  vm.runInContext('const asArray = (v) => Array.isArray(v) ? v : [];\n' + block![1] + '\nthis.boardTransport = boardTransport; this.groupRuns = groupRuns;', ctx)
   const net = (ctx as any).boardTransport(win)
   // Values made in the vm context are other-realm objects; compare them as plain JSON.
   if (typeof net.sources === 'function') {
@@ -477,4 +477,61 @@ test('a browser on a server with --source shows every source and routes each cal
   assert.equal(srcs()[1].status, 'unreachable')
   assert.equal(srcs()[1].detail, 'Remote: not reachable (connection refused)')
   assert.equal(srcs()[0].status, 'live', 'the other source is untouched')
+})
+
+/** groupRuns() from the page: the run rail's merge of runs that several sources have. */
+function groupRunsOf(runs: any[], sources: any[]) {
+  const ctx = vm.createContext({ URL, URLSearchParams, JSON, Map, Set, Promise, console, Date, Math, String, Object, Array, TypeError, window: {} })
+  vm.runInContext('const asArray = (v) => Array.isArray(v) ? v : [];\n' + block![1] + '\nthis.groupRuns = groupRuns;', ctx)
+  const g = (ctx as any).groupRuns(runs, sources)
+  return JSON.parse(JSON.stringify({ perSource: Object.fromEntries(g.perSource), shared: g.shared, counts: Object.fromEntries(g.counts) }))
+}
+const run = (src: string, id: string, created: string, activity: string) =>
+  ({ id: `${src}~${id}`, raw_id: id, source_id: src, source_label: src === 'b' ? 'This desktop' : 'Remote', created_at: created, last_activity: activity })
+const TWO = [{ id: 'b', label: 'This desktop', status: 'live' }, { id: 'b.1', label: 'Remote', status: 'live' }]
+
+test('a run id on two sources is listed once, with both copies; other runs stay under their source', () => {
+  const g = groupRunsOf([
+    run('b', 'run_shared', '2026-11-29 10:00:00', '2026-11-29 10:05:00'),
+    run('b.1', 'run_shared', '2026-11-29 10:00:00', '2026-11-29 10:09:00'),
+    run('b', 'run_local', '2026-11-29 09:00:00', '2026-11-29 09:10:00'),
+    run('b.1', 'run_remote', '2026-11-29 11:00:00', '2026-11-29 11:10:00'),
+    run('b.1', 'run_remote2', '2026-11-29 08:00:00', '2026-11-29 08:10:00')
+  ], TWO)
+  assert.deepEqual(g.perSource.b.map((r: any) => r.raw_id), ['run_local'])
+  assert.deepEqual(g.perSource['b.1'].map((r: any) => r.raw_id), ['run_remote', 'run_remote2'], 'newest first')
+  assert.equal(g.shared.length, 1)
+  assert.deepEqual(g.shared[0].copies.map((r: any) => r.id), ['b~run_shared', 'b.1~run_shared'], 'copies in source order')
+  assert.equal(g.shared[0].run.id, 'b.1~run_shared', 'drawn from the copy with the newest activity')
+  assert.deepEqual(g.counts, { b: 2, 'b.1': 3 })
+})
+
+test('a tie in activity draws the local copy; an unreachable source falls back to the other copy', () => {
+  const same = [run('b', 'run_x', '2026-11-29 10:00:00', '2026-11-29 10:05:00'), run('b.1', 'run_x', '2026-11-29 10:00:00', '2026-11-29 10:05:00')]
+  assert.equal(groupRunsOf(same, TWO).shared[0].run.id, 'b~run_x', 'tie: the source listed first (local)')
+  const fresher = [run('b', 'run_x', '2026-11-29 10:00:00', '2026-11-29 10:05:00'), run('b.1', 'run_x', '2026-11-29 10:00:00', '2026-11-29 10:50:00')]
+  assert.equal(groupRunsOf(fresher, TWO).shared[0].run.id, 'b.1~run_x')
+  const down = [{ ...TWO[0] }, { ...TWO[1], status: 'unreachable' }]
+  assert.equal(groupRunsOf(fresher, down).shared[0].run.id, 'b~run_x', 'the remote copy is newer but its source is down')
+  const allDown = down.map((s) => ({ ...s, status: 'unreachable' }))
+  assert.equal(groupRunsOf(fresher, allDown).shared[0].run.id, 'b.1~run_x', 'all down: the newest copy still shows')
+})
+
+test('switching a shared run to its other copy reads that source', async () => {
+  const f = fakeFrame()
+  const net = load(f.win)
+  await net.ready
+  await net.fetch('/api/snapshot?run=active&messages=500')
+  // Both fake sources have run_a: the rail lists it once; the badge switches between s1~run_a and s2~run_a.
+  const runs = [...JSON.parse(JSON.stringify(net.sources())).map((s: any) => s.id)]
+  assert.deepEqual(runs, ['s1', 's2'])
+  const before = gets(f.requests).length
+  const r1 = await (await net.fetch('/api/snapshot?run=' + encodeURIComponent('s1~run_a') + '&messages=500')).json()
+  const r2 = await (await net.fetch('/api/snapshot?run=' + encodeURIComponent('s2~run_a') + '&messages=500')).json()
+  assert.deepEqual(gets(f.requests).slice(before).map((g) => [g.source, g.query.run]), [['s1', 'run_a'], ['s2', 'run_a']])
+  assert.equal(r1.run.objective, 'Desktop run')
+  assert.equal(r2.run.objective, 'Remote run')
+  assert.deepEqual([r1.run.source_id, r2.run.source_id], ['s1', 's2'])
+  const g = groupRunsOf(r2.runs, JSON.parse(JSON.stringify(net.sources())))
+  assert.deepEqual(g.shared.map((m: any) => m.copies.map((r: any) => r.id)), [['s1~run_a', 's2~run_a']])
 })
