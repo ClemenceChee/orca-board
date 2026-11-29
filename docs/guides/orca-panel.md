@@ -157,7 +157,7 @@ Examples:
 | `This desktop = local` (the default) | This desktop's runs. Nothing to install or start |
 | `This desktop = local`<br>`Build server = https://board.example.ts.net` | This desktop's runs and an SSH host's, each under its label |
 | `This desktop = http://127.0.0.1:8510` | A board server on this computer instead of the built-in reader (the default in 0.3.x); the server must be running |
-| `Mock = http://127.0.0.1:8519` | The synthetic mock (`python3 dev/mock_api.py`) |
+| `Demo = http://127.0.0.1:8519` | The synthetic demo run (`uvx orca-board --demo --port 8519`, or `python3 dev/mock_api.py` in a clone) |
 
 Every view lists the sources with a status dot: **live**, **reconnecting** or **unreachable**. An unreachable source
 shows the address it tried and where to change it, and keeps being retried; the other sources carry on. Change the
