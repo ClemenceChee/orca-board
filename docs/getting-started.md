@@ -45,8 +45,8 @@ Escape closes it.
 
 **Ticker.** The newest events, one line each, under the replay bar.
 
-**Replay.** Press Replay to play the focused run back from its start. Drag the scrubber to jump, pick a speed up to
-60×, and press Live to return.
+**Replay.** Press Replay to play the focused run back from its start. Drag the scrubber to jump, pick a speed (1×, 10×,
+60× by default, 300× or 1800×), and press Live to return.
 
 ## 3. Point it at your Orca
 

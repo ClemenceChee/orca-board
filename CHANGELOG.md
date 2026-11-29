@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- README and getting-started: the replay scrubber offers 1× to 1800× (60× by default), not "up to 60×".
+- Synthetic mock (`dev/mock_api.py`): the T1 task, its result, the G1 gate and its message use neutral wording
+  ("T1 evaluate existing tools") instead of naming other projects.
+- Re-shot `docs/demo.gif`, the six `docs/screenshots/*.png` and `docs/assets/social-preview.png` from the updated
+  mock, at the same sizes and themes. The new replay screenshot has no overlapping cards.
+
 ## [0.1.0] - 2026-11-29
 
 First public release.
