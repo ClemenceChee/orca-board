@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-11-30
+
+The plugin is listed as Podwatch, and the repository moved to the Contextum-AI organization.
+
+- plugin: listed as **Podwatch**. Orca's plugin directory keeps display names starting with "Orca" for its own
+  plugins and refused "Orca Board". The plugin, its panels, the `.orcaboard` editor and the page header are now
+  Podwatch; hints say Settings → Plugins → Podwatch → Board sources. The package, the `orca-board` command, the
+  repository and the plugin id `board-panel` keep their names. Cover and screenshots re-shot.
+- The repository is now [Contextum-AI/orca-board](https://github.com/Contextum-AI/orca-board) (GitHub redirects the
+  old ClemenceChee URLs). The plugin installs as `contextum-ai.board-panel`; a plugin installed from the old Git URL
+  keeps `clemencechee.board-panel` until it is removed and installed again from the new URL. The macOS LaunchAgent
+  label stays `io.github.clemencechee.orca-board`, so installed services keep working.
+
 ## [0.4.3] - 2026-11-30
 
 - chore: Author shown as Contextum AI & Data Solutions GmbH, in Orca (plugin `author.name`) and on PyPI (`pyproject.toml` `authors`).
@@ -228,7 +241,8 @@ First public release.
 - Hardened systemd user unit.
 - Documentation, licence (MIT) and community files.
 
-[Unreleased]: https://github.com/ClemenceChee/orca-board/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/Contextum-AI/orca-board/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/Contextum-AI/orca-board/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/ClemenceChee/orca-board/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/ClemenceChee/orca-board/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/ClemenceChee/orca-board/compare/v0.4.0...v0.4.1
