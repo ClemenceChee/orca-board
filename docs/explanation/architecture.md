@@ -30,6 +30,9 @@ flowchart LR
 - **`server.py`** is a standard-library HTTP server. It serves the page and six JSON/SSE endpoints and contains no SQL.
 - **`sources.py`** (only with `--source`) reads other board servers for the page: the same GET endpoints, allowlisted,
   over `http.client` and `ssl`, so one board shows several Orcas while the browser talks to its own server only.
+- **`demo.py`** (only with `--demo`, and for `dev/mock_api.py`) holds a synthetic run in memory and moves it once a
+  second. `server.py` answers the same endpoints from it instead of a database, through the same HTTP, SSE, Host
+  check, CSP and redaction code.
 - **`index.html`** is the whole front end in one file: HTML, CSS and JavaScript, with d3 7.9.0 vendored in `vendor/`.
   No build step, no CDN.
 - **`orca-panel/`** is the Orca plugin ([guide](../guides/orca-panel.md)); its manifest is `orca-plugin.json`

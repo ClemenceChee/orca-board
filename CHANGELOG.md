@@ -18,6 +18,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   needed)" when this Orca can run the built-in reader. On
   an Orca whose workers lack `node:sqlite`, `local` falls back to `http://127.0.0.1:8510` and the plugin log says why.
   No new plugin capability. The Node tests run on Linux, macOS and Windows.
+- feat: `orca-board --demo` (or `ORCA_BOARD_DEMO=1`) serves a built-in synthetic run that keeps moving, so `uvx
+  orca-board --demo` shows the board without Orca. It reads no database, refuses `--db` and `--source`, shows a "demo
+  data" badge and starts over every ten minutes. The generator moved from `dev/mock_api.py` into the package
+  (`orca_board/demo.py`); the mock is now a thin wrapper that runs the real server on it, and its dispatches and
+  messages gained the `presence_at` and `body_truncated` fields of the real API.
 - refactor: the SQL moved to `orca_board/sql/*.sql` (one query per file) and the redaction patterns to `orca_board/redact.json`, so the plugin's planned local reader can use the same files; golden API answers in `tests/golden/` (regenerate with `python3 dev/make_goldens.py`). No change in behaviour.
 
 ## [0.3.1] - 2026-11-29

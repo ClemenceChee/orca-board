@@ -6,10 +6,12 @@ Implements docs/reference/api.md: /api/snapshot, /api/events (SSE), /api/history
 /api/health, /api/sources, plus static serving of index.html and /vendor/* from the package's static/ folder.
 Standard library only. All SQL lives in board_sql.py; this file has none. There is no endpoint that
 writes and no call to Orca. With --source, the same endpoints can also be answered by another board
-server (sources.py), on `source=<label>`.
+server (sources.py), on `source=<label>`. With --demo, they answer from a built-in synthetic run
+(demo.py) instead of a database.
 
     orca-board                     # serve on 127.0.0.1:${ORCA_BOARD_PORT:-8510}
     orca-board --once              # print one snapshot (active run) as JSON and exit
+    orca-board --demo              # serve a synthetic, moving run; no Orca and no database needed
     python -m orca_board ...       # the same, without the console script
     python3 server.py ...          # the same, from a clone (root shim)
 """
@@ -34,13 +36,14 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from . import __version__, board_sql, paths, redact, service, sources, thresholds, units
+from . import __version__, board_sql, demo, paths, redact, service, sources, thresholds, units
 
 # Static files are found relative to this package, never through the working directory.
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
 VENDOR = os.path.join(STATIC, "vendor")
 DEFAULT_PORT = 8510
+DEMO_ENV = "ORCA_BOARD_DEMO"
 DEFAULT_DB = "~/.orca/orchestration.db"  # Orca's default on Linux; see paths.candidates() for every OS
 POLL_SECONDS = 1.0
 PING_SECONDS = 15.0
@@ -159,7 +162,7 @@ def health(path):
 
 def source_list(server):
     """GET /api/sources: the board's own database first, then each --source, with its status."""
-    h = health(server.db_path)
+    h = server.demo.health() if server.demo else health(server.db_path)
     local = {"label": server.sources.local_label, "kind": "local",
              "status": "live" if h["ok"] else "unreachable", "error": None if h["ok"] else h.get("error"),
              "address": None}
@@ -555,13 +558,18 @@ class Handler(BaseHTTPRequestHandler):
                     raise NotFound("unknown source")
                 if remote is not None:
                     return self._relay(remote, path, q)
+            run_demo = self.server.demo
             if path == "/api/health":
-                return self._json(200, health(self.server.db_path))
+                return self._json(200, run_demo.health() if run_demo else health(self.server.db_path))
             if path == "/api/snapshot":
                 n = self._int(q.get("messages"), DEFAULT_MESSAGES, 0, MAX_MESSAGES, "messages")
+                if run_demo:
+                    return self._json(200, run_demo.snapshot(q.get("run", "active"), n))
                 with self._conn() as conn:
                     return self._json(200, snapshot(conn, q.get("run", "active"), n))
             if path == "/api/history":
+                if run_demo:
+                    return self._json(200, run_demo.history(q.get("run")))
                 with self._conn() as conn:
                     return self._json(200, history(conn, q.get("run")))
             if path == "/api/profiles":
@@ -569,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/events":
                 return self._events(q)
             return self._json(404, {"error": "not found"})
-        except NotFound as exc:
+        except (NotFound, demo.UnknownRun) as exc:
             return self._json(404, {"error": str(exc)})
         except BadRequest as exc:
             return self._json(400, {"error": str(exc)})
@@ -595,6 +603,8 @@ class Handler(BaseHTTPRequestHandler):
         srv = self.server
         window = self._int(q.get("window"), thresholds.window(srv.thresholds), 1,
                            thresholds.NAMES["window"][3], "window")
+        if srv.demo:
+            return srv.demo.profiles(q.get("run", "active"), window, srv.thresholds)
         with self._conn() as conn:
             run_id = resolve_run(conn, q.get("run", "active"))
             if run_id is None:
@@ -776,10 +786,15 @@ class Handler(BaseHTTPRequestHandler):
             self.server.stream_count.change(-1, self.address_string(), "closed")
 
     def _stream(self, run_param, since):
-        conn = board_sql.connect(self.server.db_path)  # this client's own connection
+        if self.server.demo:
+            conn = None
+            feed = self.server.demo.feed(run_param, since)  # raises UnknownRun before any header
+        else:
+            conn = board_sql.connect(self.server.db_path)  # this client's own connection
         try:
-            run_id = None if run_param == "all" else resolve_run(conn, run_param)
-            feed = ChangeFeed(conn, run_id, since)
+            if conn is not None:
+                run_id = None if run_param == "all" else resolve_run(conn, run_param)
+                feed = ChangeFeed(conn, run_id, since)
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -807,7 +822,8 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
             pass  # TimeoutError: the client stopped reading for SOCKET_TIMEOUT seconds
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
 
 class _Closing:
@@ -841,8 +857,9 @@ class BoardServer(ThreadingHTTPServer):
     allow_reuse_address = False  # set per OS in server_bind()
 
     def __init__(self, addr, db, handler=Handler, allowed_hosts=(), redact=True,
-                 max_sse=MAX_SSE_CLIENTS, board_sources=None, health_thresholds=None):
+                 max_sse=MAX_SSE_CLIENTS, board_sources=None, health_thresholds=None, demo_run=None):
         self.db_path = db
+        self.demo = demo_run  # a demo.DemoRun: the API answers from it, and `db` is never opened
         self.thresholds = dict(health_thresholds or {})
         self.profile_cache = {}
         self.profile_lock = threading.Lock()
@@ -857,6 +874,8 @@ class BoardServer(ThreadingHTTPServer):
         self._refused = set()
         self._refused_lock = threading.Lock()
         self.sources.start_probing(self.stopping)
+        if self.demo is not None:
+            self.demo.start(self.stopping)
 
     def note_refused(self, kind, value):
         """One stderr line the first time each unknown Host or Origin is refused (at most 100 kept)."""
@@ -1000,15 +1019,16 @@ def print_once(conn, run_param, redacted=True):
     return 0
 
 
-def serve(path, port, host=HOST, allowed_hosts=(), redacted=True, board_sources=None, health_thresholds=None):
-    """Serve the board until interrupted. Returns the exit status."""
+def serve(path, port, host=HOST, allowed_hosts=(), redacted=True, board_sources=None, health_thresholds=None,
+          demo_run=None):
+    """Serve the board until interrupted. Returns the exit status. With `demo_run`, `path` is not used."""
     if port_in_use(host, port):
         sys.stderr.write("orca-board: port %d on %s is already in use; use --port or set "
                          "ORCA_BOARD_PORT to a free port\n" % (port, host))
         return 2
     try:
         httpd = BoardServer((host, port), path, allowed_hosts=allowed_hosts, redact=redacted,
-                            board_sources=board_sources, health_thresholds=health_thresholds)
+                            board_sources=board_sources, health_thresholds=health_thresholds, demo_run=demo_run)
     except OSError as exc:
         codes = {exc.errno, getattr(exc, "winerror", None)}
         if codes & ADDR_IN_USE:
@@ -1019,7 +1039,10 @@ def serve(path, port, host=HOST, allowed_hosts=(), redacted=True, board_sources=
                              "use --port\n" % (port, host))
             return 2
         raise
-    sys.stderr.write("orca-board: serving http://%s:%d/ (db %s, read-only)\n" % (host, port, path))
+    if demo_run is not None:
+        sys.stderr.write("orca-board: serving http://%s:%d/ (synthetic data, no database)\n" % (host, port))
+    else:
+        sys.stderr.write("orca-board: serving http://%s:%d/ (db %s, read-only)\n" % (host, port, path))
     if allowed_hosts:
         sys.stderr.write("orca-board: also answering Host: %s\n" % ", ".join(allowed_hosts))
     if httpd.sources.remotes:
@@ -1050,6 +1073,9 @@ def build_parser():
     ap.add_argument("--db", default=None,
                     help="path to orchestration.db (default: $ORCA_BOARD_DB, else the first that "
                          "exists of: %s)" % ", ".join(paths.candidates()).replace("%", "%%"))
+    ap.add_argument("--demo", action="store_true",
+                    help="serve a built-in synthetic run that keeps moving, to try the board without Orca; reads "
+                         "no database (also $%s=1); not with --db or --source" % DEMO_ENV)
     ap.add_argument("--once", action="store_true", help="print one snapshot as JSON and exit")
     ap.add_argument("--run", default="active", help="run id for --once (default: active)")
     services = ap.add_mutually_exclusive_group()
@@ -1081,10 +1107,59 @@ def build_parser():
     return ap
 
 
+def demo_from_env():
+    return os.environ.get(DEMO_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def main_demo(args):
+    """`--demo` (or ORCA_BOARD_DEMO=1): the board on a built-in synthetic run. No database is looked
+    for or opened, and no other source is read; $ORCA_BOARD_DB and $ORCA_BOARD_SOURCES are ignored."""
+    clash = [flag for flag, given in (("--db", args.db), ("--source", args.source),
+                                      ("--print-systemd-unit", args.print_systemd_unit),
+                                      ("--print-launchd-plist", args.print_launchd_plist),
+                                      ("--print-windows-task", args.print_windows_task)) if given]
+    if clash:
+        sys.stderr.write("orca-board: --demo serves synthetic data only and reads no database or source; "
+                         "it cannot be combined with %s. Drop %s, or start without --demo (and unset %s) "
+                         "to read Orca.\n" % (", ".join(clash), "it" if len(clash) == 1 else "them", DEMO_ENV))
+        return 2
+    try:
+        port = args.port if args.port is not None else port_from_env()
+    except ValueError:
+        sys.stderr.write("orca-board: ORCA_BOARD_PORT must be an integer\n")
+        return 2
+    if not 0 < port < 65536:
+        sys.stderr.write("orca-board: port must be between 1 and 65535\n")
+        return 2
+    try:
+        allowed = parse_allowed_hosts([os.environ.get(ALLOWED_HOSTS_ENV, "")] + args.allow_host)
+        label = sources.parse_label(args.label if args.label is not None else "Demo")
+        limits = thresholds.parse([os.environ.get(thresholds.ENV, "")] + args.threshold)
+    except ValueError as exc:
+        sys.stderr.write("orca-board: %s\n" % exc)
+        return 2
+    run = demo.DemoRun("Demo")
+    if args.once:
+        _reconfigure(sys.stdout, encoding="utf-8")
+        try:
+            snap = run.snapshot(args.run)
+        except demo.UnknownRun as exc:
+            sys.stderr.write("orca-board: %s: %s\n" % (exc, args.run))
+            return 1
+        sys.stdout.write(json.dumps(redact.scrub(snap) if not args.no_redact else snap,
+                                    ensure_ascii=False, indent=1) + "\n")
+        return 0
+    return serve(None, port, allowed_hosts=allowed, redacted=not args.no_redact,
+                 board_sources=sources.Sources(label, []), health_thresholds=limits, demo_run=run)
+
+
 def main(argv=None):
     """Entry point of the `orca-board` command, `python -m orca_board` and the root server.py."""
     _usable_stdio()
     args = build_parser().parse_args(argv)
+    printers = args.print_systemd_unit or args.print_launchd_plist or args.print_windows_task
+    if args.demo or (demo_from_env() and not printers):
+        return main_demo(args)
     path = os.path.expanduser(args.db) if args.db else db_path()
     explicit = bool(args.db or os.environ.get("ORCA_BOARD_DB"))
     try:

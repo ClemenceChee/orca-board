@@ -85,6 +85,8 @@ jobs:
           python -m zipfile -l dist/*.whl
           # The SQL and redaction data files are package data: the board cannot start without them.
           python -m zipfile -l dist/*.whl | grep -F orca_board/redact.json
+          # The synthetic run of `orca-board --demo` ships in the wheel (it used to live in dev/ only).
+          python -m zipfile -l dist/*.whl | grep -F orca_board/demo.py
           test "$(python -m zipfile -l dist/*.whl | grep -c 'orca_board/sql/.*\.sql')" -eq "$(ls orca_board/sql/*.sql | wc -l)"
       # Install into a fresh venv outside the checkout, so nothing is imported from the source tree.
       - name: Install the wheel in a fresh venv and run it
@@ -109,6 +111,20 @@ jobs:
             if curl -fsS http://127.0.0.1:8519/api/health; then ok=1; break; fi
             sleep 0.2
           done
+          kill "$pid" || true
+          test "${ok:-}" = 1
+      # `uvx orca-board --demo`: the installed wheel serves its synthetic run with no database at all.
+      - name: Serve --demo and fetch /api/health
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
+          cd "$RUNNER_TEMP"
+          "$BIN/orca-board" --demo --port 8523 &
+          pid=$!
+          for i in $(seq 1 50); do
+            if curl -fsS http://127.0.0.1:8523/api/health | tee health.json | grep -F '"demo": true'; then ok=1; break; fi
+            sleep 0.2
+          done
+          curl -fsS http://127.0.0.1:8523/api/snapshot | head -c 200; echo
           kill "$pid" || true
           test "${ok:-}" = 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

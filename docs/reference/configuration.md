@@ -5,7 +5,7 @@ For anyone running the board with non-default settings. Command-line flags take 
 ## Command line
 
 ```text
-orca-board [--port PORT] [--db PATH] [--allow-host HOST]... [--no-redact]
+orca-board [--port PORT] [--db PATH] [--demo] [--allow-host HOST]... [--no-redact]
            [--source LABEL=URL]... [--label LABEL]
            [--once [--run RUN_ID]] [--version]
            [--print-systemd-unit | --print-launchd-plist | --print-windows-task]
@@ -17,6 +17,7 @@ From a clone, `python3 server.py` takes the same flags.
 |---|---|
 | `--port PORT` | Port to listen on. Default `8510`. Example: `orca-board --port 8511`. |
 | `--db PATH` | Orca database to read. Default: the first that exists of Orca's data folders for your OS, `~/.orca/orchestration.db` first; see [where the board looks](../guides/install.md#where-the-board-looks-for-orcas-database). |
+| `--demo` | Serve a built-in synthetic run that keeps moving (tasks dispatch and finish, a failure and a retry, gates open and resolve, messages, health flags), to try the board without Orca. No database is looked for or opened, `ORCA_BOARD_DB` and `ORCA_BOARD_SOURCES` are ignored, and the page shows a **demo data** badge. The run starts over every ten minutes. Same port, Host check, CSP and redaction as usual; if a board already runs on 8510, add `--port 8519`. Cannot be combined with `--db`, `--source` or a `--print-…` flag (exit status `2`). With `--once`, prints a snapshot of the synthetic run. |
 | `--once` | Print one snapshot of the active run as JSON (the `/api/snapshot` shape) and exit. |
 | `--run RUN_ID` | With `--once`: the run to print instead of the active one. |
 | `--allow-host HOST` | Also answer requests whose `Host` header is `HOST`. Repeatable. `name:port` allows that port only; a bare `name` allows any port. Use it when the browser reaches the board under another name or port, for example an SSH tunnel on local port 8511 (`--allow-host localhost:8511 --allow-host 127.0.0.1:8511`) or a VPN name. No schemes, paths or wildcards. See [host check](#host-check). |
@@ -37,6 +38,7 @@ The three printers only print: they write no file and register nothing. Only one
 |---|---|---|
 | `ORCA_BOARD_PORT` | `8510` | Port to listen on. |
 | `ORCA_BOARD_DB` | Orca's data folder, see `--db` | Database to read. |
+| `ORCA_BOARD_DEMO` | unset | `1` (or `true`, `yes`, `on`) does what `--demo` does. Ignored by the `--print-…` flags. |
 | `ORCA_BOARD_LOG` | unset | `1` logs each request to stderr, and one line per event stream opened or closed with the number open (`event stream opened (3 of 16 open)`). |
 | `ORCA_BOARD_ALLOWED_HOSTS` | unset | Comma-separated extra hosts, as for `--allow-host`; both are combined. Example: `ORCA_BOARD_ALLOWED_HOSTS=board.example,localhost:8511`. |
 | `ORCA_BOARD_SOURCES` | unset | `LABEL=URL` entries separated by commas or new lines, as for `--source`; both are combined. Example: `ORCA_BOARD_SOURCES=Remote=https://board.example.ts.net`. |
@@ -135,7 +137,7 @@ changed. `--no-redact` turns it off. The patterns are in `orca_board/redact.json
 |---|---|
 | `0` | Clean shutdown (Ctrl+C, or SIGTERM from a service manager), or `--once`, `--version` or a `--print-…` flag succeeded. |
 | `1` | The database does not exist (without `--db`, the message lists every place the board looked) or cannot be read. |
-| `2` | The port is already in use, the OS does not let the board use it (for example a port Windows reserved), or a flag or variable has an invalid value (such as a bad `--allow-host`, `--source`, `--label` or `--threshold`). |
+| `2` | The port is already in use, the OS does not let the board use it (for example a port Windows reserved), or a flag or variable has an invalid value (such as a bad `--allow-host`, `--source`, `--label` or `--threshold`), or `--demo` was combined with `--db`, `--source` or a `--print-…` flag. |
 
 ## Startup checks
 
