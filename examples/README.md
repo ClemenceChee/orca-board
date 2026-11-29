@@ -7,7 +7,7 @@ changes. Replace the placeholders (`board.example.ts.net`, `run_0123456789ab`, `
 |---|---|---|
 | [`board.orcaboard`](board.orcaboard) | The Orca plugin: the board as a main-area tab, every source, newest active run | Copy into any workspace and open it in Orca |
 | [`pinned-run.orcaboard`](pinned-run.orcaboard) | The Orca plugin: a tab pinned to one run on one source | Put a run id from the run rail in `run`, a Board sources label in `source` |
-| [`board-sources.txt`](board-sources.txt) | The plugin's **Board sources** setting: this desktop only, desktop plus a remote server, a local server (opt-in), the demo run | Paste one block into Settings → Plugins → Orca Board → Board sources |
+| [`board-sources.txt`](board-sources.txt) | The plugin's **Board sources** setting: this desktop only, desktop plus a remote server, a local server (opt-in), the demo run | Paste one block into Settings → Plugins → Podwatch → Board sources |
 | [`thresholds.env`](thresholds.env) | The board server's health thresholds, every key with its default, and the matching `--threshold` line | Keep the lines you change; export it or use it as a systemd `EnvironmentFile=` |
 | [`remote-server.md`](remote-server.md) | A board on a remote `orca serve` host over HTTPS on your VPN or proxy (`--allow-host`), and the desktop side | Follow the steps |
 | [`service/`](service/) | What `--print-systemd-unit`, `--print-launchd-plist` and `--print-windows-task` print, with a `--source` | Read them, then print your own |

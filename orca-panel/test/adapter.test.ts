@@ -68,7 +68,7 @@ function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Recor
     }
     if (name === 'board.get') {
       const src = input.baseUrl ? 'pinned' : input.source
-      if (down.has(src)) return { status: 0, text: '', error: `board server not reachable at ${address[src]} (fetch failed). Check that Orca Board runs there, or change it in Settings → Plugins → Orca Board → Board sources.` }
+      if (down.has(src)) return { status: 0, text: '', error: `board server not reachable at ${address[src]} (fetch failed). Check that Orca Board runs there, or change it in Settings → Plugins → Podwatch → Board sources.` }
       const who = label[src] ?? 'Pinned'
       if (input.path === '/api/sources') {
         const list = opts.serverSources?.[src]
@@ -623,7 +623,7 @@ test('0.3 hint: a saved http line that never answered, with node:sqlite here, su
 
 test('the setup card and the empty board carry the switch line only through localHint()', () => {
   const fn = /function showNoServer\(\) \{[\s\S]*?\n\}/.exec(html)![0]
-  assert.match(html, /const LOCAL_HINT = 'Or switch Board sources to This desktop = local \(no server needed\): Settings → Plugins → Orca Board → Board sources\.';/)
+  assert.match(html, /const LOCAL_HINT = 'Or switch Board sources to This desktop = local \(no server needed\): Settings → Plugins → Podwatch → Board sources\.';/)
   assert.match(fn, /const switchHint = net\.localHint && net\.localHint\(\) \? LOCAL_HINT : '';/)
   assert.equal((fn.match(/LOCAL_HINT|This desktop = local/g) || []).length, 1, 'no other place in the card offers local')
   assert.match(fn, /if \(switchHint\) card\.append/)

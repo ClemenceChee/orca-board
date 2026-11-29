@@ -17,7 +17,7 @@ const snapshot = {
 const overview = {
   sources: [
     { id: 's1', label: 'Desktop', address: 'http://127.0.0.1:8519', snapshot },
-    { id: 's2', label: 'Remote', address: 'https://board.example.ts.net', snapshot: { ok: false, baseUrl: 'https://board.example.ts.net', error: 'board server not reachable at https://board.example.ts.net (fetch failed). Check that Orca Board runs there, or change it in Settings → Plugins → Orca Board → Board sources.' } }
+    { id: 's2', label: 'Remote', address: 'https://board.example.ts.net', snapshot: { ok: false, baseUrl: 'https://board.example.ts.net', error: 'board server not reachable at https://board.example.ts.net (fetch failed). Check that Orca Board runs there, or change it in Settings → Plugins → Podwatch → Board sources.' } }
   ]
 }
 
@@ -48,6 +48,6 @@ test('shows the address and where to change it when every source is down', async
   })
   const view = await mount(panel, { host })
   assert.ok(view.find({ text: 'Retry' }))
-  assert.ok(view.find({ text: 'Change the addresses in Settings → Plugins → Orca Board → Board sources.' }))
+  assert.ok(view.find({ text: 'Change the addresses in Settings → Plugins → Podwatch → Board sources.' }))
   await view.unmount()
 })

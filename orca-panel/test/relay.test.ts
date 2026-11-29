@@ -127,7 +127,7 @@ test('the Board sources setting: label = address per line, refused entries kept 
     ['s4', 'Bad', null],
     ['s5', 'Build server (2)', 'http://127.0.0.1:8511']
   ])
-  assert.match(list[3].error!, /not allowed: "http:\/\/10\.0\.0\.5:8510".*Settings → Plugins → Orca Board → Board sources/)
+  assert.match(list[3].error!, /not allowed: "http:\/\/10\.0\.0\.5:8510".*Settings → Plugins → Podwatch → Board sources/)
   assert.deepEqual(parseSources('A = http://127.0.0.1:8519, B = http://127.0.0.1:8520').map((s) => s.label), ['A', 'B'])
   assert.equal(parseSources(Array.from({ length: 12 }, (_, i) => `S${i} = http://127.0.0.1:${9000 + i}`).join('\n')).length, 8)
 })
@@ -213,7 +213,7 @@ test('an unreachable server answers status 0 with the address, not an exception'
   const a = await relay.get({ path: '/api/health' })
   assert.equal(a.status, 0)
   assert.match(a.error!, /not reachable at http:\/\/127\.0\.0\.1:8519 \(fetch failed\)/)
-  assert.match(a.error!, /Settings → Plugins → Orca Board → Board sources/, 'says where to change the address')
+  assert.match(a.error!, /Settings → Plugins → Podwatch → Board sources/, 'says where to change the address')
   const pinned = await relay.get({ path: '/api/health', baseUrl: 'http://127.0.0.1:8520' })
   assert.match(pinned.error!, /8520.*baseUrl in this \.orcaboard file/)
 })
@@ -420,7 +420,7 @@ test('the error text is keyed on the cause and says what to do', async () => {
   const local = relayWith(async () => { throw refused() })
   const a = await local.relay.get({ path: '/api/health' })
   assert.equal(a.status, 0)
-  assert.equal(a.error, `Orca Board is not running at 127.0.0.1:8519 (nothing accepts connections there). Start it with \`uvx orca-board\` in a terminal, or change it in Settings → Plugins → Orca Board → Board sources. Help: ${GUIDE_URL}`)
+  assert.equal(a.error, `Orca Board is not running at 127.0.0.1:8519 (nothing accepts connections there). Start it with \`uvx orca-board\` in a terminal, or change it in Settings → Plugins → Podwatch → Board sources. Help: ${GUIDE_URL}`)
 
   const slow = relayWith(async () => { throw timedOut() })
   const b = await slow.relay.get({ path: '/api/health' })

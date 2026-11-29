@@ -47,7 +47,7 @@ then `--allow-host 127.0.0.1:8511` on the remote board and `http://127.0.0.1:851
 
 ## On the desktop
 
-**Orca desktop app.** Add the remote board to **Settings → Plugins → Orca Board → Board sources**, next to this
+**Orca desktop app.** Add the remote board to **Settings → Plugins → Podwatch → Board sources**, next to this
 desktop's own runs (block 2 of [board-sources.txt](board-sources.txt)):
 
 ```text
