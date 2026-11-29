@@ -62,10 +62,6 @@ https://github.com/ClemenceChee/orca-board
 Orca installs the newest version tag (`vX.Y.Z`), or the default branch when there is none, pinned to its exact
 commit. To install a branch or tag, add it after `#`, for example `https://github.com/ClemenceChee/orca-board#main`.
 
-> [!IMPORTANT]
-> Release `v0.1.0` predates the plugin's manifest at the repository root, so while it is the newest tag, a plain Git
-> URL install finds no plugin. Until the next release, install `https://github.com/ClemenceChee/orca-board#main`.
-
 From a terminal, the same:
 
 ```sh

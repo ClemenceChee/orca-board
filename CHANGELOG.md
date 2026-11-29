@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
+The full board inside Orca, installable from the repository's Git URL, and one board for several Orcas.
+
+- The Orca plugin shows the full board as a right-sidebar panel and as a tab for `.orcaboard` files, next to the
+  compact panel, and installs from the Git URL `https://github.com/ClemenceChee/orca-board` (manifest now at the
+  repository root).
+- The plugin's **Board sources** setting shows several board servers at once, grouped by source in the run rail.
+- `orca-board --source LABEL=URL` and `--label` give one board for several Orcas; runs that several sources share
+  are merged by run id and shown with a badge per source.
+- The Windows desktop app's database location, `%APPDATA%\orca`, is confirmed on a real install.
+- The replay text now says 1× to 1800× (60× by default); the mock uses neutral wording and the screenshots, demo
+  and social preview are re-shot from it.
+
 ### Added
 
 - The full board inside Orca: the Orca plugin now shows the board page itself (task tree, dependency edges, message
@@ -66,7 +80,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (found without `--db`); docs and README say so. macOS stays unconfirmed.
 - `docs/guides/orca-panel.md` rewritten: install from the Git URL or a folder, the `--approve <fingerprint>` flow, the
   three views, SSH-remote workspaces, and the browser route for Orca headless users.
-
 - README and getting-started: the replay scrubber offers 1× to 1800× (60× by default), not "up to 60×".
 - Synthetic mock (`dev/mock_api.py`): the T1 task, its result, the G1 gate and its message use neutral wording
   ("T1 evaluate existing tools") instead of naming other projects.
@@ -95,5 +108,6 @@ First public release.
 - Hardened systemd user unit.
 - Documentation, licence (MIT) and community files.
 
-[Unreleased]: https://github.com/ClemenceChee/orca-board/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ClemenceChee/orca-board/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ClemenceChee/orca-board/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ClemenceChee/orca-board/releases/tag/v0.1.0
