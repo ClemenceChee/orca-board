@@ -77,7 +77,7 @@ Other port: `orca-board --port 8511`. Other database: `orca-board --db PATH`.
 The board is one page with two ways in:
 
 - **Orca desktop app**: install the plugin from **Settings → Plugins → Install plugin → Git URL** with
-  `https://github.com/ClemenceChee/orca-board#main`. It adds the board as a right-sidebar panel, a compact panel,
+  `https://github.com/ClemenceChee/orca-board`. It adds the board as a right-sidebar panel, a compact panel,
   and an editor for `.orcaboard` files (create `board.orcaboard` in any workspace and open it to get the board as a
   tab). Its **Board sources** setting lists the board servers to show, for example this desktop's and a remote
   host's on your VPN; each must be running. See the
