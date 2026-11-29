@@ -103,7 +103,7 @@ declare module 'orca' {
     'board.get.chunk': { input: { id: string; index: number }; output: { text: string } }
     /** Full board: follow GET /api/events; events arrive as board.sse for this stream id. */
     'board.stream.open': {
-      input: { stream: string; run?: string; since?: string; source?: string; baseUrl?: string }
+      input: { stream: string; run?: string; since?: string; source?: string; boardSource?: string; baseUrl?: string }
       output: { stream: string }
     }
     'board.stream.keep': { input: { stream: string }; output: { alive: boolean } }

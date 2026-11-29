@@ -21,7 +21,9 @@ flowchart LR
 
 - **`board_sql.py`** holds every SQL statement and the `REQUIRED_COLUMNS` list. It opens connections and turns rows
   into the API's objects.
-- **`server.py`** is a standard-library HTTP server. It serves the page and four JSON/SSE endpoints and contains no SQL.
+- **`server.py`** is a standard-library HTTP server. It serves the page and five JSON/SSE endpoints and contains no SQL.
+- **`sources.py`** (only with `--source`) reads other board servers for the page: the same GET endpoints, allowlisted,
+  over `http.client` and `ssl`, so one board shows several Orcas while the browser talks to its own server only.
 - **`index.html`** is the whole front end in one file: HTML, CSS and JavaScript, with d3 7.9.0 vendored in `vendor/`.
   No build step, no CDN.
 - **`orca-panel/`** is an optional Orca plugin ([guide](../guides/orca-panel.md)); its manifest is `orca-plugin.json`

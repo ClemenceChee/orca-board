@@ -6,6 +6,7 @@ For anyone running the board with non-default settings. Command-line flags take 
 
 ```text
 orca-board [--port PORT] [--db PATH] [--allow-host HOST]... [--no-redact]
+           [--source LABEL=URL]... [--label LABEL]
            [--once [--run RUN_ID]] [--version]
            [--print-systemd-unit | --print-launchd-plist | --print-windows-task]
 ```
@@ -19,6 +20,8 @@ From a clone, `python3 server.py` takes the same flags.
 | `--once` | Print one snapshot of the active run as JSON (the `/api/snapshot` shape) and exit. |
 | `--run RUN_ID` | With `--once`: the run to print instead of the active one. |
 | `--allow-host HOST` | Also answer requests whose `Host` header is `HOST`. Repeatable. `name:port` allows that port only; a bare `name` allows any port. Use it when the browser reaches the board under another name or port, for example an SSH tunnel on local port 8511 (`--allow-host localhost:8511 --allow-host 127.0.0.1:8511`) or a VPN name. No schemes, paths or wildcards. See [host check](#host-check). |
+| `--source LABEL=URL` | Also show another orca-board server, for example a remote Orca host's board: `--source "Remote=https://board.example.ts.net"`. Repeatable, at most 8. See [sources](#sources). |
+| `--label LABEL` | The name of this board's own database next to its sources. Default `This machine`. |
 | `--no-redact` | Send secrets found in Orca data (tokens, keys, passwords) as they are, instead of masking them. Prints a warning at startup. See [redaction](#redaction). |
 | `--version` | Print the version and exit. |
 | `--print-systemd-unit` | Linux: print a systemd user unit for this install and exit. See [run as a service](../guides/run-as-a-service.md). |
@@ -35,6 +38,8 @@ The three printers only print: they write no file and register nothing. Only one
 | `ORCA_BOARD_DB` | Orca's data folder, see `--db` | Database to read. |
 | `ORCA_BOARD_LOG` | unset | `1` logs each request to stderr. |
 | `ORCA_BOARD_ALLOWED_HOSTS` | unset | Comma-separated extra hosts, as for `--allow-host`; both are combined. Example: `ORCA_BOARD_ALLOWED_HOSTS=board.example,localhost:8511`. |
+| `ORCA_BOARD_SOURCES` | unset | `LABEL=URL` entries separated by commas or new lines, as for `--source`; both are combined. Example: `ORCA_BOARD_SOURCES=Remote=https://board.example.ts.net`. |
+| `ORCA_BOARD_LABEL` | `This machine` | As `--label`; the flag wins. |
 
 ## Bind address
 
@@ -53,6 +58,29 @@ from one of the same hosts, or they get `403`. The board sends no CORS headers, 
 If you reach the board through a tunnel on another local port, or through a proxy under another name, add that
 host with `--allow-host` or `ORCA_BOARD_ALLOWED_HOSTS`. More: [security model](../explanation/security.md).
 
+## Sources
+
+`--source LABEL=URL` makes this board show another board server's runs next to its own: one board for several Orcas,
+for example the desktop's Orca and a remote `orca serve` host. The page lists every source in the run rail, and the
+API takes `source=<label>` ([API](api.md#sources-source-and-get-apisources)). The browser only ever talks to this
+board; this board reads the source.
+
+- **URL**: `http://127.0.0.1:<port>` (or `localhost`, `[::1]`) on any port, for a board on this machine or an SSH
+  tunnel, or `https://<host name>[:port]` for a board behind a VPN name or a reverse proxy with a certificate. No
+  path, query, fragment or user name, no IP address for `https`, and no plain `http` to another machine. The
+  certificate is checked as usual (system trust store).
+- **LABEL**: 1 to 40 letters, digits, spaces, `_`, `.` or `-`; unique (case-insensitive), and not the same as
+  `--label`. A source may not point at this board's own port.
+- The remote board must answer this board's requests: they carry `Host: <the URL's host>`, so a board reached by a
+  VPN name needs `--allow-host <that name>` there, as it does for a browser ([host check](#host-check)). A board
+  that refuses gives the error "refused the Host header (421)".
+- Anything else is refused at startup with a one-line reason and exit status `2`.
+
+```sh
+orca-board --source "Remote=https://board.example.ts.net:8510"
+orca-board --label Desktop --source "Build=https://build.example.ts.net" --source "Tunnel=http://127.0.0.1:8511"
+```
+
 ## Redaction
 
 On by default. Every text the API returns (task titles, specs and results, worker errors, gate questions and
@@ -67,7 +95,9 @@ changed. `--no-redact` turns it off.
 
 | Limit | Value | Over the limit |
 |---|---|---|
-| Concurrent `/api/events` streams | 16 | `503` with `Retry-After: 10` |
+| Concurrent `/api/events` streams | 16, relayed source streams included | `503` with `Retry-After: 10` |
+| Relayed `/api/events` streams per source | 8 | `503` with `Retry-After: 10` |
+| A source's answer | 4 s to connect, 15 s to answer, 32 MiB | `504` or `502` |
 | Request path plus query string | 2048 bytes | `414` |
 | `messages=` on `/api/snapshot` | 0 to 2000 | clamped |
 | Idle connection, or a stream whose client stopped reading | 30 s | connection closed |
@@ -78,7 +108,7 @@ changed. `--no-redact` turns it off.
 |---|---|
 | `0` | Clean shutdown (Ctrl+C, or SIGTERM from a service manager), or `--once`, `--version` or a `--print-…` flag succeeded. |
 | `1` | The database does not exist (without `--db`, the message lists every place the board looked) or cannot be read. |
-| `2` | The port is already in use, the OS does not let the board use it (for example a port Windows reserved), or a flag or variable has an invalid value (such as a bad `--allow-host`). |
+| `2` | The port is already in use, the OS does not let the board use it (for example a port Windows reserved), or a flag or variable has an invalid value (such as a bad `--allow-host`, `--source` or `--label`). |
 
 ## Startup checks
 

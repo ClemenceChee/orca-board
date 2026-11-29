@@ -6,7 +6,8 @@ vulnerability: [SECURITY.md](../../SECURITY.md).
 ## What the board is
 
 A read-only HTTP server on `127.0.0.1` with **no authentication**. It reads Orca's database (opened `mode=ro`, with
-`PRAGMA query_only`), serves one page and four JSON/SSE endpoints, and never writes anything or runs commands.
+`PRAGMA query_only`), serves one page and five JSON/SSE endpoints, and never writes anything or runs commands. With
+`--source` it also reads other board servers, with GET requests only.
 Anyone who can reach the port can read every run, so the protections below are about who *can* reach it, and what
 they get when they do.
 
@@ -21,6 +22,7 @@ they get when they do.
 | e | **Resource exhaustion.** | At most 16 concurrent `/api/events` streams (`503` with `Retry-After` beyond that); request target capped at 2048 bytes (`414`); `messages=` clamped to 0–2000; a 30-second socket timeout closes idle connections and streams whose client stopped reading. |
 | f | **Supply chain.** | No runtime dependencies. d3 7.9.0 is vendored with its sha256 recorded in `orca_board/static/vendor/VENDOR.json` and checked by a test. GitHub Actions are pinned to full commit SHAs, workflows default to `contents: read`, and Dependabot proposes action updates weekly. |
 | g | **The repo leaking tokens or personal data.** | `.gitignore` excludes `.env*`, keys, certificates and every database file; the `Security` workflow runs gitleaks over the whole git history and CodeQL over the Python and JavaScript on every push and pull request; the tests build their synthetic database at run time and assemble fake secrets from pieces. |
+| h | **Board sources (`--source`) used as a proxy**, or a source that misbehaves. | Only the sources given at startup, by label: there is no parameter that carries a URL, and a `source=` that names no source gets `404`. Source URLs are loopback `http` or `https` with a host name, with no path, query or credentials, checked at startup (exit `2` otherwise). Only the documented GET endpoints are sent on, each with only its documented parameters, values checked against the same patterns the Orca plugin uses (a test keeps the two lists equal); `/api/sources`, the page and anything else are never forwarded, and sources are not transitive. Requests are plain GETs without cookies, `Origin` or the client's headers; redirects are not followed; `https` verifies the certificate and host name. Answers must be JSON (or an event stream) from a board; they are redacted again here unless `--no-redact`, and only known event names are relayed. Timeouts (4 s connect, 15 s answer), a 32 MiB cap, a 5 s fail-fast after an error, and at most 8 relayed streams per source, each also counting against the 16. The browser never talks to a source: the CSP keeps `connect-src 'self'`, and the Host, Origin and header checks apply to every request as before. |
 
 The page itself runs under a strict policy: `default-src 'none'`, scripts and styles only from the server itself or
 the page's own inline blocks (allowed by sha256 hashes computed when the server starts), `connect-src 'self'`,
@@ -40,7 +42,9 @@ no-referrer`, and `Cache-Control: no-store`.
 ## When you add something
 
 - A new endpoint goes through the same handler, so it inherits the Host, Origin and header checks; return its data
-  through `_json()` or `_event()` so it is redacted.
+  through `_json()` or `_event()` so it is redacted. If remote sources should answer it too, add it to `FORWARD_GET`
+  in `orca_board/sources.py` and to `GET_ENDPOINTS` in `orca-panel/src/relay.ts` (`tests/test_sources.py` checks
+  they agree).
 - A new static file has to be added to `STATIC_FILES` in `server.py`; nothing else is served.
 - A new inline `<script>` or `<style>` block is hashed automatically; inline event handlers (`onclick=`), `style=`
   attributes and external URLs are blocked by the policy and rejected by `tests/test_security.py`.

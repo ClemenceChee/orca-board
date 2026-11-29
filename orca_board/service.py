@@ -33,7 +33,7 @@ def _warn_if_temporary(cmd):
 
 # --------------------------------------------------------------------------------------------- macOS
 
-def launchd_plist(port, db, home=None):
+def launchd_plist(port, db, home=None, label=None, sources=()):
     """A LaunchAgent for ~/Library/LaunchAgents: starts at login, restarts after a crash."""
     home = os.path.expanduser("~") if home is None else home
     db = os.path.abspath(db)
@@ -45,7 +45,7 @@ def launchd_plist(port, db, home=None):
     log = os.path.join(home, "Library", "Logs", "orca-board.log")
     plist = {
         "Label": LAUNCHD_LABEL,
-        "ProgramArguments": cmd,
+        "ProgramArguments": cmd + units.source_args(label, sources),
         "EnvironmentVariables": env,
         "WorkingDirectory": home,
         "RunAtLoad": True,
@@ -91,7 +91,7 @@ def _win_quote(arg):
     return '"%s"' % arg if (not arg or any(c in arg for c in ' \t&()^|<>')) else arg
 
 
-def windows_task(port, db):
+def windows_task(port, db, label=None, sources=()):
     """Two cmd.exe lines: `schtasks /Create`, which starts the board at logon, hidden, and a
     PowerShell call that lifts the task's default limits. Only the commands go to stdout, so
     `orca-board --print-windows-task > orca-board-task.cmd` gives a runnable file; the explanation
@@ -99,7 +99,8 @@ def windows_task(port, db):
     db = os.path.abspath(db)
     cmd = _windows_command()
     _warn_if_temporary(cmd)
-    run = " ".join(_win_quote(a) for a in cmd + ["--port", str(port), "--db", db])
+    run = " ".join(_win_quote(a) for a in cmd + ["--port", str(port), "--db", db]
+                   + units.source_args(label, sources))
     if len(run) > SCHTASKS_TR_MAX:
         sys.stderr.write("orca-board: note: the task command is %d characters; schtasks accepts at "
                          "most %d. Use the PowerShell form in docs/guides/run-as-a-service.md "

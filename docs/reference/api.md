@@ -27,7 +27,10 @@ no-store`. The checks run in this order:
 | `403` | An `/api/*` request whose `Origin` header is not one of the allowed hosts (`null` included). Requests without `Origin` (curl, scripts) pass. | Plain text naming the refused origin. |
 | `404` | Any other path, or an unknown run id. | `{"error": "not found"}` or `{"error": "unknown run"}` |
 | `400` | A non-integer `messages` or `since`. | `{"error": "... must be an integer"}` |
-| `503` | `/api/events` while 16 streams are already open (`Retry-After: 10`), or a database error. | `{"error": ...}` |
+| `404` | A `source=` that names no source (see [sources](#sources-source-and-get-apisources)). | `{"error": "unknown source"}` |
+| `400` | A request for a remote source with a parameter that is not documented for that endpoint, or a value that does not match its pattern. Nothing is sent to the source. | `{"error": "query parameter not allowed on ...: ..."}` or `{"error": "bad value for ..."}` |
+| `502` / `504` | A remote source did not answer (`504`: it timed out), or answered something that is not an Orca Board answer (a redirect, `421`, not JSON). | `{"error": "<label>: not reachable (<short reason>)"}` and similar |
+| `503` | `/api/events` while 16 streams are already open (`Retry-After: 10`), more than 8 relayed streams for one source, or a database error. | `{"error": ...}` |
 
 ## Handles (how messages map to nodes)
 
@@ -121,6 +124,35 @@ Every event of one run in time order, for the replay scrubber.
 ```
 
 Sorted by `t`, then by `seq` when present, so messages keep `messages.sequence` order.
+
+## Sources: `source=` and `GET /api/sources`
+
+A board started with `--source LABEL=URL` ([configuration](configuration.md#sources)) also answers for other board
+servers. `/api/health`, `/api/snapshot`, `/api/history` and `/api/events` take an extra parameter:
+
+- `source=<label>`: the source to read, matched case-insensitively. Without it, or with the board's own label
+  (`--label`, default `This machine`), the board answers from its own database exactly as before, so older clients
+  keep working unchanged.
+- For a remote source the server sends the same GET to that board server, with only the parameters documented above
+  for that endpoint (`source` itself is not sent on), and returns its answer: same status, same JSON (redacted again
+  on the way unless this board runs with `--no-redact`; redaction is never undone). `/api/events` is streamed through:
+  only the event names listed above are passed on, and when the source's stream drops it is reopened from the last
+  message seen (`since=`) after 1 s and 3 s. A source's new `hello` after a reopen tells the page to reload the
+  snapshot. If the source stays away, the stream ends and the client reconnects as usual.
+- Sources are not transitive: the remote board is asked for its own database, never for its sources.
+
+```jsonc
+// GET /api/sources: this board's own database first, then each --source in the order given
+{ "sources": [ { "label": "This machine", "kind": "local", "status": "live", "error": null, "address": null },
+               { "label": "Remote", "kind": "remote",
+                 "status": "live"|"reconnecting"|"unreachable",   // reconnecting: not reached yet, or retrying
+                 "error": str|null,                               // short reason, e.g. "connection refused"
+                 "address": "https://board.example.ts.net" } ] } // the source's origin (no path, no credentials)
+```
+
+The server checks each remote source in the background (every 30 s, every 10 s while it is unreachable), so the
+status stays current without a client. After a failure, requests for that source are refused at once (`502`) for
+5 seconds, so a down source never makes the page wait.
 
 ## `GET /api/health`
 

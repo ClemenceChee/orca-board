@@ -85,6 +85,23 @@ The board is one page with two ways in:
 - **Orca headless** (`orca serve` only, no desktop app): open the board in a system browser, through an SSH tunnel,
   a private VPN or a proxy with `--allow-host`: see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
 
+### One board for several Orcas
+
+Each Orca keeps its own database, so desktop Orca and a remote `orca serve` host each need a board server. Run the
+remote host's board as usual, reachable from the desktop over HTTPS on your VPN or proxy (with
+`--allow-host board.example.ts.net` there, see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md)),
+and add it as a source of the desktop's board:
+
+```sh
+orca-board --source "Remote=https://board.example.ts.net:8510"
+```
+
+Open <http://127.0.0.1:8510>: the run rail lists **This machine** and **Remote**, each with a live / reconnecting /
+unreachable dot, and every run is drawn, followed and replayed from its own Orca. Your browser only talks to the
+desktop's board, which reads the remote one with GET requests (allowlisted endpoints only). In the Orca plugin, point
+Board sources at the desktop's board alone; it shows the remote source too. Details:
+[sources](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md#sources).
+
 ## Documentation
 
 - [Getting started](https://github.com/ClemenceChee/orca-board/blob/main/docs/getting-started.md): run the mock, learn to read the board, then point it at your Orca.
