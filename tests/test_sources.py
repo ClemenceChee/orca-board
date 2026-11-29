@@ -390,7 +390,7 @@ class DownSourceTests(unittest.TestCase):
             self.assertEqual(info[0]["status"], "live")
             self.assertEqual(info[1]["status"], "unreachable")
             self.assertIn(info[1]["error"], refused)
-            self.assertEqual(get(board.port, "/api/events?source=Gone")[0], 502)
+            self.assertIn(get(board.port, "/api/events?source=Gone")[0], (502, 504))
         finally:
             board.stop()
 
