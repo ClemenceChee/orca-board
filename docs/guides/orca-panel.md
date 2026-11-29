@@ -71,8 +71,11 @@ commit. To install a branch or tag, add it after `#`, for example `https://githu
 From a terminal, the same:
 
 ```sh
-orca-ide plugin install ClemenceChee/orca-board@main
+orca plugin install ClemenceChee/orca-board@main
 ```
+
+These commands use `orca`, Orca's CLI on macOS and Windows and inside Orca's own terminals. On Linux, where `orca`
+can be the GNOME screen reader, use `orca-ide` instead ([Orca's install docs](https://orca.dev/docs/install)).
 
 Orca then asks you to approve the plugin (on the command line it prints `approval_required` and the command to
 re-run with `--approve <fingerprint>`). Git URL installs show as **Unverified** with the publisher `clemencechee`,
@@ -83,7 +86,7 @@ because the plugin is not listed in an Orca catalog.
 Orca has no update button for a Git URL install; update from a terminal that talks to the desktop Orca:
 
 ```sh
-orca-ide plugin update clemencechee.board-panel    # or: orca-ide plugin update --all
+orca plugin update clemencechee.board-panel    # or: orca plugin update --all
 ```
 
 An install from a version tag (the default) moves to the newest version tag, so it changes only when a new
@@ -119,7 +122,7 @@ Load a regular clone, not a Git worktree. A folder counts every file in it excep
 `node_modules/`, so untracked files such as Python's `__pycache__/` (left by running the tests) count too.
 `orca-ide plugin install <folder>` copies the folder instead of watching it.
 
-`orca-ide` is Orca's command-line interface.
+`orca-ide` is Orca's command-line interface as it installs on Linux (`orca` on macOS and Windows).
 
 ## Board sources
 
@@ -332,7 +335,7 @@ this, so prefer it for the remote source.
 
 With the built-in source there is nothing to start. Until Orca has run an orchestration on this desktop there is no
 `orchestration.db`, and the board says **No runs yet** (the compact panel: "No runs yet"); the first run appears by
-itself once Orca creates the file. If it stays empty while Orca runs orchestrations, check `orca-ide plugin logs
+itself once Orca creates the file. If it stays empty while Orca runs orchestrations, check `orca plugin logs
 board-panel` and that Board sources says `local`.
 
 ### First run: "Start Orca Board on this computer"
@@ -367,7 +370,7 @@ callout. The ones about a server that does not answer end with a link to this se
 | `board server not reachable at … (<other detail>)` | Any other network error, such as a certificate the desktop does not trust | The detail names it. For a private certificate authority see [How it works](#how-it-works-and-what-it-can-reach) |
 | `address not allowed: "…"` | The Board sources entry breaks the [address rules](#board-sources) | Fix the entry in **Board sources** (`local`, loopback `http` or `https` with a host name) |
 | `This Orca cannot read its runs itself (node:sqlite …)` (setup card), `Orca Board: node:sqlite is not available …` (plugin log) | This Orca's plugin workers run on a Node without `node:sqlite`, so `local` reads `http://127.0.0.1:8510` instead | Update Orca, or start a board server: `uvx orca-board` |
-| `… answered 503` with `database: …` (built-in source) | SQLite could not read `orchestration.db`: locked for longer than 5 s, or damaged | Usually passes on the next poll. If it stays, check the file Orca's data folder holds and `orca-ide plugin logs board-panel` |
+| `… answered 503` with `database: …` (built-in source) | SQLite could not read `orchestration.db`: locked for longer than 5 s, or damaged | Usually passes on the next poll. If it stays, check the file Orca's data folder holds and `orca plugin logs board-panel` |
 | `… answered 421` | The board server refuses the `Host` the plugin uses | Start it with `--allow-host <host[:port]>` ([remote access](remote-access.md)) |
 | `… answered 503` / `too many event streams` | The server holds its maximum of 16 event streams | Close unused board tabs; with `ORCA_BOARD_LOG=1` the server logs each stream opened and closed with the number open |
 
