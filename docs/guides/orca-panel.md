@@ -78,6 +78,20 @@ Orca then asks you to approve the plugin (on the command line it prints `approva
 re-run with `--approve <fingerprint>`). Git URL installs show as **Unverified** with the publisher `clemencechee`,
 because the plugin is not listed in an Orca catalog.
 
+### Update
+
+Orca has no update button for a Git URL install; update from a terminal that talks to the desktop Orca:
+
+```sh
+orca-ide plugin update clemencechee.board-panel    # or: orca-ide plugin update --all
+```
+
+An install from a version tag (the default) moves to the newest version tag, so it changes only when a new
+`vX.Y.Z` is released; an install from a branch (`#main`) moves to that branch's newest commit; a commit pin stays.
+An update that asks for no new access keeps its approval; one that does stops with `approval_required` and keeps the
+running version. Without a terminal: remove the plugin in **Settings → Plugins** and add it again with **Add plugin →
+From a Git URL…**. Coming from 0.3, also see [updating from 0.3](#updating-from-03).
+
 The whole repository is the plugin folder: `orca-plugin.json` sits at its root, and its panels point at the board's
 own `orca_board/static/` files. A Git install copies the repository's committed files (about 145 files, 4 MB, most
 of it the screenshots and demo GIF in `docs/`); Orca's limit is 2,000 files and 50 MiB. Orca has no way to leave
