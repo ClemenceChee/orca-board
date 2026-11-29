@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE", "orca_board/static/vendor/LICENSE-d3"]
-authors = [{ name = "ClemenceChee" }]
+authors = [{ name = "Contextum AI & Data Solutions GmbH" }]
 keywords = ["orca", "orchestration", "agents", "dashboard", "sqlite", "sse"]
 classifiers = [
     "Development Status :: 4 - Beta",
