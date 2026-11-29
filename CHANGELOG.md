@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- docs: neutral mock agent name, larger demo GIF
+
 ## [0.3.0] - 2026-11-29
 
 Focus on the work that is still running: finished work folds away, and live run times, health flags and agent
