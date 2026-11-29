@@ -25,6 +25,8 @@ they report back, what failed and where a human decision is waiting. It reads Or
 - **Stats strip**: whole-run totals for tasks, workers, messages, gates and time.
 - **Side panel, ticker and replay scrubber**: details on click, the latest events, and a run played back at 1× to 1800× (60× by default).
 - **Live over SSE**, dark mode, keyboard navigation, reduced motion. Python standard library only; nothing to install.
+- **In a browser or inside Orca**: the same page runs in any browser, and inside the Orca desktop app as a sidebar
+  panel or a `.orcaboard` tab ([Orca plugin](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md)).
 
 | Side panel | Replay | Dark |
 |---|---|---|
@@ -70,11 +72,23 @@ Other port: `orca-board --port 8511`. Other database: `orca-board --db PATH`.
 > The board has no authentication and listens on `127.0.0.1` only. For access from another machine use an SSH tunnel
 > or a private VPN: see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
 
+### Inside Orca, or in a browser
+
+The board is one page with two ways in:
+
+- **Orca desktop app**: install the plugin from **Settings → Plugins → Install plugin → Git URL** with
+  `https://github.com/ClemenceChee/orca-board#main`. It adds the board as a right-sidebar panel, a compact panel,
+  and an editor for `.orcaboard` files (create `board.orcaboard` in any workspace and open it to get the board as a
+  tab). The board server must be running; with workspaces on an SSH host, forward its port to the desktop. See the
+  [Orca plugin guide](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md) (experimental).
+- **Orca headless** (`orca serve` only, no desktop app): open the board in a system browser, through an SSH tunnel,
+  a private VPN or a proxy with `--allow-host`: see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
+
 ## Documentation
 
 - [Getting started](https://github.com/ClemenceChee/orca-board/blob/main/docs/getting-started.md): run the mock, learn to read the board, then point it at your Orca.
 - Guides: [run as a service](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/run-as-a-service.md) · [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md) ·
-  [Orca panel (experimental)](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md) · [troubleshooting](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/troubleshooting.md)
+  [inside Orca (experimental)](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md) · [troubleshooting](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/troubleshooting.md)
 - Reference: [configuration](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md) · [HTTP API](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/api.md) ·
   [data map](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/data-map.md)
 - Explanation: [architecture and the read-only guarantee](https://github.com/ClemenceChee/orca-board/blob/main/docs/explanation/architecture.md)
@@ -90,7 +104,7 @@ This project follows a [code of conduct](https://github.com/ClemenceChee/orca-bo
 
 ```sh
 python3 -m unittest -v          # the test suite; needs no Orca install
-node --test 'orca-panel/test/**/*.test.ts'   # the panel's logic
+node --test 'orca-panel/test/**/*.test.ts'   # the Orca plugin: relay, page adapter, compact tree
 ```
 
 ## License

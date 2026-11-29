@@ -35,7 +35,7 @@ front end without Orca. `python3 server.py` runs the real server against `~/.orc
 ```sh
 python3 -m unittest -v                          # the full suite; needs no Orca install
 ORCA_BOARD_TEST_LIVE=1 python3 -m unittest -v   # adds a smoke test on a copy of your real database
-node --test 'orca-panel/test/**/*.test.ts'      # the Orca panel's tree, SSE parsing and snapshot shaping
+node --test 'orca-panel/test/**/*.test.ts'      # the Orca plugin: relay allowlist and SSE relay, page adapter, compact tree
 ```
 
 Run them before you open a pull request; CI runs the same commands.
@@ -53,7 +53,9 @@ Run them before you open a pull request; CI runs the same commands.
 | `pyproject.toml` | Packaging for `uvx` / `pipx` (hatchling) |
 | `dev/mock_api.py` | The synthetic mock server |
 | `tests/` | The Python test suite |
-| `orca-panel/` | The experimental Orca sidebar plugin |
+| `orca-plugin.json` | The Orca plugin's manifest (the repository root is the plugin folder) |
+| `orca-panel/` | The experimental Orca plugin: worker and relay, compact panel, `.orcaboard` editor |
+| `dev/orca_frame_sim.mjs` | Tries the plugin's full-board views in a browser with a stand-in `window.orca` |
 | `docs/` | User documentation: getting started, guides, reference, explanation |
 
 A change to the API's shape updates [docs/reference/api.md](docs/reference/api.md) in the same pull request. A new

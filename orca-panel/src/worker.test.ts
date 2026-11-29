@@ -33,3 +33,25 @@ test('answers board.snapshot from the board API and drops message bodies', async
     globalThis.fetch = realFetch
   }
 })
+
+test('relays board.get for the full board and refuses paths off the allowlist', async () => {
+  const seen: string[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (url: string) => {
+    seen.push(String(url))
+    return new Response('{"ok": true}', { status: 200 })
+  }) as typeof fetch
+  try {
+    const host = mockHost({ storage: { baseUrl: 'http://127.0.0.1:8519' } })
+    const worker = await mountWorker(main, { host })
+    const answer = await worker.request('board.get', { path: '/api/health', query: {} })
+    assert.equal(answer.status, 200)
+    assert.equal(answer.text, '{"ok": true}')
+    await assert.rejects(worker.request('board.get', { path: '/vendor/d3.min.js' }))
+    await assert.rejects(worker.request('board.get', { path: '/api/health', baseUrl: 'http://example.com' }))
+    assert.deepEqual(seen, ['http://127.0.0.1:8519/api/health'])
+    await worker.deactivate()
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})

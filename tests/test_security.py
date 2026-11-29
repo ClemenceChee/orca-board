@@ -315,7 +315,19 @@ class HeaderTests(Base):
         self.assertIsNone(re.search(r"""(src|href)\s*=\s*["']?(https?:)?//""", html, re.I), "external URL")
         self.assertIsNone(re.search(r"\.innerHTML\s*=|insertAdjacentHTML|\beval\(|new Function\(", html))
         scripts = re.findall(r"<script([^>]*)>", html)
-        self.assertEqual(scripts, [' src="/vendor/d3.min.js"', ""])
+        # Relative, so the same page also loads d3 inside the Orca plugin, where it is served from the
+        # plugin folder (orca_board/static/) instead of from this server's root.
+        self.assertEqual(scripts, [' src="vendor/d3.min.js"', ""])
+
+    def test_relative_d3_resolves_to_the_served_file(self):
+        """Both page addresses the server answers resolve vendor/d3.min.js to /vendor/d3.min.js."""
+        from urllib.parse import urljoin
+        for page in ("/", "/index.html", "/?run=x"):
+            path = urljoin("http://127.0.0.1:%d%s" % (self.port, page), "vendor/d3.min.js")
+            self.assertTrue(path.endswith(":%d/vendor/d3.min.js" % self.port), path)
+        status, headers, body = request(self.port, "/vendor/d3.min.js")
+        self.assertEqual(status, 200)
+        self.assertGreater(len(body), 100000)
 
 
 # --------------------------------------------------------------------------------------------- static

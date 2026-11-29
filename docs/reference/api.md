@@ -1,7 +1,8 @@
 # HTTP API reference (v1)
 
-For people building on the board's data (a script, a panel, another UI). The board page and the Orca panel use
-exactly this API. A change to a field name changes this file in the same commit.
+For people building on the board's data (a script, a panel, another UI). The board page and the Orca plugin use
+exactly this API; inside Orca the page reaches it through the plugin's worker, which allows only the GET endpoints
+below. A change to a field name changes this file in the same commit.
 
 All endpoints are `GET` and return JSON (`application/json; charset=utf-8`), except `/api/events`, which returns SSE.
 The server binds `127.0.0.1:${ORCA_BOARD_PORT:-8510}`. The database path is `${ORCA_BOARD_DB:-~/.orca/orchestration.db}`,

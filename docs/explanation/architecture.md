@@ -11,10 +11,12 @@ flowchart LR
     sql["board_sql.py<br/>read-only SELECTs"]
     srv["server.py<br/>/api/snapshot<br/>/api/events (SSE)<br/>/api/history<br/>/api/health"]
     ui["index.html<br/>d3, vendored"]
-    panel["orca-panel/<br/>Orca sidebar plugin"]
+    worker["orca-panel/ worker<br/>Orca plugin (desktop)"]
+    frame["index.html in an Orca frame<br/>sidebar panel, .orcaboard tab"]
     db -- "mode=ro + query_only" --> sql --> srv
     srv -- "HTTP, 127.0.0.1" --> ui
-    srv -- "HTTP, 127.0.0.1" --> panel
+    srv -- "HTTP, 127.0.0.1" --> worker
+    worker -- "orca.plugin.request / push" --> frame
 ```
 
 - **`board_sql.py`** holds every SQL statement and the `REQUIRED_COLUMNS` list. It opens connections and turns rows
@@ -22,7 +24,9 @@ flowchart LR
 - **`server.py`** is a standard-library HTTP server. It serves the page and four JSON/SSE endpoints and contains no SQL.
 - **`index.html`** is the whole front end in one file: HTML, CSS and JavaScript, with d3 7.9.0 vendored in `vendor/`.
   No build step, no CDN.
-- **`orca-panel/`** is an optional Orca plugin that reads the same API ([guide](../guides/orca-panel.md)).
+- **`orca-panel/`** is an optional Orca plugin ([guide](../guides/orca-panel.md)); its manifest is `orca-plugin.json`
+  at the repository root. Orca's plugin frames have no network, so the same `index.html` runs in a frame and asks the
+  plugin's worker for the API; the worker reads the server on loopback, allowlisted to the GET endpoints.
 
 ## The live loop
 
