@@ -2189,7 +2189,7 @@ function applySnapshot(j) {
 let es = null, backoff = 1000, retryTimer = null, loadToken = 0, guard = null, apiDown = false;
 // In a browser: a stream without an event for this long is checked with GET /api/health (staleGuard).
 const STALE_MS = 45000, PROBE_MS = 10000;
-const GUIDE_URL = 'https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md#troubleshooting';
+const GUIDE_URL = 'https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md#troubleshooting';
 function probeHealth() {
   return new Promise((resolve) => {
     const t = setTimeout(() => resolve(false), PROBE_MS);

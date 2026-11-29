@@ -61,7 +61,7 @@ representative at an online or offline event.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement privately, without
 posting in public: through GitHub's private vulnerability reporting at
-<https://github.com/ClemenceChee/orca-board/security/advisories/new> (state that
+<https://github.com/Contextum-AI/orca-board/security/advisories/new> (state that
 it is a code of conduct report), or by contacting the repository owner,
 [@ClemenceChee](https://github.com/ClemenceChee), through their GitHub profile.
 All complaints will be reviewed and investigated promptly and fairly.
