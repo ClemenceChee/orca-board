@@ -13,11 +13,12 @@ User guide: [docs/guides/orca-panel.md](../docs/guides/orca-panel.md).
 | Panel **Orca Board** (`board`, html) | `orca_board/static/index.html` | The full board in the right sidebar |
 | Panel **Orca Board (compact)** (`compact`, components) | `orca-panel/src/panel.tsx` | A compact tree drawn with Orca's own controls |
 | Custom editor **Orca Board** (`.orcaboard`, isolated frame) | `orca-panel/editor/index.html` | The full board as a main-area tab; the file holds `{"run", "baseUrl"}` |
-| Worker (`main`) | `orca-panel/src/worker.ts` | The only part that talks to the board servers |
-| Setting **Board sources** (`sources`, multiline string) | | The board servers, one `label = address` per line |
+| Worker (`main`) | `orca-panel/src/worker.ts` | The only part that reads board data: this desktop's database (built-in local source) and board servers |
+| Setting **Board sources** (`sources`, multiline string) | | Where to read runs from, one `label = address` per line; default `This desktop = local` |
 
-Access requested: `trusted-worker` execution (the worker makes HTTP requests to the board servers) and
-`settings:own` (it reads Board sources). Nothing else.
+Access requested: `trusted-worker` execution (the worker reads this desktop's `orchestration.db` read-only and makes
+HTTP requests to the board servers) and `settings:own` (it reads Board sources). Nothing else: reading Orca's own
+data folder needs no capability of its own.
 
 ## How it is built
 
@@ -25,6 +26,13 @@ Access requested: `trusted-worker` execution (the worker makes HTTP requests to 
   `/api/snapshot` of every source on its own, follows each source's `/api/events` and posts `board.changed`, shaping
   a small snapshot without message bodies. For the full board it hands the requests to `src/relay.ts`. When the
   setting changes it ends the open streams and posts `board.sources.changed`, and the views start over.
+- **`src/local/`** is the built-in local source: `paths.ts` finds `orchestration.db` (`ORCA_USER_DATA_PATH`, which
+  Orca sets for every worker, else the `orca_board/paths.py` order), `data.ts` loads the shared SQL
+  (`orca_board/sql/*.sql`) and redaction patterns (`orca_board/redact.json`) from the plugin folder, `board.ts` ports
+  `orca_board/board_sql.py` row for row, and `reader.ts` answers the API endpoints and the event stream (a port of the
+  server's change feed: 1 s polls in one read transaction each, `: ping` every 15 s) as a `fetch` for `local/api/...`
+  URLs. `index.ts` feature-detects `node:sqlite` (`process.getBuiltinModule`) and builds the routing `fetch` the
+  relay and the compact panel use. `test/local.test.ts` checks it against `tests/golden/`.
 - **`src/relay.ts`** holds the address rules (`boardOrigin`: loopback `http` on any port, or `https` with a host
   name, no path, query or credentials), parses the setting (`parseSources`) and is the full board's transport.
   `board.sources` lists the sources. `board.get` makes one GET of an allowlisted endpoint (`/api/health`,
@@ -47,8 +55,10 @@ Access requested: `trusted-worker` execution (the worker makes HTTP requests to 
 - **`src/panel.tsx`**, **`src/lineage.ts`** and **`src/protocol.ts`** are the compact panel, its tree and the typed
   request/event contract.
 
-Board sources defaults to `This desktop = http://127.0.0.1:8510`. A `.orcaboard` file's `source` pins the tab to one
-of them and its `baseUrl` to a server of its own.
+Board sources defaults to `This desktop = local`, the built-in local source (address `local`). The 0.3 default,
+`This desktop = http://127.0.0.1:8510`, is still read as it is from an existing setting, and a `local` entry falls
+back to that address when this Orca's worker runtime has no `node:sqlite`. A `.orcaboard` file's `source` pins the tab
+to one of the sources and its `baseUrl` to a board server of its own.
 
 ## Requirements
 
@@ -62,7 +72,7 @@ lacks.
 Run from the repository root:
 
 ```sh
-node --test 'orca-panel/test/**/*.test.ts'     # plain-Node tests: relay, page adapter, compact tree
+node --test 'orca-panel/test/**/*.test.ts'     # plain-Node tests: local reader vs tests/golden, relay, page adapter, compact tree
 orca-ide plugin validate .
 orca-ide plugin inspect .
 orca-ide plugin check .                        # needs the desktop app; scenarios in src/panel.check.ts
@@ -71,6 +81,8 @@ orca-ide plugin dev load .                     # prints the fingerprint, then:
 orca-ide plugin dev load . --approve <fingerprint>
 python3 dev/mock_api.py --name Desktop & python3 dev/mock_api.py --port 8520 --name Remote &
 node dev/orca_frame_sim.mjs                    # the full-board views over two sources, stand-in window.orca
+python3 tests/fixture_db.py /tmp/fx/orchestration.db
+ORCA_USER_DATA_PATH=/tmp/fx node dev/orca_frame_sim.mjs --sources "This desktop = local, Remote = http://127.0.0.1:8520"
 ```
 
 `orca-ide` is Orca's command-line interface. Tested with Orca 1.4.274.

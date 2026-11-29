@@ -1,6 +1,7 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
-// The worker is the only part that talks to the Orca Board server (docs/reference/api.md); no
-// view reaches the network or orchestration.db. The full board page (index.html) is plain
+// The worker is the only part that reads board data: from Orca Board servers (docs/reference/api.md)
+// and, for the built-in local source, from this desktop's orchestration.db (src/local/). No view
+// reaches the network or orchestration.db. The full board page (index.html) is plain
 // JavaScript and calls the board.get / board.stream.* requests by name.
 export {}
 
@@ -82,7 +83,11 @@ export interface BoardOverview {
 export interface BoardSourceInfo {
   id: string
   label: string
+  /** `local` for the built-in local source (read by the worker, no server). */
   address: string | null
+  kind?: 'local'
+  /** Why a `local` entry reads http://127.0.0.1:8510 instead (this Orca has no node:sqlite). */
+  fallback?: string
   error?: string
 }
 

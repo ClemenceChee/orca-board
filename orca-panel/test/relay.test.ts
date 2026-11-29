@@ -2,7 +2,8 @@
 // answers, and the SSE relay (events forwarded in batches, errors that make the page reconnect).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boardOrigin, buildUrl, callerId, CHUNK_CHARS, failureCause, GET_ENDPOINTS, GUIDE_URL, parseSources, parseSse, Relay, RelayError, resolveTarget, silenceWatch, STREAM_LEASE_MS, STREAM_SILENCE_MS, type BoardSource } from '../src/relay.ts'
+import { readFileSync } from 'node:fs'
+import { boardOrigin, buildUrl, callerId, CHUNK_CHARS, DEFAULT_SOURCES, OLD_DEFAULT_SOURCES, failureCause, GET_ENDPOINTS, GUIDE_URL, parseSources, parseSse, Relay, RelayError, resolveTarget, silenceWatch, STREAM_LEASE_MS, STREAM_SILENCE_MS, type BoardSource } from '../src/relay.ts'
 import { Watcher } from '../src/worker.ts'
 
 const BASE = 'http://127.0.0.1:8519'
@@ -108,7 +109,7 @@ test('board addresses: loopback http on any port, or https with a host name; not
 })
 
 test('the Board sources setting: label = address per line, refused entries kept with their reason', () => {
-  assert.deepEqual(parseSources(undefined), [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510' }])
+  assert.deepEqual(parseSources(undefined), [{ id: 's1', label: 'This desktop', address: 'local', kind: 'local' }])
   assert.deepEqual(parseSources('   '), parseSources(undefined))
   const list = parseSources([
     'This desktop = http://127.0.0.1:8510',
@@ -129,6 +130,48 @@ test('the Board sources setting: label = address per line, refused entries kept 
   assert.match(list[3].error!, /not allowed: "http:\/\/10\.0\.0\.5:8510".*Settings → Plugins → Orca Board → Board sources/)
   assert.deepEqual(parseSources('A = http://127.0.0.1:8519, B = http://127.0.0.1:8520').map((s) => s.label), ['A', 'B'])
   assert.equal(parseSources(Array.from({ length: 12 }, (_, i) => `S${i} = http://127.0.0.1:${9000 + i}`).join('\n')).length, 8)
+})
+
+test('Board sources: the default is the built-in local source; the old default line is kept as a board server', () => {
+  assert.equal(DEFAULT_SOURCES, 'This desktop = local')
+  const manifest = JSON.parse(readFileSync(new URL('../../orca-plugin.json', import.meta.url), 'utf8'))
+  const setting = manifest.contributes.settings.find((s: { key: string }) => s.key === 'sources')
+  assert.equal(setting.default, DEFAULT_SOURCES, 'the manifest default is the same')
+  // An existing setting with the 0.3 default is read as it is: a board server on this desktop, not rewritten.
+  assert.deepEqual(parseSources(OLD_DEFAULT_SOURCES), [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510' }])
+  assert.deepEqual(parseSources('local\nLaptop = LOCAL\nRemote = https://board.example.ts.net').map((s) => [s.label, s.address, s.kind]), [
+    ['This desktop', 'local', 'local'], ['Laptop', 'local', 'local'], ['Remote', 'https://board.example.ts.net', undefined]])
+  // local is the only address without a scheme; anything else that looks like it is refused.
+  for (const bad of ['local:', 'local/x', 'file:local', 'orca:local']) assert.equal(parseSources(`X = ${bad}`)[0].address, null, bad)
+  assert.match(parseSources('X = nope')[0].error!, /use local \(this desktop's own Orca data\), http:\/\/127\.0\.0\.1/)
+})
+
+test('Board sources without node:sqlite: local falls back to http://127.0.0.1:8510 and says why', () => {
+  const none = { available: false, reason: 'node:sqlite is not available in this Orca\'s worker runtime (Node 20.0.0)' }
+  assert.deepEqual(parseSources(undefined, none), [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510', fallback: none.reason }])
+  // Not twice when the setting already lists that server; other sources stay as they are.
+  assert.deepEqual(parseSources('This desktop = local\nServer = http://127.0.0.1:8510\nRemote = https://board.example.ts.net', none).map((s) => [s.id, s.label, s.address]),
+    [['s1', 'Server', 'http://127.0.0.1:8510'], ['s2', 'Remote', 'https://board.example.ts.net']])
+  assert.deepEqual(parseSources('A = local\nB = local', none).map((s) => [s.label, s.address]), [['A', 'http://127.0.0.1:8510']])
+})
+
+test('a local source is reached through the injected fetch with the same allowlist, never over the network', async () => {
+  const seen: string[] = []
+  const posts: any[] = []
+  const relay = new Relay({
+    fetch: (async (url: string) => (seen.push(url), json({ ok: true }))) as typeof fetch,
+    post: (event, payload) => posts.push({ event, payload }),
+    sources: async () => parseSources('This desktop = local\nRemote = https://board.example.ts.net')
+  })
+  assert.equal((await relay.get({ path: '/api/snapshot', query: { run: 'active', messages: '0' }, source: 's1' })).status, 200)
+  await relay.get({ path: '/api/sources', source: 's1' })
+  await relay.get({ path: '/api/health', source: 's2' })
+  await assert.rejects(relay.get({ path: '/api/snapshot', query: { run: '../x' }, source: 's1' }), isRefusal)
+  await assert.rejects(relay.get({ path: '/vendor/d3.min.js', source: 's1' }), isRefusal)
+  // An .orcaboard baseUrl cannot name the local source: it is a board server address only.
+  await assert.rejects(relay.get({ path: '/api/health', baseUrl: 'local' }), isRefusal)
+  assert.deepEqual(seen, ['local/api/snapshot?run=active&messages=0', 'local/api/sources', 'https://board.example.ts.net/api/health'])
+  relay.stop()
 })
 
 test('every request names its source; the .orcaboard baseUrl follows the same address rules', async () => {

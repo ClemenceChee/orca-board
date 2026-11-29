@@ -7,15 +7,20 @@ data or contributing to it.
 
 ```mermaid
 flowchart LR
-    db[("~/.orca/orchestration.db<br/>SQLite, WAL")]
-    sql["board_sql.py + sql/*.sql<br/>read-only SELECTs"]
+    db[("orchestration.db<br/>SQLite, WAL")]
+    shared["shared data<br/>orca_board/sql/*.sql<br/>orca_board/redact.json<br/>tests/golden/*.json"]
+    sql["Python reader<br/>board_sql.py, redact.py"]
     srv["server.py<br/>/api/snapshot<br/>/api/events (SSE)<br/>/api/history<br/>/api/profiles<br/>/api/health"]
-    ui["index.html<br/>d3, vendored"]
-    worker["orca-panel/ worker<br/>Orca plugin (desktop)"]
+    ui["index.html in a browser<br/>d3, vendored"]
+    local["Node reader<br/>orca-panel/src/local/<br/>in the plugin worker"]
+    worker["orca-panel/ worker<br/>relay.ts"]
     frame["index.html in an Orca frame<br/>sidebar panel, .orcaboard tab"]
+    shared -.-> sql
+    shared -.-> local
     db -- "mode=ro + query_only" --> sql --> srv
+    db -- "readOnly + query_only<br/>(this desktop)" --> local -- "fetch: local/api/*" --> worker
     srv -- "HTTP, 127.0.0.1" --> ui
-    srv -- "HTTP, 127.0.0.1" --> worker
+    srv -- "HTTP (other Orcas,<br/>or opt-in on this desktop)" --> worker
     worker -- "orca.plugin.request / push" --> frame
 ```
 
@@ -27,10 +32,13 @@ flowchart LR
   over `http.client` and `ssl`, so one board shows several Orcas while the browser talks to its own server only.
 - **`index.html`** is the whole front end in one file: HTML, CSS and JavaScript, with d3 7.9.0 vendored in `vendor/`.
   No build step, no CDN.
-- **`orca-panel/`** is an optional Orca plugin ([guide](../guides/orca-panel.md)); its manifest is `orca-plugin.json`
+- **`orca-panel/`** is the Orca plugin ([guide](../guides/orca-panel.md)); its manifest is `orca-plugin.json`
   at the repository root. Orca's plugin frames have no network, so the same `index.html` runs in a frame and asks the
-  plugin's worker for the API; the worker reads the board servers listed in its Board sources setting (loopback
-  `http` or `https` with a host name), allowlisted to the GET endpoints.
+  plugin's worker for the API. The worker answers from the sources in its Board sources setting: the built-in
+  `local` source (the default), which it reads itself from this desktop's `orchestration.db`
+  (`orca-panel/src/local/`, see [two readers](#two-readers-one-set-of-sql-redaction-and-goldens)), and board servers
+  (loopback `http` or `https` with a host name), allowlisted to the GET endpoints. The local source is a `fetch` the
+  relay calls like any other, so the page and the compact panel cannot tell the two apart.
 
 ## The live loop
 
@@ -96,20 +104,41 @@ Each HTTP request and each SSE client gets its own read-only connection, closed 
 disconnects. SQLite still maintains the WAL `-shm` index next to the database for any reader; the database file is
 not modified.
 
-## One SQL source for two readers
+The plugin's Node reader keeps the same layers: `node:sqlite` opens the file with `readOnly: true` (SQLite refuses
+writes), `PRAGMA query_only=1` is set on the connection, its only SQL is the shared `orca_board/sql/` files plus
+`BEGIN`/`COMMIT` around each read (a test fails on any write statement in `orca-panel/src/local/`), it answers
+GET requests only, and `orca-panel/test/local.test.ts` checks that a write through its connection raises, also with
+`query_only` turned off. It opens no port. One connection per worker serves every request and stream, because
+`node:sqlite` is synchronous: each read transaction starts and ends within one turn of the event loop.
 
-The Python server is one reader of Orca's database; the Orca plugin's worker is to become a second one (planned),
-reading the desktop's database itself so the plugin needs no server installed. Two copies of the same queries would
-drift, so there is one: each query is a file in `orca_board/sql/` (a `--` header saying what it is and what the
-reader appends, then the SQL), loaded by `board_sql.py` at import and by the worker from the plugin folder, which is
-the repository root, so both read the same bytes. Only the clauses that vary per call stay in code: run, since and id
-filters and the ORDER BY lines in `board_sql.py`, and two text placeholders (`{scope}`, `{key}`) in the profile
-queries. The redaction patterns are shared the same way, as data in `orca_board/redact.json`, written in the regex
-syntax Python and JavaScript both read (`tests/test_redact_data.py` lists the differences and how the file avoids
-them). What the readers must agree on is pinned by golden answers in `tests/golden/`: snapshot, history, health,
-profiles and a short events sequence from the synthetic fixture, plus redaction cases. `tests/test_golden.py` checks
-that the Python server still gives them, `orca-panel/test/redact.test.ts` that JavaScript redacts the cases the same
-way; `python3 dev/make_goldens.py` rewrites them after a deliberate change.
+## Two readers, one set of SQL, redaction and goldens
+
+Two programs read Orca's database: the **Python server** (`orca-board`, for browsers, headless Orca hosts and remote
+sources) and the **Node reader in the Orca plugin's worker** (`orca-panel/src/local/`, the default "This desktop"
+source in the desktop app, so the plugin needs nothing installed). Two copies of the same queries would drift, so
+there is one of each thing they must agree on:
+
+- **SQL**: each query is a file in `orca_board/sql/` (a `--` header saying what it is and what the reader appends,
+  then the SQL), loaded by `board_sql.py` at import and by `orca-panel/src/local/data.ts` from the plugin folder,
+  which is the repository root, so both read the same bytes. Only the clauses that vary per call stay in code, in
+  both readers alike: run, since and id filters and the ORDER BY lines (`board_sql.py`, `orca-panel/src/local/board.ts`),
+  and two text placeholders (`{scope}`, `{key}`) in the profile queries. The row shaping, history order, stats,
+  profiles and threshold derivation are ported line for line.
+- **Redaction**: the patterns are data in `orca_board/redact.json`, written in the regex syntax Python and JavaScript
+  (with the `u` flag) both read (`tests/test_redact_data.py` lists the differences and how the file avoids them).
+  Both readers redact every string they answer, on by default.
+- **Golden answers** in `tests/golden/`: snapshot, history, health, profiles and a short events sequence from the
+  synthetic fixture (`tests/fixture_db.py`), plus redaction cases. `tests/test_golden.py` checks that the Python
+  server still gives them; `orca-panel/test/local.test.ts` builds the same fixture, asks the Node reader every
+  recorded request, and compares the answers with the same normalisation (the clock-dependent `generated_at` and
+  `idle_s`, the database path), plays the events sequence, and redacts the cases. `python3 dev/make_goldens.py`
+  rewrites the goldens after a deliberate change; CI then fails until both readers agree with them.
+
+The change feed is ported too: both poll once a second, push only what changed, and ping every 15 s. The Node reader
+reads each snapshot and each poll in one read transaction, so a write that lands mid-poll is seen whole or not at
+all. Where the Python server opens a connection per request, the Node reader keeps one per worker (see above). The
+plugin's other differences are deliberate: the local source has no `--threshold` or `--no-redact`, and when Orca's
+worker runtime lacks `node:sqlite` the plugin falls back to a board server at `http://127.0.0.1:8510`.
 
 ## Why read SQLite instead of Orca's API
 
@@ -119,11 +148,11 @@ Orca exposes orchestration through its CLI and runtime. The board reads the data
   cannot write. An RPC client would rely on every call being harmless.
 - **No running Orca needed.** The board works while Orca is closed, on a copy of a database, and for runs that ended
   long ago, which replay needs.
-- **Zero dependencies and cheap polling.** One indexed query a second per open tab, with Python's built-in `sqlite3`.
-  No client library, no auth tokens, nothing to install.
+- **Zero dependencies and cheap polling.** One indexed query a second per open tab, with Python's built-in `sqlite3`
+  (and Node's built-in `node:sqlite` in the plugin). No client library, no auth tokens, nothing to install.
 
 The cost is coupling to Orca's internal schema, which is not a public API. The board contains that risk: all SQL is in
-one file, every column it reads is listed in `REQUIRED_COLUMNS`, and `/api/health` reports drift (`schema_ok`,
+one folder shared by both readers, every column it reads is listed in `REQUIRED_COLUMNS`, and `/api/health` reports drift (`schema_ok`,
 `missing`) so a schema change shows up as a clear message rather than a broken page.
 
 ## Security model

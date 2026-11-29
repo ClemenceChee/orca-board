@@ -4,13 +4,13 @@ The same board, two ways in. Pick the one that fits how you run Orca:
 
 | You use | Open the board | You need |
 |---|---|---|
-| **The Orca desktop app** (Windows, macOS, Linux), local or with workspaces on an SSH host | Inside Orca: a right-sidebar panel, or a main-area tab from a `.orcaboard` file, showing one or several board servers | This plugin, plus at least one running board server |
+| **The Orca desktop app** (Windows, macOS, Linux), local or with workspaces on an SSH host | Inside Orca: a right-sidebar panel, or a main-area tab from a `.orcaboard` file, showing this desktop's runs and any board servers you add | This plugin. Nothing else for this desktop's runs; a board server only for another Orca (an SSH host, a remote runtime) |
 | **Orca headless only** (`orca serve` on a server, no desktop app) | A system browser at the board's address | Only the board server; reach it over an SSH tunnel, a private VPN or a proxy ([remote access](remote-access.md)) |
 
 Both show the same page, `orca_board/static/index.html`, with every feature: the task tree, dependency edges,
 message particles, gate diamonds, the stats strip, the run rail, the side panel, the ticker and the replay
 scrubber, live. Inside Orca the plugin's frames load that very file from the plugin folder; only the way it reaches
-the server differs.
+the data differs: the plugin reads this desktop's Orca itself, and any other Orca through its board server.
 
 > [!NOTE]
 > Experimental. The plugin depends on Orca's plugin API (Orca 1.4.248 or newer), which may still change.
@@ -24,20 +24,26 @@ The plugin installs as `board-panel` (shown as **Orca Board**). It adds:
   per board source, each with the coordinator, tasks, workers, gates, counts and the newest message subjects. Handy
   when the sidebar is narrow.
 - **An editor for `.orcaboard` files**: open such a file and the full board fills a main-area tab.
-- **A setting, Board sources** (Settings → Plugins → Orca Board): the board servers to show. See
-  [Board sources](#board-sources).
+- **A setting, Board sources** (Settings → Plugins → Orca Board): where the board reads runs from. The default,
+  `This desktop = local`, is this desktop's own Orca, read by the plugin itself. See [Board sources](#board-sources).
 
 ## Requirements
 
-- **A running board server** (`orca-board`, default <http://127.0.0.1:8510>). The plugin only displays what the
-  server sends; it never opens Orca's database. Start it with `orca-board` or `python3 server.py`, or keep it running
-  as a [service](run-as-a-service.md).
+- **Nothing to run for this desktop's runs.** The plugin's worker reads this desktop's `orchestration.db` itself,
+  read-only, from the data folder Orca tells it (`ORCA_USER_DATA_PATH`); no Python, no server, no port. It uses
+  `node:sqlite`, which is built into the Node that current Orca runs plugin workers on (Node 24). On an older Orca
+  without it, the plugin falls back to a board server at `http://127.0.0.1:8510` and says so (see
+  [troubleshooting](#first-run-start-orca-board-on-this-computer)).
+- **A board server only for another Orca**: an Orca on an SSH host, a remote runtime, or headless `orca serve` keeps
+  its own database, which this desktop cannot read. Run `orca-board` there and add it to Board sources
+  ([when you still want a server](#when-you-still-want-a-board-server)).
 - **The Orca desktop app.** Plugin frames and their worker run only in the desktop app. Orca's browser client
   (`orca serve` opened in a web browser) cannot run them: there, frames get no access to the plugin's own files and no
   connections, and the `.orcaboard` editor opens as plain text with "This editor needs the Orca desktop app". If you
   only use Orca that way, open the board's own address in your browser instead (see the table above).
-- **Your approval of a full-access ("trusted-worker") plugin.** The plugin's worker makes HTTP requests to the board
-  servers you list, which needs that execution mode. Orca lists what the plugin asks for before you approve:
+- **Your approval of a full-access ("trusted-worker") plugin.** The plugin's worker reads this desktop's Orca
+  database file (read-only) and makes HTTP requests to the board servers you list, which needs that execution mode;
+  reading the file needs no extra capability. Orca lists what the plugin asks for before you approve:
 
   ```text
   Runs its own code in a separate Node.js process on the Orca host, with your user account's access to that machine.
@@ -103,35 +109,61 @@ Load a regular clone, not a Git worktree. A folder counts every file in it excep
 
 ## Board sources
 
-The plugin reads one or more board servers. List them in **Settings → Plugins → Orca Board → Board sources**, one
-per line as `label = address`:
+Where the board reads runs from. List the sources in **Settings → Plugins → Orca Board → Board sources**, one per
+line as `label = address`:
 
 ```text
-This desktop = http://127.0.0.1:8510
+This desktop = local
 Build server = https://board.example.ts.net
 ```
 
-The default is the single line `This desktop = http://127.0.0.1:8510`. Commas also separate entries, so labels
-cannot contain `,` or `=`; a line without a label is labelled by its host, and a line starting with `#` is ignored.
-At most 8 sources.
+The default is the single line `This desktop = local`: this desktop's own Orca, read by the plugin itself. Commas
+also separate entries, so labels cannot contain `,` or `=`; a line without a label is labelled by its host (`local`:
+**This desktop**), and a line starting with `#` is ignored. At most 8 sources.
 
 An address must be one of:
 
-- **loopback `http`** on any port: `http://127.0.0.1:<port>`, `http://localhost:<port>` or `http://[::1]:<port>`;
-- **`https` with a host name** (not an IP address), with an optional port: `https://board.example.ts.net`,
-  `https://board.example.com:8443`.
+- **`local`**: this desktop's Orca, read by the plugin's worker from Orca's own data folder. No server.
+- **loopback `http`** on any port, a board server on this computer: `http://127.0.0.1:<port>`,
+  `http://localhost:<port>` or `http://[::1]:<port>`;
+- **`https` with a host name** (not an IP address), with an optional port, a board server elsewhere:
+  `https://board.example.ts.net`, `https://board.example.com:8443`.
 
 No path, query or credentials. Anything else (plain `http` to another machine, an IP address over `https`,
-`file:`, ...) is refused, and the views show which entry was refused and why. Whatever the address, the plugin only
+`file:`, ...) is refused, and the views show which entry was refused and why. Whatever the source, the plugin only
 asks it for the board's documented GET endpoints.
+
+Examples:
+
+| Board sources | What you get |
+|---|---|
+| `This desktop = local` (the default) | This desktop's runs. Nothing to install or start |
+| `This desktop = local`<br>`Build server = https://board.example.ts.net` | This desktop's runs and an SSH host's, each under its label |
+| `This desktop = http://127.0.0.1:8510` | A board server on this computer instead of the built-in reader (the default in 0.3.x); the server must be running |
+| `Mock = http://127.0.0.1:8519` | The synthetic mock (`python3 dev/mock_api.py`) |
+
+**Upgrading from 0.3.** The plugin never rewrites your setting. If you had saved the old default,
+`This desktop = http://127.0.0.1:8510`, it keeps reading that board server. To switch to the built-in reader,
+change the line to `This desktop = local` (or clear the setting to get the default) and stop the server if nothing
+else needs it.
 
 Every view lists the sources with a status dot: **live**, **reconnecting** or **unreachable**. An unreachable source
 shows the address it tried and where to change it, and keeps being retried; the other sources carry on. Change the
 setting and the open views start over with the new list.
 
-The board server must accept the address you reach it by: for anything other than `127.0.0.1:<port>`,
+A board server must accept the address you reach it by: for anything other than `127.0.0.1:<port>`,
 `localhost:<port>` or `[::1]:<port>` with its own port, start it with `--allow-host <host[:port]>` (or set
 `ORCA_BOARD_ALLOWED_HOSTS`); otherwise it answers `421` ([remote access](remote-access.md)).
+
+### When you still want a board server
+
+- **Another Orca**: an SSH host, a remote runtime or a headless `orca serve` has its own database. Run `orca-board`
+  there and add its address ([below](#desktop-orca-with-workspaces-on-an-ssh-host)).
+- **A browser**: the board in a system browser, or for someone without the plugin, needs the server
+  (`uvx orca-board`, then <http://127.0.0.1:8510>).
+- **An older Orca** whose plugin workers lack `node:sqlite`: the plugin then reads `http://127.0.0.1:8510`.
+- **Your own thresholds**: the built-in reader uses the default and history-derived health thresholds; the server's
+  `--threshold` settings apply to the server's answers only.
 
 ## Use it
 
@@ -206,25 +238,24 @@ VPN: see [remote access](remote-access.md).
 Some people use the Orca desktop app for local workspaces **and** an Orca server on an SSH host. Each Orca has its own
 `orchestration.db`, so each needs its own board server, and the plugin shows both:
 
-1. **On the desktop**, run a board for the desktop's Orca: `uvx orca-board` (on Windows too), or keep it running from
-   logon with the task `orca-board --print-windows-task` prints ([run as a service](run-as-a-service.md)). It listens
-   on `127.0.0.1:8510`.
+1. **On the desktop**, nothing: the plugin reads the desktop's Orca itself (`This desktop = local`).
 2. **On the remote host**, run its board and reach it by its VPN or proxy name over HTTPS, as described above.
 3. Set Board sources to both:
 
    ```text
-   This desktop = http://127.0.0.1:8510
+   This desktop = local
    Build server = https://board.example.ts.net
    ```
 
-The run rail then lists the runs of both, each under its label; one being down never hides the other.
+The run rail then lists the runs of both, each under its label; one being down never hides the other. Runs both
+databases have are merged by run id (below), the built-in source included.
 
-**Recommended instead: let the desktop's board read the remote one.** Start the desktop board with the remote as a
-source, `orca-board --source "Remote=https://board.example.ts.net"` ([sources](../reference/configuration.md#sources)),
-and leave Board sources at the default `This desktop = http://127.0.0.1:8510`. The plugin asks each board server for
-its sources (`/api/sources`) and lists them all: the run rail shows **This machine** and **Remote**, the same as a
-browser on <http://127.0.0.1:8510>, and the remote address is set in one place for both. How the two mechanisms
-combine:
+**If you also use the board in a browser, a desktop board server can read the remote one.** Start the desktop board
+with the remote as a source, `orca-board --source "Remote=https://board.example.ts.net"`
+([sources](../reference/configuration.md#sources)), and set Board sources to `This desktop = http://127.0.0.1:8510`.
+The plugin asks each board server for its sources (`/api/sources`) and lists them all: the run rail shows **This
+machine** and **Remote**, the same as a browser on <http://127.0.0.1:8510>, and the remote address is set in one
+place for both. How the two mechanisms combine:
 
 - A board server with sources becomes one entry per source. With a single Board sources entry, the entries keep the
   server's labels; with several, they are named `<Board sources label> · <server label>`.
@@ -241,6 +272,7 @@ combine:
 
   ![Run rail with a section per source and a run on two sources, listed once with a badge per source](../screenshots/board-sources-1440.png)
 - The compact panel shows each Board sources entry's own database only; use the full board for a server's sources.
+- The built-in `local` source has no sources of its own: `/api/sources` lists just this desktop.
 
 Watch for a port clash: when the desktop board holds local `8510`, a Ports-tab forward of the remote `8510` lands on
 another local port (and the remote board needs `--allow-host 127.0.0.1:<that port>`). The VPN or proxy name avoids
@@ -252,13 +284,24 @@ this, so prefer it for the remote source.
   frame (`window.orca` is defined there) and sends its requests to the plugin's worker with
   `orca.plugin.request('board.get', …)`; the worker pushes the live event stream back to the frame. In a browser,
   where `window.orca` does not exist, the page uses `fetch` and `EventSource` exactly as before.
+- **The built-in local source** (`orca-panel/src/local/`) answers the same endpoints inside the worker, with the same
+  JSON as the server: it runs the server's own SQL files (`orca_board/sql/*.sql`) and redaction patterns
+  (`orca_board/redact.json`) from the plugin folder, and CI holds both readers to the same golden answers
+  (`tests/golden/`). It opens `<ORCA_USER_DATA_PATH>/orchestration.db` with `node:sqlite` read-only plus
+  `PRAGMA query_only`, reads each answer and each poll of the live stream in one read transaction, polls for
+  changes once a second and pings every 15 s like the server, and redacts every string (always on; there is no
+  `--no-redact` here). It opens no port, so there is no HTTP surface for that source at all. Without the file
+  (Orca has not run an orchestration yet) it answers "no runs yet", and the runs appear once Orca creates it.
+- **macOS privacy**: `~/Library/Application Support/orca` is Orca's own data folder, not a location macOS protects
+  (Desktop, Documents, Downloads, iCloud Drive, Mail and other apps' containers are), and the worker is Orca's own
+  child process, so reading it needs no Full Disk Access or other permission prompt.
 - The worker (`orca-panel/src/relay.ts`) reaches only the board's documented GET endpoints (`/api/health`,
   `/api/snapshot`, `/api/history`, `/api/profiles`, `/api/sources`, and `/api/events` as a stream), only with their documented query
   parameters (including `source=<label>` for a board server's own sources), and
   only on the addresses in Board sources (or an `.orcaboard` file's `baseUrl`), under the address rules above. It is
   not a general proxy. Every request names its source; inside the page, run ids are kept apart per source, so two
   boards may even have runs with the same id.
-- What you see is what the server sends: the server redacts secrets in text fields (unless it runs with
+- What you see from a board server is what it sends: the server redacts secrets in text fields (unless it runs with
   `--no-redact`), and the plugin passes its answers through unchanged.
 - The compact panel uses the same worker but shapes a smaller snapshot per source and drops message bodies.
 - For an `https` source the worker uses Node's certificate store; Orca passes `NODE_EXTRA_CA_CERTS` and the related
@@ -266,11 +309,18 @@ this, so prefer it for the remote source.
 
 ## Troubleshooting
 
+### No runs yet
+
+With the built-in source there is nothing to start. Until Orca has run an orchestration on this desktop there is no
+`orchestration.db`, and the board says **No runs yet** (the compact panel: "No runs yet"); the first run appears by
+itself once Orca creates the file. If it stays empty while Orca runs orchestrations, check `orca-ide plugin logs
+board-panel` and that Board sources says `local`.
+
 ### First run: "Start Orca Board on this computer"
 
-The plugin does not read Orca's database itself yet: it shows what a board server sends. On a fresh install, when
-the only board source is the default `This desktop = http://127.0.0.1:8510` and nothing has ever answered there, the
-full board shows a short setup card instead of an error. Start a board server in a terminal on the same computer:
+This card is only for a board server on this computer that has never answered: Board sources reads
+`http://127.0.0.1:8510` (a setting saved with 0.3.x, or your choice), or this Orca cannot run the built-in reader and
+`local` fell back to that address. The card says which. Start a board server in a terminal on the same computer:
 
 ```sh
 uvx orca-board
@@ -279,7 +329,8 @@ uvx orca-board
 The same command works on macOS, Linux and Windows; it needs [uv](https://docs.astral.sh/uv/getting-started/installation/)
 (`pipx run orca-board` works too, see [install](install.md)). Keep the terminal open, or run the board as a
 [service](run-as-a-service.md) so it survives closing the terminal and restarts at logon. The board connects by
-itself as soon as the server answers; the card does not come back once the source has answered.
+itself as soon as the server answers; the card does not come back once the source has answered. When the built-in
+reader is available, the card also offers it: set Board sources to `This desktop = local` and no server is needed.
 
 ### Error messages
 
@@ -294,7 +345,9 @@ callout. The ones about a server that does not answer end with a link to this se
 | `no data from the board server at … for 45 s` | An open live stream stopped bringing data. The server pings every 15 s, so three missed pings mean it stopped or the connection broke (a suspended job, a laptop that slept, a dropped tunnel) | Nothing to do if it recovers: the board reconnects by itself and catches up. If it repeats, see the line above |
 | `board server not reachable at … (fetch failed: ENOTFOUND)` | The host name does not resolve | Check the address in **Board sources** and that the VPN is up |
 | `board server not reachable at … (<other detail>)` | Any other network error, such as a certificate the desktop does not trust | The detail names it. For a private certificate authority see [How it works](#how-it-works-and-what-it-can-reach) |
-| `address not allowed: "…"` | The Board sources entry breaks the [address rules](#board-sources) | Fix the entry in **Board sources** |
+| `address not allowed: "…"` | The Board sources entry breaks the [address rules](#board-sources) | Fix the entry in **Board sources** (`local`, loopback `http` or `https` with a host name) |
+| `This Orca cannot read its runs itself (node:sqlite …)` (setup card), `Orca Board: node:sqlite is not available …` (plugin log) | This Orca's plugin workers run on a Node without `node:sqlite`, so `local` reads `http://127.0.0.1:8510` instead | Update Orca, or start a board server: `uvx orca-board` |
+| `… answered 503` with `database: …` (built-in source) | SQLite could not read `orchestration.db`: locked for longer than 5 s, or damaged | Usually passes on the next poll. If it stays, check the file Orca's data folder holds and `orca-ide plugin logs board-panel` |
 | `… answered 421` | The board server refuses the `Host` the plugin uses | Start it with `--allow-host <host[:port]>` ([remote access](remote-access.md)) |
 | `… answered 503` / `too many event streams` | The server holds its maximum of 16 event streams | Close unused board tabs; with `ORCA_BOARD_LOG=1` the server logs each stream opened and closed with the number open |
 
@@ -305,12 +358,14 @@ In a browser (no plugin) the board page checks a quiet live stream the same way:
 ## Develop and check
 
 ```sh
-node --test 'orca-panel/test/**/*.test.ts'    # relay allowlist and SSE relay, page adapter, compact tree
+node --test 'orca-panel/test/**/*.test.ts'    # local reader vs tests/golden, relay allowlist and SSE relay, page adapter, compact tree
 orca-ide plugin validate .
 orca-ide plugin inspect .                      # access requested and content hash
 python3 dev/mock_api.py --name Desktop &                 # board source 1, synthetic, on 127.0.0.1:8519
 python3 dev/mock_api.py --port 8520 --name Remote &     # board source 2, on 127.0.0.1:8520
 node dev/orca_frame_sim.mjs                             # the full-board views, stand-in window.orca, on :8522
+python3 tests/fixture_db.py /tmp/fx/orchestration.db    # the built-in local source over the synthetic fixture:
+ORCA_USER_DATA_PATH=/tmp/fx node dev/orca_frame_sim.mjs --sources "This desktop = local, Remote = http://127.0.0.1:8520"
 ```
 
 `dev/orca_frame_sim.mjs` serves the plugin folder, puts a stand-in `window.orca` into each page and answers it with

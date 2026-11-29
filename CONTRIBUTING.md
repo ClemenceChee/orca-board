@@ -36,12 +36,15 @@ front end without Orca. `python3 server.py` runs the real server against `~/.orc
 ```sh
 python3 -m unittest -v                          # the full suite; needs no Orca install
 ORCA_BOARD_TEST_LIVE=1 python3 -m unittest -v   # adds a smoke test on a copy of your real database
-node --test 'orca-panel/test/**/*.test.ts'      # the Orca plugin: relay allowlist and SSE relay, page adapter, compact tree
+node --test 'orca-panel/test/**/*.test.ts'      # the Orca plugin: local reader vs tests/golden, relay, page adapter, compact tree
 python3 dev/make_goldens.py                     # rewrite tests/golden/ after a deliberate change to an API answer
 ```
 
 `tests/golden/` holds the server's answers for the synthetic fixture; `tests/test_golden.py` fails when an answer
-changes. If the change is intended, regenerate them and review `git diff tests/golden/` with the rest of the change.
+changes, and `orca-panel/test/local.test.ts` fails when the plugin's local reader answers differently. If the change
+is intended, regenerate them, make the Node reader (`orca-panel/src/local/board.ts`) match, and review
+`git diff tests/golden/` with the rest of the change. The Node test builds the fixture with `python3` (set `PYTHON`
+to use another interpreter).
 
 Run them before you open a pull request; CI runs the same commands.
 
@@ -50,7 +53,7 @@ Run them before you open a pull request; CI runs the same commands.
 | Path | What |
 |---|---|
 | `orca_board/board_sql.py` | Runs the queries, `REQUIRED_COLUMNS` (every column the board reads), row-to-object shaping |
-| `orca_board/sql/` | Every SQL statement, one query per file (shared with the plugin's local reader) |
+| `orca_board/sql/` | Every SQL statement, one query per file (shared with the plugin's local reader, `orca-panel/src/local/`) |
 | `orca_board/redact.json` | The redaction patterns, portable between Python and JavaScript; `redact.py` applies them |
 | `orca_board/server.py` | The HTTP server, SSE loop and CLI; no SQL |
 | `orca_board/units.py` | The unit `--print-systemd-unit` prints |
@@ -62,11 +65,11 @@ Run them before you open a pull request; CI runs the same commands.
 | `dev/make_goldens.py` | Rewrites the golden API answers in `tests/golden/` |
 | `tests/` | The Python test suite |
 | `orca-plugin.json` | The Orca plugin's manifest (the repository root is the plugin folder) |
-| `orca-panel/` | The experimental Orca plugin: worker and relay, compact panel, `.orcaboard` editor |
+| `orca-panel/` | The experimental Orca plugin: worker and relay, the built-in local reader (`src/local/`), compact panel, `.orcaboard` editor |
 | `dev/orca_frame_sim.mjs` | Tries the plugin's full-board views in a browser with a stand-in `window.orca` |
 | `docs/` | User documentation: getting started, guides, reference, explanation |
 
-A change to the API's shape updates [docs/reference/api.md](docs/reference/api.md) in the same pull request. A new
+A change to the API's shape updates [docs/reference/api.md](docs/reference/api.md) and both readers in the same pull request. A new
 column read from Orca goes into `REQUIRED_COLUMNS` and [docs/reference/data-map.md](docs/reference/data-map.md).
 
 ## Style

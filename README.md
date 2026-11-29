@@ -29,8 +29,9 @@ they report back, what failed and where a human decision is waiting. It reads Or
 - **Stats strip**: whole-run totals for tasks, workers, messages, gates and time.
 - **Side panel, ticker and replay scrubber**: details on click, the latest events, and a run played back at 1× to 1800× (60× by default).
 - **Live over SSE**, dark mode, keyboard navigation, reduced motion. Python standard library only; nothing to install.
-- **In a browser or inside Orca**: the same page runs in any browser, and inside the Orca desktop app as a sidebar
-  panel or a `.orcaboard` tab ([Orca plugin](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md)).
+- **Inside Orca or in a browser**: inside the Orca desktop app as a sidebar panel or a `.orcaboard` tab, reading this
+  desktop's runs itself with no server ([Orca plugin](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md)),
+  and the same page in any browser from the `orca-board` server.
 
 | Side panel | Replay | Dark |
 |---|---|---|
@@ -38,7 +39,19 @@ they report back, what failed and where a human decision is waiting. It reads Or
 
 ## Install
 
-You need Python 3.9+ (the Python that comes with the macOS Command Line Tools works) and an Orca install that has run at least one orchestration (it creates `orchestration.db`).
+### Orca desktop: install the plugin, done
+
+In the Orca desktop app, open **Settings → Plugins → Install plugin → Git URL**, enter
+`https://github.com/ClemenceChee/orca-board` and approve it. Open **Orca Board** in the right sidebar: your runs are
+there. No Python, no server, no port: the plugin reads this desktop's Orca data itself, read-only. It also adds a
+compact panel and an editor for `.orcaboard` files (the board as a tab). To add a remote Orca's board next to this
+desktop's, see [Board sources](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md#board-sources).
+
+### Headless Orca or a browser: `uvx orca-board`
+
+For an Orca without the desktop app (`orca serve`, remote runtimes) or to use the board in a browser, run the board
+server next to Orca. You need Python 3.9+ (the Python that comes with the macOS Command Line Tools works) and an Orca
+install that has run at least one orchestration (it creates `orchestration.db`).
 
 ```sh
 uvx orca-board            # one command, nothing to clone
@@ -62,9 +75,10 @@ git clone https://github.com/ClemenceChee/orca-board && cd orca-board && python3
 | In the CI test matrix | yes | yes | yes |
 
 The macOS database locations come from Orca's source and are not yet confirmed on a real install; if the
-board does not find the database, pass `--db PATH`. Per-OS steps: [install](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/install.md).
+board does not find the database, pass `--db PATH`. (The plugin needs no guess: Orca tells it its data folder.)
+Per-OS steps: [install](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/install.md).
 
-## Quick start
+## Quick start (server and browser)
 
 1. Start it: `orca-board` (or `python3 server.py` in a clone).
 2. Open <http://127.0.0.1:8510>. The board follows the most recently active run; pick another in the left rail.
@@ -84,8 +98,8 @@ The board is one page with two ways in:
 - **Orca desktop app**: install the plugin from **Settings → Plugins → Install plugin → Git URL** with
   `https://github.com/ClemenceChee/orca-board`. It adds the board as a right-sidebar panel, a compact panel,
   and an editor for `.orcaboard` files (create `board.orcaboard` in any workspace and open it to get the board as a
-  tab). Its **Board sources** setting lists the board servers to show, for example this desktop's and a remote
-  host's on your VPN; each must be running. See the
+  tab). It reads this desktop's runs itself (`This desktop = local`, the default of its **Board sources** setting);
+  add board servers there to show other Orcas too, for example a remote host's on your VPN. See the
   [Orca plugin guide](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md) (experimental).
 - **Orca headless** (`orca serve` only, no desktop app): open the board in a system browser, through an SSH tunnel,
   a private VPN or a proxy with `--allow-host`: see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
@@ -106,8 +120,9 @@ reconnecting / unreachable dot and a run count, and every run is drawn, followed
 desktop Orca that works through a remote runtime may keep its own copies of the remote's runs; the board merges them
 by run id and lists such a run once, under **On several sources**, with a badge per source: it is drawn from the copy
 with the newest activity, and a click on a badge switches to the other copy. Your browser only talks to the
-desktop's board, which reads the remote one with GET requests (allowlisted endpoints only). In the Orca plugin, point
-Board sources at the desktop's board alone; it shows the remote source too. Details:
+desktop's board, which reads the remote one with GET requests (allowlisted endpoints only). In the Orca plugin, list
+the remote board in Board sources next to `This desktop = local`, or point it at a desktop board server that has
+the remote as a source. Details:
 [sources](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md#sources).
 
 ## Documentation
@@ -130,7 +145,7 @@ This project follows a [code of conduct](https://github.com/ClemenceChee/orca-bo
 
 ```sh
 python3 -m unittest -v          # the test suite; needs no Orca install
-node --test 'orca-panel/test/**/*.test.ts'   # the Orca plugin: relay, page adapter, compact tree
+node --test 'orca-panel/test/**/*.test.ts'   # the Orca plugin: local reader (against tests/golden), relay, page adapter, compact tree
 ```
 
 ## License
