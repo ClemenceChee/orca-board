@@ -24,8 +24,12 @@ badge (it is what the screenshots are taken from).
 
 ## 2. Read the board
 
-**Left rail: runs.** Every orchestration run, newest first, with its task counts. The board focuses the most recently
-active one; click another to switch. The run stays in the URL (`?run=…`), so a link opens the same view.
+**Left rail: runs.** Every orchestration run with its task counts, grouped by where it stands: **Needs you** (a decision
+gate is open), **Needs attention** (nothing runs and a task failed or is blocked), **Running** (a worker is live; a
+worker quiet for over 15 minutes says so), **Quiet** (open work, active in the last 6 hours), **Stale 6h+** (open work,
+quiet for 6 to 12 hours), **Stale 12h+** (quiet for longer, most likely left behind) and **Done** (every task
+completed). Within a group, the most recent activity comes first. Stale 12h+ and Done fold into their heading; click it to list them (the board remembers this). The board focuses the most recently
+active run; click another to switch. The run stays in the URL (`?run=…`), so a link opens the same view.
 
 **Stats strip.** Totals for the whole run: tasks done of total (and failed), active workers by agent, retries and
 spawned sub-workers, messages by type, open gates, elapsed and idle time.

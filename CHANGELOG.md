@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- feat: the run rail groups runs by where they stand: Needs you (open gate), Needs attention (failed or blocked, nothing
+  running), Running, Quiet, Stale 6h+ (open work, quiet 6 to 12 hours), Stale 12h+ and Done, newest activity first. Each run says why
+  in a few words ("1 gate open", "2 failed · 40m ago", "1 worker · quiet 57m", "done 3h ago"). Stale 12h+ and Done fold
+  into their heading and the choice is remembered. Logic in `runState`/`sortRuns`, tested in `orca-panel/test/logic.test.ts`.
+
 ## [0.4.0] - 2026-11-29
 
 On the desktop you now install only the Orca plugin: no Python, no server. Anyone can try the board without Orca.

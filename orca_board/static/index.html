@@ -89,8 +89,30 @@ header {
 .run-top { display: flex; gap: 7px; align-items: flex-start; }
 .run-obj { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: transparent; border: 1px solid var(--border); }
-.dot.active { background: var(--s-completed); border-color: var(--s-completed); animation: blink 1.6s ease-in-out infinite; }
+.dot.running { background: var(--s-completed); border-color: var(--s-completed); animation: blink 1.6s ease-in-out infinite; }
 .dot.gate { background: var(--gate); border-color: var(--gate); animation: blink 1.2s ease-in-out infinite; }
+.dot.attention { background: var(--s-failed); border-color: var(--s-failed); }
+.dot.done { border-color: var(--s-completed); }
+.dot.stale, .dot.abandoned { border-style: dashed; }
+.dot.abandoned { opacity: .6; }
+/* state groups in the run rail: a small heading per state; Done and Stale fold */
+#runs .grp-h { margin: 6px 0 2px; padding: 0 8px; font-size: 11px; color: var(--muted); }
+#runs .grp-h > * { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+#runs .grp-h.fold > button { cursor: pointer; }
+#runs .grp-h.fold > button:hover { background: transparent; color: var(--text); }
+#runs .grp-label { font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+#runs .grp-n { font-variant-numeric: tabular-nums; }
+#runs .grp-chev { margin-left: auto; text-decoration: underline; text-underline-offset: 2px; }
+#runs .g-gate .grp-label { color: var(--gate); }
+#runs .g-attention .grp-label { color: var(--s-failed); }
+#runs .g-running .grp-label { color: var(--s-completed); }
+.st-tag { font-weight: 600; color: var(--text); }
+.st-tag.t-gate { color: var(--gate); }
+.st-tag.t-attention { color: var(--s-failed); }
+.st-tag.t-running { color: var(--s-completed); }
+.st-tag.t-idle, .st-tag.t-stale, .st-tag.t-abandoned, .st-tag.t-done { color: var(--muted); font-weight: 400; }
+#runs li.r-stale .run-obj, #runs li.r-abandoned .run-obj, #runs li.r-done .run-obj { font-weight: 500; color: var(--muted); }
 .run-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 3px 0 0 15px; color: var(--muted); font-size: 11px; align-items: center; }
 .run-meta code { font-family: var(--mono); font-size: 11px; }
 .cnt { display: inline-flex; align-items: center; gap: 3px; }
@@ -243,7 +265,7 @@ header {
 
 @media (prefers-reduced-motion: reduce) {
   .node.running .halo { animation: none; opacity: .7; stroke-width: 3; }
-  .node .body.shake, .gate.pending .diamond, .gate.settle .diamond, .dot.active, .dot.gate { animation: none; }
+  .node .body.shake, .gate.pending .diamond, .gate.settle .diamond, .dot.running, .dot.gate { animation: none; }
   .gate.pending .diamond { stroke: var(--text); }
 }
 
@@ -316,6 +338,7 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
     border-left: 2px solid var(--border); align-self: flex-start; text-transform: none; letter-spacing: 0; }
   :root.orca-frame #runs li.src-h.shared { border-left-color: var(--accent); }
   :root.orca-frame #runs li.src-err { flex: 0 0 min(260px, 80%); }
+  :root.orca-frame #runs li.grp-h { flex: 0 0 auto; margin: 0; align-self: center; }
   :root.orca-frame #runs button { margin: 0; }
   :root.orca-frame #stats { left: 52px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 124px; overflow-x: auto; }
   :root.orca-frame #legend { display: none; }
@@ -686,6 +709,42 @@ function healthFlags(input) {
       { open_s: Math.round(open), limit_s: th.gate_wait_s, gate: g.id });
   }
   return flags.sort((a, b) => HEALTH_ORDER.indexOf(a.kind) - HEALTH_ORDER.indexOf(b.kind));
+}
+
+// Where a run stands, for the run rail, from its summary row alone (task counts, live workers, pending
+// gates, last activity). In rail order:
+//   gate      a decision gate waits for you (however old: only you can close it)
+//   attention nothing runs and a task failed or is blocked
+//   running   a worker is live
+//   idle      nothing runs, work is still open, and the run was active in the last STALE_AFTER_S
+//   stale     the same, but quiet for STALE_AFTER_S to ABANDONED_AFTER_S: worth a look or a restart
+//   abandoned quiet for longer than ABANDONED_AFTER_S: most likely left behind
+//   done      every task completed and nothing runs or waits
+// A failed run that stayed quiet past STALE_AFTER_S ages the same way, so old failures do not hold the top.
+const STALE_AFTER_S = 6 * 3600;
+const ABANDONED_AFTER_S = 12 * 3600;
+const RUN_STATES = ['gate', 'attention', 'running', 'idle', 'stale', 'abandoned', 'done'];
+function runState(r, now) {
+  const counts = r && r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
+  const n = (k) => Number(counts[k]) || 0;
+  const total = Object.values(counts).reduce((a, v) => a + (Number(v) || 0), 0);
+  const last = tMs(r && r.last_activity) ?? tMs(r && r.updated_at) ?? tMs(r && r.created_at);
+  const quiet_s = last == null ? null : Math.max(0, (now - last) / 1000);
+  const out = (state) => ({ state, quiet_s, failed: n('failed'), blocked: n('blocked'), total });
+  if ((Number(r && r.pending_gates) || 0) > 0) return out('gate');
+  if ((Number(r && r.active_workers) || 0) > 0) return out('running');
+  if (total > 0 && n('completed') === total) return out('done');
+  if (quiet_s == null || quiet_s > ABANDONED_AFTER_S) return out('abandoned');
+  if (quiet_s > STALE_AFTER_S) return out('stale');
+  if (n('failed') || n('blocked')) return out('attention');
+  return out('idle');
+}
+// Rail order: by state, then the most recent activity first.
+function sortRuns(runs, now) {
+  return runs.map((r) => ({ r, s: runState(r, now) }))
+    .sort((a, b) => RUN_STATES.indexOf(a.s.state) - RUN_STATES.indexOf(b.s.state)
+      || (a.s.quiet_s ?? Infinity) - (b.s.quiet_s ?? Infinity)
+      || (String(b.r.id) > String(a.r.id) ? 1 : String(b.r.id) < String(a.r.id) ? -1 : 0));
 }
 // board-logic:end
 
@@ -1263,15 +1322,41 @@ async function checkHealth() {
 }
 
 // ------------------------------------------------------------ left rail
+// The rail sorts runs by where they stand (runState) under a small heading per state. Done and abandoned
+// runs fold into their heading; a click opens it, and the choice is remembered per viewer. The run on
+// the board stays listed even inside a folded group.
+const RAIL_OPEN_KEY = 'orca-board.railOpen';
+const RUN_QUIET_NOTE_S = 15 * 60;
+const RAIL_FOLDED = ['abandoned', 'done'];
+const hrs = (sec) => Math.round(sec / 3600) + 'h';
+const RAIL_LABEL = { gate: 'Needs you', attention: 'Needs attention', running: 'Running', idle: 'Quiet',
+  stale: 'Stale ' + hrs(STALE_AFTER_S) + '+', abandoned: 'Stale ' + hrs(ABANDONED_AFTER_S) + '+', done: 'Done' };
+const RAIL_HINT = {
+  gate: 'A decision gate waits for your answer.',
+  attention: 'Nothing runs and a task failed or is blocked.',
+  running: 'A worker is live.',
+  idle: 'Nothing runs right now, but work is open and the run was active in the last ' + hrs(STALE_AFTER_S) + '.',
+  stale: 'Work is open but nothing happened for ' + hrs(STALE_AFTER_S) + ' to ' + hrs(ABANDONED_AFTER_S) + ': worth a look.',
+  abandoned: 'Work is open but nothing happened for over ' + hrs(ABANDONED_AFTER_S) + ': most likely left behind.',
+  done: 'Every task completed.',
+};
+const railOpen = (() => { try { return new Set(JSON.parse(window.localStorage.getItem(RAIL_OPEN_KEY) || '[]')); } catch (e) { return new Set(); } })();
+function toggleRailGroup(state) {
+  if (railOpen.has(state)) railOpen.delete(state); else railOpen.add(state);
+  try { window.localStorage.setItem(RAIL_OPEN_KEY, JSON.stringify([...railOpen])); } catch (e) { /* no storage */ }
+  renderRail();
+}
+// The rail's clock: the server's time, not the replay scrubber, since run summaries are always live.
+const railNow = () => Date.now() - S.skew;
 function renderRail() {
   const ul = $('#runs');
-  const runs = [...S.runs.values()].sort((a, b) => cmpT(b.created_at, a.created_at) || cmp(b.id, a.id));
   const curId = S.run ? S.run.id : null;
+  const now = railNow();
   const sources = net.sources ? net.sources() : null;
-  if (!sources) { ul.replaceChildren(...runs.map((r) => railRun(r, curId))); return; }
+  if (!sources) { ul.replaceChildren(...railGroups([...S.runs.values()], curId, now)); return; }
   // Several sources: a section per source (label, status, run count) with the runs only it has, then
   // the runs several sources have, listed once with a badge per source.
-  const g = groupRuns(runs, sources);
+  const g = groupRuns([...S.runs.values()], sources);
   const items = [];
   for (const src of sources) {
     const own = g.perSource.get(src.id).length, both = (g.counts.get(src.id) || 0) - own;
@@ -1283,7 +1368,7 @@ function renderRail() {
     items.push(h);
     if (net.firstRun && net.firstRun()) items.push(el('li', 'src-err setup', 'no board server yet; see the setup steps'));
     else if (src.status === 'unreachable' && src.detail) items.push(el('li', 'src-err', src.detail));
-    for (const r of g.perSource.get(src.id)) items.push(railRun(r, curId));
+    items.push(...railGroups(g.perSource.get(src.id), curId, now));
   }
   if (g.shared.length) {
     const h = el('li', 'src-h shared');
@@ -1292,14 +1377,42 @@ function renderRail() {
       + 'runtime\'s runs), listed once. Drawn from the copy with the newest activity; pick a source on the badge.';
     items.push(h);
     const label = new Map(sources.map((s) => [s.id, s.label]));
-    for (const m of g.shared) {
+    const shown = new Map(g.shared.map((m) => {
       const mine = m.copies.find((r) => r.id === curId);
-      const li = railRun(mine || m.run, curId);
-      li.append(sourceBadges(m.copies, mine ? mine.id : m.run.id, label));
+      return [mine || m.run, (li) => li.append(sourceBadges(m.copies, mine ? mine.id : m.run.id, label))];
+    }));
+    items.push(...railGroups([...shown.keys()], curId, now, (r, li) => shown.get(r)(li)));
+  }
+  ul.replaceChildren(...items);
+}
+// One list of runs as state groups: a heading (label, count; Done and Stale fold) and its runs.
+function railGroups(runs, curId, now, decorate) {
+  const items = [];
+  const sorted = sortRuns(runs, now);
+  for (const state of RUN_STATES) {
+    const group = sorted.filter((x) => x.s.state === state);
+    if (!group.length) continue;
+    const foldable = RAIL_FOLDED.includes(state);
+    const open = !foldable || railOpen.has(state);
+    const h = el('li', 'grp-h g-' + state + (foldable ? ' fold' : ''));
+    const head = foldable ? el('button') : el('div');
+    head.append(el('span', 'grp-label', RAIL_LABEL[state]), el('span', 'grp-n', String(group.length)));
+    if (foldable) {
+      head.append(el('span', 'grp-chev', open ? 'hide' : 'show'));
+      head.setAttribute('aria-expanded', String(open));
+      head.addEventListener('click', () => toggleRailGroup(state));
+    }
+    head.title = RAIL_HINT[state];
+    h.append(head);
+    items.push(h);
+    for (const x of group) {
+      if (!open && x.r.id !== curId) continue;
+      const li = railRun(x.r, curId, x.s);
+      if (decorate) decorate(x.r, li);
       items.push(li);
     }
   }
-  ul.replaceChildren(...items);
+  return items;
 }
 // One small button per source that has this run; the copy drawn is marked. Clicking another switches.
 function sourceBadges(copies, shownId, label) {
@@ -1314,26 +1427,41 @@ function sourceBadges(copies, shownId, label) {
   });
   return box;
 }
-function railRun(r, curId) {
-  const li = el('li');
+// The few words beside a run in the rail: what it waits on, or how long it has been quiet.
+function stateText(r, st) {
+  const ago = st.quiet_s == null ? '' : fmtShort(st.quiet_s);
+  const n = (v, one, many) => v + ' ' + (v === 1 ? one : many);
+  switch (st.state) {
+    case 'gate': return n(Number(r.pending_gates) || 0, 'gate open', 'gates open');
+    // A live worker sends heartbeats; a long silence suggests it hangs.
+    case 'running': return n(Number(r.active_workers) || 0, 'worker', 'workers')
+      + (st.quiet_s != null && st.quiet_s > RUN_QUIET_NOTE_S ? ' · quiet ' + ago : '');
+    case 'attention': return [st.failed && st.failed + ' failed', st.blocked && st.blocked + ' blocked']
+      .filter(Boolean).join(' · ') + (ago ? ' · ' + ago + ' ago' : '');
+    case 'done': return ago ? 'done ' + ago + ' ago' : 'done';
+    default: return ago ? 'quiet ' + ago : 'no activity';
+  }
+}
+function railRun(r, curId, st) {
+  st = st || runState(r, railNow());
+  const li = el('li', 'r-' + st.state);
   const b = el('button');
   if (r.id === curId) b.classList.add('cur');
-  b.title = r.raw_id || r.id;
+  b.title = (r.raw_id || r.id) + '\n' + RAIL_LABEL[st.state] + ': ' + RAIL_HINT[st.state]
+    + (r.last_activity ? '\nLast activity ' + fmtDT(r.last_activity) : '');
   const top = el('div', 'run-top');
-  const dot = el('span', 'dot');
-  if ((r.active_workers || 0) > 0) { dot.classList.add('active'); dot.title = r.active_workers + ' active worker(s)'; }
-  else if ((r.pending_gates || 0) > 0) { dot.classList.add('gate'); dot.title = r.pending_gates + ' pending gate(s)'; }
+  const dot = el('span', 'dot ' + st.state);
   top.append(dot, el('span', 'run-obj', r.objective || '(no objective)'));
   const meta = el('div', 'run-meta');
-  meta.append(el('code', null, '…' + shortId(r.raw_id || r.id)));
+  meta.append(el('span', 'st-tag t-' + st.state, stateText(r, st)), el('code', null, '…' + shortId(r.raw_id || r.id)));
   const counts = r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
   const total = Object.values(counts).reduce((a, n) => a + (Number(n) || 0), 0);
   meta.append(el('span', null, total + (total === 1 ? ' task' : ' tasks')));
-  for (const st of [...TASK_STATUSES, ...Object.keys(counts).filter((k) => !TASK_STATUSES.includes(k))]) {
-    if (!counts[st]) continue;
-    const c = el('span', 'cnt', counts[st]);
-    c.style.setProperty('--c', 'var(--s-' + (TASK_STATUSES.includes(st) ? st : 'other') + ')');
-    c.title = st;
+  for (const k of [...TASK_STATUSES, ...Object.keys(counts).filter((x) => !TASK_STATUSES.includes(x))]) {
+    if (!counts[k]) continue;
+    const c = el('span', 'cnt', counts[k]);
+    c.style.setProperty('--c', 'var(--s-' + (TASK_STATUSES.includes(k) ? k : 'other') + ')');
+    c.title = k;
     meta.append(c);
   }
   b.append(top, meta);
@@ -2660,6 +2788,8 @@ net.ready.then((cfg) => {
   if (cfg.run) S.runId = cfg.run;
   net.onSources(() => { renderRail(); if (apiDown) showNoServer(); });
   renderRail(); start();
+  // Quiet times and the idle-to-stale switch move with the clock, not only with new events.
+  setInterval(() => { if (!document.hidden) renderRail(); }, 60000);
 });
 })();
 </script>

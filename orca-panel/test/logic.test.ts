@@ -9,7 +9,8 @@ const html = readFileSync(new URL('../../orca_board/static/index.html', import.m
 const block = /\/\/ board-logic:begin\n([\s\S]*?)\/\/ board-logic:end/.exec(html)
 if (!block) throw new Error('board-logic markers not found in index.html')
 const NAMES = ['COORD', 'isRunning', 'parseT', 'fmtDur', 'fmtShort', 'liveSeconds', 'effectiveParents', 'isDone', 'focusPlan',
-  'titlePattern', 'percentile', 'workerSpan', 'taskSpan', 'healthFlags', 'healthConfig', 'DEFAULT_THRESHOLDS']
+  'titlePattern', 'percentile', 'workerSpan', 'taskSpan', 'healthFlags', 'healthConfig', 'DEFAULT_THRESHOLDS',
+  'runState', 'sortRuns', 'RUN_STATES', 'STALE_AFTER_S', 'ABANDONED_AFTER_S']
 const ctx = vm.createContext({ Map, Set, Math, Date, JSON, String, Object, Array, Number, isFinite, isNaN })
 vm.runInContext(block[1] + '\nthis.L = {' + NAMES.join(', ') + '};', ctx)
 const L = (ctx as any).L
@@ -277,4 +278,43 @@ test('flags come most urgent first', () => {
   const ds = [d, ...Array.from({ length: 3 }, (_, i) => ({ id: 'x' + i, task_id: 't1', state: 'failed', dispatched_at: at(i), completed_at: iso(i) }))]
   const g = { id: 'g1', task_id: 't1', status: 'pending', created_at: at(0) }
   assert.deepEqual(plain(L.healthFlags(base({ dispatches: ds, gates: [g], now: now(1000) })).map((f: any) => f.kind)), ['stalled', 'gate', 'retries'])
+})
+
+// ------------------------------------------------------------ run rail: where each run stands
+const run = (id: string, o: Record<string, unknown>) => ({ id, task_counts: {}, active_workers: 0, pending_gates: 0, ...o })
+
+test('runState: gate beats everything, then live workers, then all-completed is done', () => {
+  const t = now(100)
+  assert.equal(L.runState(run('a', { pending_gates: 1, active_workers: 2, last_activity: at(-30 * 86400) }), t).state, 'gate')
+  assert.equal(L.runState(run('b', { active_workers: 1, task_counts: { failed: 1 }, last_activity: at(0) }), t).state, 'running')
+  assert.equal(L.runState(run('c', { task_counts: { completed: 4 }, last_activity: at(0) }), t).state, 'done')
+})
+
+test('runState: quiet runs with open work are idle, then stale past STALE_AFTER_S; failures need attention until then', () => {
+  const S = L.STALE_AFTER_S
+  const open = { task_counts: { completed: 1, pending: 2 } }
+  assert.equal(L.runState(run('i', { ...open, last_activity: at(0) }), now(60)).state, 'idle')
+  assert.equal(L.runState(run('s', { ...open, last_activity: at(0) }), now(S + 1)).state, 'stale')
+  assert.equal(L.runState(run('s', { ...open, last_activity: at(0) }), now(L.ABANDONED_AFTER_S + 1)).state, 'abandoned')
+  const failed = { task_counts: { completed: 1, failed: 1 }, last_activity: at(0) }
+  const st = L.runState(run('f', failed), now(60))
+  assert.deepEqual([st.state, st.failed, st.quiet_s], ['attention', 1, 60])
+  assert.equal(L.runState(run('f', failed), now(S + 1)).state, 'stale')
+  assert.equal(L.runState(run('f', failed), now(L.ABANDONED_AFTER_S + 1)).state, 'abandoned')
+  assert.equal(L.runState(run('e', {}), now(0)).state, 'abandoned', 'no tasks and no timestamp: nothing to wait for')
+  assert.equal(L.runState(run('e', { created_at: at(0) }), now(60)).state, 'idle', 'a fresh empty run is idle')
+})
+
+test('sortRuns: state order first, most recent activity next', () => {
+  const t = now(1000)
+  const rows = [
+    run('done', { task_counts: { completed: 1 }, last_activity: at(999) }),
+    run('idle-old', { task_counts: { pending: 1 }, last_activity: at(100) }),
+    run('gate', { pending_gates: 1, last_activity: at(0) }),
+    run('idle-new', { task_counts: { pending: 1 }, last_activity: at(900) }),
+    run('live', { active_workers: 1, last_activity: at(500) }),
+    run('old', { task_counts: { pending: 1 }, last_activity: at(-L.ABANDONED_AFTER_S) }),
+    run('stale', { task_counts: { pending: 1 }, last_activity: at(-L.STALE_AFTER_S) }),
+  ]
+  assert.deepEqual(L.sortRuns(rows, t).map((x: any) => x.r.id), ['gate', 'live', 'idle-new', 'idle-old', 'stale', 'old', 'done'])
 })
