@@ -256,9 +256,9 @@ def seed():
 
     RUNS[R1] = {"id": R1, "objective": "Mock: build a live board", "coordinator_handle": COORD_TERM[R1],
                 "coordinator_handles": [COORD_TERM[R1], "run:" + R1], "created_at": ts(-1500), "updated_at": ts(-5)}
-    add_task("task_e7a101", R1, "T1 evaluate orca-orchestra and agents-observe", "completed",
+    add_task("task_e7a101", R1, "T1 evaluate existing tools", "completed",
              created=-1480, completed=-1100,
-             result="orca-orchestra covers the DAG but not lineage; agents-observe covers hooks only. Build Phase 1.")
+             result="The existing tools cover 3 of 14 board elements: no lineage, no messages, no replay. Build Phase 1.")
     add_task("task_b2c202", R1, "T2 backend: server.py and SQL module", "dispatched",
              deps=["task_e7a101"], created=-1090)
     add_task("task_5q1m03", R1, "T2a SQL module and schema check", "dispatched", created=-700)
@@ -282,15 +282,15 @@ def seed():
     add_dispatch("ctx_f3e4d2", R1, "task_f3e404", "ready", "claude", "opus-5.5", "orca-board/t3-frontend",
                  created=-890, retry_of="ctx_f3e4d1", presence="working")
 
-    add_gate("gate_g1a001", R1, "task_e7a101", "Install the orca-orchestra plugin? It needs `orca plugin system on` and --approve.",
+    add_gate("gate_g1a001", R1, "task_e7a101", "Install an existing plugin instead of building?",
              ["Install with --approve", "Skip it, build Phase 1", "Ask again after T2"], created=-1095)
 
     c = "run:" + R1
-    add_message(R1, "dispatch", c, "dispatch:ctx_e7a1d1", "T1 evaluate", "Read both repos; report coverage.", created=-1470)
+    add_message(R1, "dispatch", c, "dispatch:ctx_e7a1d1", "T1 evaluate", "Read the existing tools; report coverage.", created=-1470)
     add_message(R1, "status", COORD_TERM[R1].replace("c001", "c001"), "dispatch:ctx_e7a1d1", "ack", created=-1460)
     add_message(R1, "worker_done", term_for("ctx_e7a1d1"), c, "T1 done: build Phase 1",
                 "Report in docs/T1.md. <b>this must render as text</b>", created=-1100)
-    add_message(R1, "decision_gate", c, "owner", "G1: install orca-orchestra?", created=-1095, priority="high")
+    add_message(R1, "decision_gate", c, "owner", "G1: install an existing plugin?", created=-1095, priority="high")
     add_message(R1, "dispatch", c, "dispatch:ctx_b2c2d1", "T2 backend", created=-1080)
     add_message(R1, "dispatch", c, "dispatch:ctx_f3e4d1", "T3 frontend", created=-1075)
     add_message(R1, "escalation", "dispatch:ctx_f3e4d1", c, "Worker crashed", "agent exited (code 1)", created=-900)

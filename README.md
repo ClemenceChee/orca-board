@@ -23,7 +23,7 @@ they report back, what failed and where a human decision is waiting. It reads Or
 - **Message particles by type**: dispatches, reports, questions and escalations, heartbeats.
 - **Decision-gate diamonds**: amber while open, settled once resolved.
 - **Stats strip**: whole-run totals for tasks, workers, messages, gates and time.
-- **Side panel, ticker and replay scrubber**: details on click, the latest events, and a run played back at up to 60×.
+- **Side panel, ticker and replay scrubber**: details on click, the latest events, and a run played back at 1× to 1800× (60× by default).
 - **Live over SSE**, dark mode, keyboard navigation, reduced motion. Python standard library only; nothing to install.
 
 | Side panel | Replay | Dark |
