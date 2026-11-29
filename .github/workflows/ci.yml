@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 is the minimum (requires-python): the oldest version that actions/setup-python ships for
+        # ubuntu-latest (26.04), macos-latest and windows-latest and that is not end-of-life.
+        # Every OS runs the minimum and 3.12; the newer versions run on Linux only, to keep the
+        # matrix lean (macOS and Windows runners are the slow and costly ones).
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.12"]
+        include:
+          - os: ubuntu-latest
+            python: "3.13"
+          - os: ubuntu-latest
+            python: "3.14"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Versions
+        run: python -c "import sys, sqlite3; print(sys.platform, sys.version); print('sqlite', sqlite3.sqlite_version)"
+      # Runs against the synthetic fixture (tests/fixture_db.py); no Orca, no real database.
+      - name: Unit tests
+        run: python -m unittest -v
+        env:
+          PYTHONUTF8: "0"  # test the default text encoding of each OS, not UTF-8 mode
+          ORCA_BOARD_TEST_SSE_WAIT: "15"
+
+  build:
+    name: Build and install the wheel (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash  # Git Bash on Windows, so one script serves all three
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Build sdist and wheel
+        run: uv build
+      - name: List the wheel
+        run: python -m zipfile -l dist/*.whl
+      # Install into a fresh venv outside the checkout, so nothing is imported from the source tree.
+      - name: Install the wheel in a fresh venv and run it
+        run: |
+          python tests/fixture_db.py "$RUNNER_TEMP/fixture.db"
+          uv venv --python "${{ matrix.python }}" "$RUNNER_TEMP/venv"
+          if [ "$RUNNER_OS" = "Windows" ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" uv pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$BIN/orca-board" --version
+          "$BIN/orca-board" --once --db "$RUNNER_TEMP/fixture.db" | head -c 300; echo
+          "$BIN/python" -m orca_board --once --db "$RUNNER_TEMP/fixture.db" > /dev/null
+          "$BIN/orca-board" --print-systemd-unit | grep -E '^(ExecStart|ProtectSystem)='
+          "$BIN/orca-board" --print-launchd-plist | grep -F '<key>ProgramArguments</key>'
+          "$BIN/orca-board" --print-windows-task | grep -E '^schtasks /Create /TN "Orca Board" /SC ONLOGON'
+      - name: Serve the fixture and fetch /api/health
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
+          "$BIN/orca-board" --port 8519 --db "$RUNNER_TEMP/fixture.db" &
+          pid=$!
+          for i in $(seq 1 50); do
+            if curl -fsS http://127.0.0.1:8519/api/health; then ok=1; break; fi
+            sleep 0.2
+          done
+          kill "$pid" || true
+          test "${ok:-}" = 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  orca-panel:
+    name: orca-panel (Node 24)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      # A quoted glob: node --test expands it itself (Node 21+); it does not take a directory.
+      - name: Node tests
+        run: node --test 'orca-panel/test/**/*.test.ts'

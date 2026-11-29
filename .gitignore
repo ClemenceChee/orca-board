@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Databases: never commit an Orca database or a copy of one. The tests build their fixtures at run
+# time in a temp dir (tests/fixture_db.py), so no database file belongs in the repo.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# Secrets and local environment
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.netrc
+.npmrc
+.pypirc
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Node (orca-panel has no install step, but keep a stray install out)
+node_modules/

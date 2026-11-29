@@ -1,0 +1,1338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Orca Board</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --bg: #f4f5f7; --surface: #ffffff; --surface2: #eceef2; --text: #1b1f24; --muted: #5d6672;
+  --border: #d5d9df; --edge: #a3abb5; --dep: #7c8794; --accent: #3b5bdb; --coord: #24303f; --coord-text: #f4f6f9;
+  --s-pending: #8a94a0; --s-ready: #6f7fd6; --s-dispatched: #2f7fe0; --s-completed: #1f9d55;
+  --s-failed: #d64545; --s-blocked: #d4861b; --s-other: #8a94a0;
+  --flash-ok: #c9f2d8; --flash-bad: #ffd4d4;
+  --m-dispatch: #2f7fe0; --m-done: #1f9d55; --m-amber: #e09b00; --m-hb: rgba(120,128,138,.45); --m-neutral: #8b7bb8;
+  --gate: #f0a500; --gate-done: #9aa3ad;
+  --p-working: #1f9d55; --p-resting: #8a94a0; --p-prompt: #e09b00; --p-gone: #c3c8cf;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1116; --surface: #171b22; --surface2: #1f252e; --text: #e5e8ed; --muted: #9aa4b1;
+    --border: #2c333d; --edge: #4d5762; --dep: #7d8996; --accent: #7c95ff; --coord: #2a3647; --coord-text: #eef2f7;
+    --s-pending: #6f7985; --s-ready: #8191ea; --s-dispatched: #4b95f0; --s-completed: #34b26a;
+    --s-failed: #ea5a5a; --s-blocked: #e09a35; --s-other: #6f7985;
+    --flash-ok: #1d4d33; --flash-bad: #5a2222;
+    --m-dispatch: #4b95f0; --m-done: #34b26a; --m-amber: #f0b429; --m-hb: rgba(150,158,170,.35); --m-neutral: #a596d6;
+    --gate: #f5b52e; --gate-done: #5d6773;
+    --p-working: #34b26a; --p-resting: #6f7985; --p-prompt: #f0b429; --p-gone: #3d4550;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  font: 13px/1.4 var(--font); color: var(--text); background: var(--bg);
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; width: 100%;
+}
+button, select, input { font: inherit; color: inherit; }
+button {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* header */
+header {
+  display: flex; align-items: center; gap: 12px; padding: 8px 14px; min-width: 0;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.brand { font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+#runTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#runTitle b { color: var(--text); font-weight: 600; }
+.spacer { flex: 1; }
+.badge-h { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; font-size: 12px; }
+.badge-h i { width: 8px; height: 8px; border-radius: 50%; background: var(--s-pending); display: inline-block; }
+#conn.live i { background: var(--s-completed); }
+#conn.connecting i, #conn.reconnecting i { background: var(--m-amber); }
+#conn.offline i { background: var(--s-failed); }
+#conn.replay i { background: var(--accent); }
+#health.bad { border-color: var(--s-failed); color: var(--s-failed); }
+
+/* app body */
+#app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 0; min-width: 0; }
+@media (max-width: 1100px) { #app { grid-template-columns: 200px minmax(0, 1fr); } }
+#rail { border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto; overflow-x: hidden; min-width: 0; }
+.rail-h { padding: 10px 12px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+#runs { list-style: none; margin: 0; padding: 0 6px 10px; }
+#runs button {
+  display: block; width: 100%; text-align: left; border: 1px solid transparent; background: transparent;
+  border-radius: 8px; padding: 7px 8px; margin-bottom: 2px;
+}
+#runs button:hover { background: var(--surface2); }
+#runs button.cur { background: var(--surface2); border-color: var(--accent); }
+.run-top { display: flex; gap: 7px; align-items: flex-start; }
+.run-obj { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: transparent; border: 1px solid var(--border); }
+.dot.active { background: var(--s-completed); border-color: var(--s-completed); animation: blink 1.6s ease-in-out infinite; }
+.dot.gate { background: var(--gate); border-color: var(--gate); animation: blink 1.2s ease-in-out infinite; }
+.run-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 3px 0 0 15px; color: var(--muted); font-size: 11px; align-items: center; }
+.run-meta code { font-family: var(--mono); font-size: 11px; }
+.cnt { display: inline-flex; align-items: center; gap: 3px; }
+.cnt::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--c, var(--s-other)); }
+
+/* stage */
+#stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#board { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#board:active { cursor: grabbing; }
+.tools { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; }
+#legend {
+  position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: calc(100% - 20px);
+  background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--border); border-radius: 8px;
+  padding: 5px 9px; font-size: 11px; color: var(--muted); pointer-events: none;
+}
+#legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+#legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); display: inline-block; }
+#legend i.sq { border-radius: 2px; }
+#empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+
+/* stats strip: run totals across the top of the stage */
+#stats {
+  position: absolute; top: 10px; left: 58px; right: 10px; display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+}
+#stats.dim { opacity: .55; }
+.stat {
+  background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 10px 7px; min-width: 0;
+}
+.stat .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.stat .v { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.stat .v b { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.stat .v span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.stat .sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.stat .sub i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: 4px; vertical-align: 0; }
+.stat .sub i.dia { border-radius: 1px; transform: rotate(45deg); }
+.seg { display: flex; gap: 2px; height: 6px; margin: 4px 0 3px; }
+.seg i { display: block; min-width: 4px; border-radius: 3px; }
+.seg.empty { background: var(--surface2); border-radius: 3px; }
+
+/* svg */
+.link { fill: none; stroke: var(--edge); stroke-width: 1.5; }
+.link.spawn { stroke-dasharray: 2 4; stroke-width: 2; }
+.dep { fill: none; stroke: var(--dep); stroke-width: 1.3; stroke-dasharray: 6 4; opacity: .85; }
+.dep.met { opacity: .45; }
+#arrow path { fill: var(--dep); }
+.node { cursor: pointer; outline: none; }
+.node .card { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+.node:hover .card { stroke: var(--accent); }
+.node.selected .card { stroke: var(--accent); stroke-width: 2.5; }
+.node:focus-visible .card { stroke: var(--accent); stroke-width: 2.5; }
+.node .halo { fill: none; stroke: var(--s-dispatched); stroke-width: 2; opacity: 0; }
+.node.running .halo { animation: pulse 1.8s ease-out infinite; }
+.node .stripe { fill: var(--sc, var(--s-other)); }
+.node .title { font-weight: 600; font-size: 12px; fill: var(--text); }
+.node .meta { font-size: 11px; fill: var(--muted); }
+.node .badge rect { fill: var(--surface2); }
+.node .badge text { font-size: 10.5px; fill: var(--text); font-family: var(--mono); }
+.node .retry rect { fill: var(--s-blocked); }
+.node .retry text { font-size: 10px; font-weight: 700; fill: #fff; }
+.pdot { fill: var(--p-gone); }
+.pdot.working { fill: var(--p-working); } .pdot.resting { fill: var(--p-resting); } .pdot.prompt { fill: var(--p-prompt); }
+.st-pending { --sc: var(--s-pending); } .st-ready { --sc: var(--s-ready); } .st-dispatched { --sc: var(--s-dispatched); }
+.st-completed { --sc: var(--s-completed); } .st-failed { --sc: var(--s-failed); } .st-blocked { --sc: var(--s-blocked); }
+.st-other { --sc: var(--s-other); }
+.node.coord .card { fill: var(--coord); stroke: var(--coord); }
+.node.coord .title, .node.coord .meta { fill: var(--coord-text); }
+.node.coord .meta { opacity: .8; }
+.node.coord .stripe { fill: var(--accent); }
+.node.coord .badge rect { fill: rgba(255,255,255,.12); }
+.node.coord .badge text { fill: var(--coord-text); }
+.node .body { transform-box: fill-box; transform-origin: center; }
+.node .body.flash-ok .card { animation: flashok 1.4s ease-out; }
+.node .body.shake { animation: shake .55s ease-in-out; }
+.node .body.shake .card { animation: flashbad 1.4s ease-out; }
+.gate line { stroke: var(--gate); stroke-width: 1.5; }
+.gate .diamond { fill: var(--gate); stroke: var(--surface); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; }
+.gate.pending .diamond { animation: throb 1.2s ease-in-out infinite; }
+.gate.resolved line { stroke: var(--gate-done); }
+.gate.resolved .diamond { fill: var(--gate-done); }
+.gate.settle .diamond { animation: settle .9s ease-out; }
+.gate .gcount { font-size: 9px; font-weight: 700; fill: var(--text); }
+.particle { stroke: var(--surface); stroke-width: 1; }
+.trail { fill: none; stroke-width: 2; opacity: .5; }
+.m-dispatch { --mc: var(--m-dispatch); } .m-done { --mc: var(--m-done); } .m-amber { --mc: var(--m-amber); }
+.m-hb { --mc: var(--m-hb); } .m-neutral { --mc: var(--m-neutral); }
+.particle, .ripple { fill: var(--mc); }
+.trail { stroke: var(--mc); }
+.ripple { fill: none; stroke: var(--mc); stroke-width: 2; }
+
+@keyframes pulse { 0% { opacity: .85; stroke-width: 2; } 75% { opacity: 0; stroke-width: 12; } 100% { opacity: 0; stroke-width: 12; } }
+@keyframes flashok { 0%, 25% { fill: var(--flash-ok); stroke: var(--s-completed); } 100% { fill: var(--surface); } }
+@keyframes flashbad { 0%, 25% { fill: var(--flash-bad); stroke: var(--s-failed); } 100% { fill: var(--surface); } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 15% { transform: translateX(-7px); } 30% { transform: translateX(6px); }
+  45% { transform: translateX(-5px); } 60% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
+@keyframes throb { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.35); } }
+@keyframes settle { 0% { transform: scale(1.5); } 60% { transform: scale(.9); } 100% { transform: scale(1); } }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .node.running .halo { animation: none; opacity: .7; stroke-width: 3; }
+  .node .body.shake, .gate.pending .diamond, .gate.settle .diamond, .dot.active, .dot.gate { animation: none; }
+  .gate.pending .diamond { stroke: var(--text); }
+}
+
+/* side panel */
+#panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 48%); overflow-y: auto; overflow-x: hidden;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: -6px 0 18px rgba(0,0,0,.08);
+  padding: 12px 14px 24px; word-break: break-word;
+}
+#panel[hidden] { display: none; }
+.p-head { display: flex; gap: 8px; align-items: flex-start; }
+.p-head h2 { flex: 1; margin: 0; font-size: 15px; line-height: 1.3; }
+.p-close { padding: 0 8px; font-size: 16px; line-height: 22px; }
+.p-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 4px; color: var(--muted); font-size: 12px; }
+#panel h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 14px 0 5px; }
+#panel pre {
+  margin: 0; padding: 7px 9px; background: var(--surface2); border-radius: 6px; font: 11.5px/1.45 var(--mono);
+  white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto;
+}
+#panel pre.err { color: var(--s-failed); }
+.chip {
+  display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; white-space: nowrap;
+  background: color-mix(in srgb, var(--sc, var(--mc, var(--s-other))) 18%, transparent);
+  color: var(--text); border: 1px solid color-mix(in srgb, var(--sc, var(--mc, var(--s-other))) 55%, transparent);
+}
+code, .mono { font-family: var(--mono); font-size: 11px; }
+.kv { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; font-size: 12px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; min-width: 0; word-break: break-word; }
+.card-p { border: 1px solid var(--border); border-radius: 8px; padding: 8px 9px; margin-bottom: 7px; }
+.card-p.cur { border-color: var(--s-dispatched); }
+.opts { margin: 4px 0 0; padding-left: 18px; }
+.opts li.chosen { font-weight: 700; color: var(--s-completed); }
+.gq { font-weight: 600; margin-bottom: 3px; }
+.msg { border-left: 3px solid var(--mc, var(--border)); padding: 3px 0 4px 8px; margin-bottom: 6px; }
+.msg-h { display: flex; flex-wrap: wrap; gap: 4px 7px; align-items: center; color: var(--muted); font-size: 11px; }
+.msg-s { font-weight: 600; margin-top: 1px; }
+.msg details summary { cursor: pointer; color: var(--muted); font-size: 11px; }
+.none { color: var(--muted); font-style: italic; }
+
+/* bottom */
+footer { border-top: 1px solid var(--border); background: var(--surface); display: grid; grid-template-rows: auto 112px; min-width: 0; }
+#replaybar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); min-width: 0; }
+#scrub { flex: 1; min-width: 60px; accent-color: var(--accent); }
+#tlabel { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 34%; }
+#ticker { list-style: none; margin: 0; padding: 2px 0; overflow-y: auto; overflow-x: hidden; min-width: 0; }
+#ticker li {
+  display: flex; gap: 8px; align-items: center; padding: 1px 12px; white-space: nowrap; min-width: 0; font-size: 12px; cursor: default;
+}
+#ticker li.sel { cursor: pointer; }
+#ticker li.sel:hover { background: var(--surface2); }
+#ticker li.new { animation: tickin .6s ease-out; }
+#ticker .t { font-family: var(--mono); font-size: 11px; color: var(--muted); flex: none; }
+#ticker .chip { flex: none; }
+#ticker .who { color: var(--muted); flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
+#ticker .subj { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@keyframes tickin { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { #ticker li.new { animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Orca Board</div>
+  <div id="runTitle"></div>
+  <div class="spacer"></div>
+  <span id="health" class="badge-h" hidden></span>
+  <span id="conn" class="badge-h connecting" role="status" aria-live="polite"><i></i><span>connecting</span></span>
+</header>
+<div id="app">
+  <nav id="rail" aria-label="Runs">
+    <div class="rail-h">Runs</div>
+    <ul id="runs"></ul>
+  </nav>
+  <main id="stage">
+    <svg id="board" role="img" aria-label="Task tree of the focused run">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0L10,5L0,10Z"></path>
+        </marker>
+      </defs>
+      <g id="viewport"><g id="links"></g><g id="deps"></g><g id="nodes"></g><g id="particles"></g></g>
+    </svg>
+    <div class="tools"><button id="fitBtn" title="Fit the tree to the view">Fit</button></div>
+    <div id="stats" hidden role="group" aria-label="Run statistics"></div>
+    <div id="legend" aria-hidden="true"></div>
+    <div id="empty">Loading…</div>
+    <aside id="panel" hidden aria-label="Details"></aside>
+  </main>
+</div>
+<footer>
+  <div id="replaybar">
+    <button id="replayBtn" title="Replay this run from /api/history">Replay</button>
+    <button id="playBtn" disabled>Play</button>
+    <select id="speed" title="Replay speed" disabled>
+      <option value="1">1×</option><option value="10">10×</option><option value="60" selected>60×</option>
+      <option value="300">300×</option><option value="1800">1800×</option>
+    </select>
+    <input id="scrub" type="range" min="0" max="0" value="0" disabled aria-label="Replay position">
+    <span id="tlabel">live</span>
+    <button id="liveBtn" class="on" title="Back to live updates">Live</button>
+  </div>
+  <ol id="ticker" aria-label="Event ticker"></ol>
+</footer>
+<script src="/vendor/d3.min.js"></script>
+<script>
+(() => {
+'use strict';
+
+// ------------------------------------------------------------ helpers
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = String(text);
+  return e;
+};
+const params = new URLSearchParams(location.search);
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const motion = () => !reduceMotion.matches;
+const COORD = '__coord';
+const TASK_STATUSES = ['pending', 'ready', 'dispatched', 'completed', 'failed', 'blocked'];
+const stClass = (s) => 'st-' + (TASK_STATUSES.includes(s) ? s : 'other');
+// Orca leaves worker_presence at 'working' after a dispatch settles, so presence only counts while the state is live.
+const isRunning = (d) => !!d && (d.state === 'starting' || d.state === 'ready' || (d.presence === 'working' && !['succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown'].includes(d.state)));
+const msgClass = (type) => type === 'dispatch' ? 'm-dispatch'
+  : type === 'worker_done' ? 'm-done'
+  : (type === 'question' || type === 'escalation' || type === 'decision_gate') ? 'm-amber'
+  : type === 'heartbeat' ? 'm-hb' : 'm-neutral';
+const cmp = (a, b) => (a == null ? '' : String(a)) < (b == null ? '' : String(b)) ? -1
+  : (a == null ? '' : String(a)) > (b == null ? '' : String(b)) ? 1 : 0;
+const tms = (t) => { const d = parseT(t); return d ? d.getTime() : -Infinity; };
+const cmpT = (a, b) => tms(a) - tms(b);
+const asArray = (v) => Array.isArray(v) ? v : [];
+const parseT = (t) => {
+  if (!t) return null;
+  const s = String(t);
+  const d = new Date(/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s.replace(' ', 'T') : s.replace(' ', 'T') + 'Z');
+  return isNaN(d) ? null : d;
+};
+const fmtT = (t) => { const d = parseT(t); return d ? d.toLocaleTimeString([], { hour12: false }) : ''; };
+const fmtDT = (t) => { const d = parseT(t); return d ? d.toLocaleString([], { hour12: false }) : (t ? String(t) : '—'); };
+const shortId = (id) => id ? String(id).replace(/^[a-z]+_/, '').slice(-6) : '';
+const trunc = (s, n) => { s = s == null ? '' : String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const wtShort = (w) => w ? String(w).split(/[\\/:]/).filter(Boolean).pop() || String(w) : '';
+const taskTitle = (t) => t ? (t.title || t.display_name || t.id) : '';
+
+// ------------------------------------------------------------ state
+const S = {
+  runs: new Map(), runId: params.get('run') || 'active', run: null,
+  tasks: new Map(), dispatches: new Map(), gates: new Map(),
+  messages: [], msgIds: new Set(), lastSeq: null, cursor: null,
+  selected: params.get('select') || null, mode: 'live', layout: null, fittedRun: null,
+  stats: null, statsAt: 0,
+};
+const MAX_MESSAGES = 4000, MAX_TICKER = 120;
+
+// ------------------------------------------------------------ header / connection
+let connTimer = null;
+function setConn(state, waitMs) {
+  const c = $('#conn');
+  c.className = 'badge-h ' + state;
+  const label = c.querySelector('span');
+  clearInterval(connTimer);
+  if (state === 'reconnecting') {
+    const until = Date.now() + waitMs;
+    const tick = () => { label.textContent = 'reconnecting in ' + Math.max(0, Math.ceil((until - Date.now()) / 1000)) + ' s'; };
+    tick(); connTimer = setInterval(tick, 1000);
+  } else {
+    label.textContent = { live: 'live', connecting: 'connecting', offline: 'offline', replay: 'replay' }[state] || state;
+  }
+}
+function renderHeader() {
+  const h = $('#runTitle');
+  h.replaceChildren();
+  if (!S.run) return;
+  h.append(el('b', null, S.run.objective || '(no objective)'), document.createTextNode('  ·  '),
+    el('code', null, S.run.id));
+}
+async function checkHealth() {
+  try {
+    const r = await fetch('/api/health');
+    const j = await r.json();
+    const h = $('#health');
+    if (j && j.schema_ok === false) {
+      h.hidden = false; h.className = 'badge-h bad';
+      h.textContent = 'schema: ' + asArray(j.missing).length + ' missing';
+      h.title = 'Missing columns: ' + asArray(j.missing).join(', ');
+    }
+  } catch (e) { /* health is advisory */ }
+}
+
+// ------------------------------------------------------------ left rail
+function renderRail() {
+  const ul = $('#runs');
+  const runs = [...S.runs.values()].sort((a, b) => cmpT(b.created_at, a.created_at) || cmp(b.id, a.id));
+  const curId = S.run ? S.run.id : null;
+  ul.replaceChildren(...runs.map((r) => {
+    const li = el('li');
+    const b = el('button');
+    if (r.id === curId) b.classList.add('cur');
+    b.title = r.id;
+    const top = el('div', 'run-top');
+    const dot = el('span', 'dot');
+    if ((r.active_workers || 0) > 0) { dot.classList.add('active'); dot.title = r.active_workers + ' active worker(s)'; }
+    else if ((r.pending_gates || 0) > 0) { dot.classList.add('gate'); dot.title = r.pending_gates + ' pending gate(s)'; }
+    top.append(dot, el('span', 'run-obj', r.objective || '(no objective)'));
+    const meta = el('div', 'run-meta');
+    meta.append(el('code', null, '…' + shortId(r.id)));
+    const counts = r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
+    const total = Object.values(counts).reduce((a, n) => a + (Number(n) || 0), 0);
+    meta.append(el('span', null, total + (total === 1 ? ' task' : ' tasks')));
+    for (const st of [...TASK_STATUSES, ...Object.keys(counts).filter((k) => !TASK_STATUSES.includes(k))]) {
+      if (!counts[st]) continue;
+      const c = el('span', 'cnt', counts[st]);
+      c.style.setProperty('--c', 'var(--s-' + (TASK_STATUSES.includes(st) ? st : 'other') + ')');
+      c.title = st;
+      meta.append(c);
+    }
+    b.append(top, meta);
+    b.addEventListener('click', () => focusRun(r.id));
+    li.append(b);
+    return li;
+  }));
+}
+
+// ------------------------------------------------------------ layout
+// Left to right: depth runs along x (columns), siblings stack along y (rows).
+const TW = 198, TH = 68, CW = 260, CH = 68, GAP_COL = 84, GAP_ROW = 18;
+
+function buildLayout() {
+  const dispByTask = new Map();
+  for (const d of S.dispatches.values()) {
+    if (!dispByTask.has(d.task_id)) dispByTask.set(d.task_id, []);
+    dispByTask.get(d.task_id).push(d);
+  }
+  for (const arr of dispByTask.values()) arr.sort((a, b) => cmpT(a.created_at, b.created_at) || cmp(a.id, b.id));
+
+  // effective parent: parent_id, else the task of the worker that spawned this task's worker
+  const parentOf = new Map(), spawned = new Set();
+  for (const t of S.tasks.values()) {
+    let p = null;
+    if (t.parent_id && t.parent_id !== t.id && S.tasks.has(t.parent_id)) p = t.parent_id;
+    else {
+      for (const d of dispByTask.get(t.id) || []) {
+        const c = d.creator_dispatch_id ? S.dispatches.get(d.creator_dispatch_id) : null;
+        if (c && c.task_id && c.task_id !== t.id && S.tasks.has(c.task_id)) { p = c.task_id; spawned.add(t.id); break; }
+      }
+    }
+    parentOf.set(t.id, p);
+  }
+  for (const id of parentOf.keys()) { // break cycles
+    const seen = new Set([id]);
+    let p = parentOf.get(id);
+    while (p) {
+      if (seen.has(p)) { parentOf.set(id, null); spawned.delete(id); break; }
+      seen.add(p); p = parentOf.get(p);
+    }
+  }
+
+  const gatesByTask = new Map();
+  for (const g of S.gates.values()) {
+    const k = g.task_id && S.tasks.has(g.task_id) ? g.task_id : COORD;
+    if (!gatesByTask.has(k)) gatesByTask.set(k, []);
+    gatesByTask.get(k).push(g);
+  }
+  const pickGate = (arr) => {
+    if (!arr || !arr.length) return null;
+    const pend = arr.filter((g) => g.status === 'pending').sort((a, b) => cmpT(b.created_at, a.created_at));
+    return pend[0] || [...arr].sort((a, b) => cmpT(b.resolved_at || b.created_at, a.resolved_at || a.created_at))[0];
+  };
+
+  const rows = [{ id: COORD, parentId: null, created_at: '' }];
+  for (const t of S.tasks.values()) rows.push({ id: t.id, parentId: parentOf.get(t.id) || COORD, created_at: t.created_at });
+  const root = d3.stratify().id((d) => d.id).parentId((d) => d.parentId)(rows);
+  root.sort((a, b) => cmpT(a.data.created_at, b.data.created_at) || cmp(a.id, b.id));
+  // d3.tree's x is the breadth axis (rows here); depth picks the column.
+  d3.tree().nodeSize([TH + GAP_ROW, TW + GAP_COL]).separation((a, b) => a.parent === b.parent ? 1 : 1.25)(root);
+
+  const nodes = [], pos = new Map(), links = [];
+  root.each((n) => {
+    const isC = n.id === COORD;
+    const w = isC ? CW : TW, h = isC ? CH : TH;
+    // Node convention used everywhere below: x = horizontal centre, y = top edge.
+    const cx = isC ? CW / 2 : CW + GAP_COL + (n.depth - 1) * (TW + GAP_COL) + TW / 2;
+    const node = { id: n.id, kind: isC ? 'coord' : 'task', x: cx, y: n.x - h / 2, w, h };
+    if (!isC) {
+      node.task = S.tasks.get(n.id);
+      const ds = dispByTask.get(n.id) || [];
+      node.disp = ds[ds.length - 1] || null;
+      node.ndisp = ds.length;
+      node.running = ds.some(isRunning);
+    }
+    const gs = gatesByTask.get(n.id) || [];
+    node.gate = pickGate(gs); node.ngates = gs.length;
+    nodes.push(node); pos.set(n.id, node);
+  });
+  root.each((n) => {
+    if (!n.parent) return;
+    links.push({ id: n.id, source: pos.get(n.parent.id), target: pos.get(n.id), spawn: spawned.has(n.id) });
+  });
+  const deps = [];
+  for (const t of S.tasks.values()) {
+    for (const dep of asArray(t.deps)) {
+      const s = pos.get(String(dep)), tg = pos.get(t.id);
+      if (s && tg && s !== tg) deps.push({ id: s.id + '>' + tg.id, source: s, target: tg, met: s.task && s.task.status === 'completed' });
+    }
+  }
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const n of nodes) {
+    x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2 + (n.gate ? 12 : 0));
+    y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y + n.h);
+  }
+  return { nodes, pos, links, deps, bounds: { x0, x1, y0, y1 } };
+}
+
+const fitCache = new Map();
+function fitText(node, str, maxW) {
+  str = str == null ? '' : String(str);
+  const key = node.getAttribute('class') + '|' + maxW + '|' + str;
+  const hit = fitCache.get(key);
+  if (hit != null) { node.textContent = hit; return; }
+  node.textContent = str;
+  let out = str;
+  if (str && node.getComputedTextLength() > maxW) {
+    let lo = 0, hi = str.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      node.textContent = str.slice(0, mid) + '…';
+      if (node.getComputedTextLength() <= maxW) lo = mid; else hi = mid - 1;
+    }
+    out = str.slice(0, lo).trimEnd() + '…';
+    node.textContent = out;
+  }
+  if (fitCache.size > 4000) fitCache.clear();
+  fitCache.set(key, out);
+}
+function rectEdge(n, tx, ty) {
+  const cx = n.x, cy = n.y + n.h / 2, dx = tx - cx, dy = ty - cy;
+  if (!dx && !dy) return [cx, cy];
+  const s = Math.min(dx ? (n.w / 2) / Math.abs(dx) : Infinity, dy ? (n.h / 2) / Math.abs(dy) : Infinity);
+  return [cx + dx * s, cy + dy * s];
+}
+function curve(a, b, bend) {
+  const [x1, y1] = a, [x2, y2] = b;
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1, off = Math.min(70, len * bend);
+  const cx = mx - (dy / len) * off, cy = my + (dx / len) * off;
+  return `M${x1},${y1}Q${cx},${cy} ${x2},${y2}`;
+}
+function depPath(d) {
+  const s = d.source, t = d.target;
+  if (Math.abs(s.x - t.x) < 4) {
+    // Same column (siblings): arc out from the right edges, wider for nodes further apart.
+    const sy = s.y + s.h / 2 + (t.y > s.y ? 8 : -8), ty = t.y + t.h / 2 - (t.y > s.y ? 8 : -8), x = s.x + s.w / 2;
+    const k = Math.min(70, 20 + 0.14 * Math.abs(ty - sy));
+    return `M${x},${sy}C${x + k},${sy} ${x + k},${ty} ${x + 1},${ty}`;
+  }
+  const a = rectEdge(s, t.x, t.y + t.h / 2), b = rectEdge(t, s.x, s.y + s.h / 2);
+  return curve(a, b, 0.22);
+}
+const linkGen = d3.linkHorizontal();
+function linkPath(l) {
+  const s = l.source, t = l.target;
+  return linkGen({ source: [s.x + s.w / 2, s.y + s.h / 2], target: [t.x - t.w / 2, t.y + t.h / 2] });
+}
+
+// ------------------------------------------------------------ render the board
+const svg = d3.select('#board'), viewport = d3.select('#viewport');
+const zoom = d3.zoom().scaleExtent([0.2, 2.5]).on('zoom', (e) => viewport.attr('transform', e.transform));
+svg.call(zoom).on('dblclick.zoom', null);
+
+function render(animate) {
+  const L = buildLayout();
+  S.layout = L;
+  const dur = animate && motion() ? 420 : 0;
+  const T = (sel) => dur ? sel.transition().duration(dur) : sel;
+  $('#empty').textContent = S.run ? '' : 'No run to show.';
+
+  const lk = d3.select('#links').selectAll('path').data(L.links, (d) => d.id)
+    .join((en) => en.append('path').attr('d', linkPath));
+  lk.attr('class', (d) => 'link' + (d.spawn ? ' spawn' : '') + (d.source.id === COORD ? ' root' : ''));
+  T(lk).attr('d', linkPath);
+
+  const dp = d3.select('#deps').selectAll('path').data(L.deps, (d) => d.id)
+    .join((en) => en.append('path').attr('d', depPath).attr('marker-end', 'url(#arrow)'));
+  dp.attr('class', (d) => 'dep' + (d.met ? ' met' : ''));
+  T(dp).attr('d', depPath);
+
+  const sel = d3.select('#nodes').selectAll('g.node').data(L.nodes, (d) => d.id);
+  sel.exit().remove();
+  const en = sel.enter().append('g')
+    .attr('data-id', (d) => d.id).attr('tabindex', 0).attr('role', 'button')
+    .attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`)
+    .on('click', (e, d) => { e.stopPropagation(); select(d.id); })
+    .on('keydown', (e, d) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(d.id); } });
+  en.append('title');
+  const body = en.append('g').attr('class', 'body');
+  body.append('rect').attr('class', 'halo').attr('x', -4).attr('y', -4).attr('rx', 11);
+  body.append('rect').attr('class', 'card').attr('rx', 8);
+  body.append('rect').attr('class', 'stripe').attr('x', 0).attr('y', 0).attr('width', 5).attr('rx', 2);
+  body.append('text').attr('class', 'title').attr('x', 13).attr('y', 19);
+  body.append('text').attr('class', 'meta').attr('x', 13).attr('y', 35);
+  const bd = body.append('g').attr('class', 'badge');
+  bd.append('rect').attr('rx', 5).attr('height', 17);
+  bd.append('circle').attr('class', 'pdot').attr('r', 3.5);
+  bd.append('text');
+  const rt = body.append('g').attr('class', 'retry');
+  rt.append('rect').attr('rx', 8).attr('width', 28).attr('height', 16).append('title');
+  rt.append('text').attr('x', 14).attr('y', 12).attr('text-anchor', 'middle');
+  const gt = en.append('g').attr('class', 'gate');
+  gt.append('line');
+  gt.append('path').attr('class', 'diamond').attr('d', 'M0,-9L9,0L0,9L-9,0Z');
+  gt.append('text').attr('class', 'gcount').attr('text-anchor', 'middle');
+  gt.append('title');
+
+  const all = en.merge(sel);
+  all.attr('class', (d) => {
+    const c = ['node', d.kind];
+    if (d.kind === 'task') c.push(stClass(d.task.status));
+    if (d.running) c.push('running');
+    if (d.id === S.selected) c.push('selected');
+    return c.join(' ');
+  }).attr('aria-label', (d) => d.kind === 'coord' ? 'Coordinator' : 'Task ' + taskTitle(d.task) + ', ' + d.task.status);
+  T(all).attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`);
+
+  all.each(function (d) {
+    const g = d3.select(this);
+    g.select('.halo').attr('width', d.w + 8).attr('height', d.h + 8);
+    g.select('.card').attr('width', d.w).attr('height', d.h);
+    g.select('.stripe').attr('height', d.h);
+    let title, meta, badge, pres = null, tip;
+    if (d.kind === 'coord') {
+      const r = S.run || {};
+      title = 'Coordinator';
+      meta = r.objective || '';
+      badge = 'run …' + shortId(r.id) + ' · ' + (r.active_workers || 0) + ' active';
+      tip = 'Coordinator of ' + (r.id || '?') + '\n' + (r.objective || '');
+    } else {
+      const t = d.task, w = d.disp;
+      title = taskTitle(t);
+      meta = (t.status || '?') + ' · …' + shortId(t.id) + (w && w.stage ? ' · ' + w.stage : '');
+      badge = w ? ([w.agent, w.model, wtShort(w.worktree_id)].filter(Boolean).join(' · ') || 'worker …' + shortId(w.id)) : null;
+      pres = w ? (w.presence || 'gone') : null;
+      tip = taskTitle(t) + '\n' + t.id + ' · ' + t.status + (w ? '\nworker: ' + [w.agent, w.model, w.worktree_id, w.state].filter(Boolean).join(' · ') : '');
+    }
+    g.select(':scope > title').text(tip);
+    fitText(g.select('.title').node(), title, d.w - 18 - (d.ndisp > 1 ? 34 : 0) - (d.gate ? 16 : 0));
+    fitText(g.select('.meta').node(), meta, d.w - 18);
+    const bg = g.select('.badge').style('display', badge ? null : 'none').attr('transform', `translate(10,${d.h - 25})`);
+    if (badge) {
+      bg.select('rect').attr('width', d.w - 20);
+      bg.select('circle').attr('cx', 9).attr('cy', 8.5).attr('class', 'pdot ' + (pres || '')).style('display', pres ? null : 'none');
+      fitText(bg.select('text').attr('x', pres ? 17 : 7).attr('y', 12.5).node(), badge, d.w - 20 - (pres ? 23 : 13));
+    }
+    g.select('.retry').style('display', d.ndisp > 1 ? null : 'none').attr('transform', `translate(${d.w - (d.gate ? 50 : 34)},6)`)
+      .select('text').text('×' + d.ndisp);
+    const ga = g.select('.gate');
+    if (d.gate) {
+      const pending = d.gate.status === 'pending';
+      const settling = ga.classed('settle');
+      ga.style('display', null).attr('class', 'gate ' + (pending ? 'pending' : 'resolved') + (settling ? ' settle' : ''))
+        .attr('data-gate', d.gate.id).attr('transform', `translate(${d.w - 4},${2})`);
+      ga.select('line').attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 0);
+      ga.select('.gcount').attr('x', 15).attr('y', 4).text(d.ngates > 1 ? d.ngates : '');
+      ga.select('title').text('Gate (' + d.gate.status + '): ' + (d.gate.question || '') + (d.gate.resolution ? '\n→ ' + d.gate.resolution : ''));
+    } else ga.style('display', 'none').attr('data-gate', null);
+  });
+  // retry pill tooltip
+  all.select('.retry rect title').text((d) => d.ndisp > 1 ? d.ndisp + ' dispatches (retries)' : '');
+  if (S.run && S.fittedRun !== S.run.id) { fit(false); S.fittedRun = S.run.id; }
+}
+
+function fit(animate) {
+  const L = S.layout;
+  if (!L || !isFinite(L.bounds.x0)) return;
+  const box = $('#board').getBoundingClientRect();
+  const strip = $('#stats'), top = strip && !strip.hidden ? strip.offsetHeight + 14 : 0;  // keep the tree below the stats
+  const W = box.width || 800, H = (box.height || 600) - top;
+  const b = L.bounds, bw = b.x1 - b.x0 + 120, bh = b.y1 - b.y0 + 60;
+  const k = Math.max(0.42, Math.min(1.15, W / bw, H / bh));
+  // Centre when it fits; otherwise pin the coordinator column (left) and the top row in view.
+  const tx = bw * k < W ? W / 2 - k * (b.x0 + b.x1) / 2 : 30 - k * b.x0;
+  const ty = top + (bh * k < H ? H / 2 - k * (b.y0 + b.y1) / 2 : 24 - k * b.y0);
+  const t = d3.zoomIdentity.translate(tx, ty).scale(k);
+  (animate && motion() ? svg.transition().duration(450) : svg).call(zoom.transform, t);
+}
+
+// ------------------------------------------------------------ effects
+function nodeG(id) {
+  return document.querySelector('#nodes g.node[data-id="' + CSS.escape(id) + '"]');
+}
+function flash(id, cls) {
+  const g = nodeG(id);
+  const b = g && g.querySelector('.body');
+  if (!b) return;
+  b.classList.remove('flash-ok', 'shake');
+  void b.getBoundingClientRect();
+  b.classList.add(cls);
+  setTimeout(() => b.classList.remove(cls), 1500);
+}
+function settleGate(gateId) {
+  const ga = document.querySelector('#nodes g.gate[data-gate="' + CSS.escape(gateId) + '"]');
+  if (!ga) return;
+  ga.classList.add('settle');
+  setTimeout(() => ga.classList.remove('settle'), 1000);
+}
+function nodeForRef(ref, m) {
+  if (!ref || !S.layout) return null;
+  if (ref.kind === 'coordinator') return S.layout.pos.get(COORD);
+  if (ref.kind === 'dispatch') {
+    const d = S.dispatches.get(ref.id);
+    const tid = d ? d.task_id : (m.dispatch_id === ref.id ? m.task_id : null);
+    return tid ? S.layout.pos.get(tid) || null : null;
+  }
+  return null;
+}
+let particleSlot = 0, inFlight = 0;
+function particle(m) {
+  const a = nodeForRef(m.from, m), b = nodeForRef(m.to, m);
+  if (!a || !b) return;
+  const cls = msgClass(m.type);
+  const layer = d3.select('#particles');
+  const bx = b.x, by = b.y + b.h / 2;
+  const ripple = (delay) => {
+    layer.append('circle').attr('class', 'ripple ' + cls).attr('cx', bx).attr('cy', by).attr('r', 6).attr('opacity', 0.9)
+      .transition().delay(delay).duration(700).attr('r', 26).attr('opacity', 0).remove();
+  };
+  if (!motion()) { ripple(0); return; }
+  if (inFlight > 40) return;
+  const now = performance.now();
+  const delay = Math.max(0, particleSlot - now);
+  particleSlot = Math.max(now, particleSlot) + 150;
+  let d;
+  if (a === b) {
+    const x = a.x + a.w / 2, y = a.y + 10;
+    d = `M${x},${y}C${x + 50},${y - 40} ${x + 50},${y + 50} ${x},${y + a.h - 20}`;
+  } else {
+    d = curve([a.x, a.y + a.h / 2], [bx, by], 0.18);
+  }
+  const trail = layer.append('path').attr('class', 'trail ' + cls).attr('d', d);
+  const len = trail.node().getTotalLength();
+  trail.attr('stroke-dasharray', `0 ${len}`);
+  const r = m.type === 'heartbeat' ? 3 : 5.5;
+  const dot = layer.append('circle').attr('class', 'particle ' + cls).attr('r', r).attr('opacity', 0);
+  const p0 = trail.node().getPointAtLength(0);
+  dot.attr('cx', p0.x).attr('cy', p0.y);
+  const dur = Math.max(700, Math.min(1600, len * 2.2));
+  inFlight++;
+  trail.transition().delay(delay).duration(dur).ease(d3.easeCubicInOut)
+    .attrTween('stroke-dasharray', () => (t) => `${t * len} ${len}`)
+    .transition().duration(500).attr('opacity', 0).remove();
+  dot.transition().delay(delay).duration(dur).ease(d3.easeCubicInOut)
+    .attr('opacity', 1)
+    .attrTween('cx', () => (t) => trail.node().getPointAtLength(t * len).x)
+    .attrTween('cy', () => (t) => trail.node().getPointAtLength(t * len).y)
+    .on('end interrupt', () => { inFlight--; })
+    .remove();
+  ripple(delay + dur);
+}
+
+// ------------------------------------------------------------ batching
+let renderPending = false;
+const fxQueue = [];
+let railDirty = false, headerDirty = false;
+function schedule(fx) {
+  if (fx) fxQueue.push(fx);
+  if (renderPending) return;
+  renderPending = true;
+  const run = () => {
+    renderPending = false;
+    render(true);
+    renderPanel();
+    if (railDirty) { renderRail(); railDirty = false; }
+    if (headerDirty) { renderHeader(); headerDirty = false; }
+    const q = fxQueue.splice(0);
+    if (q.length > 80) q.splice(0, q.length - 80);
+    q.forEach((f) => { try { f(); } catch (e) { console.warn('effect failed', e); } });
+  };
+  // rAF pauses in hidden tabs; fall back to a timer so state never stalls
+  if (document.hidden) setTimeout(run, 250); else requestAnimationFrame(run);
+}
+
+// ------------------------------------------------------------ ticker
+function refLabel(ref) {
+  if (!ref) return '?';
+  if (ref.kind === 'coordinator') return 'coordinator';
+  if (ref.kind === 'dispatch') {
+    const d = S.dispatches.get(ref.id), t = d && S.tasks.get(d.task_id);
+    return t ? trunc(taskTitle(t), 22) : 'worker …' + shortId(ref.id);
+  }
+  return trunc(ref.id, 18);
+}
+function tick(item, fresh) {
+  const ol = $('#ticker');
+  const li = el('li', fresh ? 'new' : null);
+  li.append(el('span', 't', fmtT(item.t)));
+  const chip = el('span', 'chip ' + (item.cls || ''), item.label);
+  li.append(chip);
+  if (item.who) li.append(el('span', 'who', item.who));
+  li.append(el('span', 'subj', item.text || ''));
+  if (item.select) { li.classList.add('sel'); li.addEventListener('click', () => select(item.select)); }
+  li.title = (item.who ? item.who + '  ' : '') + (item.text || '');
+  ol.prepend(li);
+  while (ol.children.length > MAX_TICKER) ol.lastElementChild.remove();
+}
+function selectFor(m) {
+  const n = nodeForRef(m.from, m) || nodeForRef(m.to, m);
+  return n ? n.id : (m.task_id && S.tasks.has(m.task_id) ? m.task_id : null);
+}
+function tickMessage(m, fresh) {
+  tick({ t: m.created_at, cls: msgClass(m.type), label: m.type || 'message',
+    who: refLabel(m.from) + ' → ' + refLabel(m.to), text: m.subject || '', select: selectFor(m) }, fresh);
+}
+
+// ------------------------------------------------------------ applying changes
+function applyRun(r) {
+  if (!r || !r.id) return;
+  S.runs.set(r.id, r);
+  if (S.run && r.id === S.run.id) { S.run = r; headerDirty = true; }
+  railDirty = true;
+  schedule();
+}
+function applyTask(t, fx) {
+  if (!t || !t.id || (S.run && t.run_id && t.run_id !== S.run.id)) return;
+  const old = S.tasks.get(t.id);
+  S.tasks.set(t.id, t);
+  if (fx && (!old || old.status !== t.status)) {
+    tick({ t: t.completed_at || (old && S.mode === 'live' ? new Date().toISOString() : t.created_at), cls: stClass(t.status), label: 'task',
+      text: trunc(taskTitle(t), 60) + ' → ' + t.status, select: t.id }, true);
+    if (old && t.status === 'completed') schedule(() => flash(t.id, 'flash-ok'));
+    else if (old && t.status === 'failed') schedule(() => flash(t.id, 'shake'));
+    else schedule();
+  } else schedule();
+}
+function applyDispatch(d, fx) {
+  if (!d || !d.id || (S.run && d.run_id && d.run_id !== S.run.id)) return;
+  const old = S.dispatches.get(d.id);
+  S.dispatches.set(d.id, d);
+  if (fx && (!old || old.state !== d.state)) {
+    tick({ t: d.updated_at || d.created_at, cls: isRunning(d) ? 'm-dispatch' : (d.last_error ? 'st-failed' : 'm-neutral'),
+      label: 'worker', who: [d.agent, d.model].filter(Boolean).join(' · '),
+      text: (S.tasks.has(d.task_id) ? trunc(taskTitle(S.tasks.get(d.task_id)), 40) + ': ' : '') + (d.state || '?') + (d.last_error ? ' (' + d.last_error + ')' : ''),
+      select: d.task_id }, true);
+  }
+  schedule();
+}
+function applyGate(g, fx) {
+  if (!g || !g.id || (S.run && g.run_id && g.run_id !== S.run.id)) return;
+  const old = S.gates.get(g.id);
+  S.gates.set(g.id, g);
+  if (fx && (!old || old.status !== g.status)) {
+    tick({ t: g.resolved_at || g.created_at, cls: g.status === 'pending' ? 'm-amber' : 'm-done', label: 'gate',
+      text: (g.status === 'pending' ? 'pending: ' : 'resolved: ') + trunc(g.question, 70) + (g.resolution ? ' → ' + g.resolution : ''),
+      select: g.task_id && S.tasks.has(g.task_id) ? g.task_id : COORD }, true);
+    if (old && old.status === 'pending' && g.status !== 'pending') { schedule(() => settleGate(g.id)); return; }
+  }
+  schedule();
+}
+function applyMessage(m, fx) {
+  if (!m || m.id == null || S.msgIds.has(m.id) || (S.run && m.run_id && m.run_id !== S.run.id)) return;
+  S.msgIds.add(m.id);
+  const arr = S.messages;
+  if (!arr.length || (arr[arr.length - 1].sequence || 0) <= (m.sequence || 0)) arr.push(m);
+  else { let i = arr.length; while (i > 0 && (arr[i - 1].sequence || 0) > (m.sequence || 0)) i--; arr.splice(i, 0, m); }
+  if (arr.length > MAX_MESSAGES) { const cut = arr.splice(0, arr.length - MAX_MESSAGES); cut.forEach((x) => S.msgIds.delete(x.id)); }
+  if (typeof m.sequence === 'number') S.lastSeq = Math.max(S.lastSeq || 0, m.sequence);
+  if (fx) { tickMessage(m, true); schedule(() => particle(m)); } else schedule();
+}
+
+function resetBoard() {
+  S.tasks = new Map(); S.dispatches = new Map(); S.gates = new Map();
+  S.messages = []; S.msgIds = new Set(); S.lastSeq = null;
+  d3.select('#particles').selectAll('*').interrupt().remove();
+  inFlight = 0; particleSlot = 0;
+  $('#ticker').replaceChildren();
+}
+
+// ------------------------------------------------------------ stats strip
+const fmtDur = (s) => {
+  if (s == null || !isFinite(s) || s < 0) return '—';
+  s = Math.round(s);
+  if (s < 60) return s + 's';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + 'm ' + String(s % 60).padStart(2, '0') + 's';
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+  return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+};
+const STAT_STATUSES = ['completed', 'dispatched', 'ready', 'pending', 'blocked', 'failed'];
+// Message types grouped exactly as the particles colour them (see msgClass and the legend).
+const MSG_GROUPS = [
+  ['m-dispatch', 'dispatch', '--m-dispatch'], ['m-done', 'worker_done', '--m-done'],
+  ['m-amber', 'question / escalation / gate', '--m-amber'], ['m-neutral', 'status & other', '--m-neutral'],
+  ['m-hb', 'heartbeat', '--m-hb'],
+];
+function segBar(parts) {
+  const bar = el('div', 'seg');
+  const total = parts.reduce((a, p) => a + p.n, 0);
+  if (!total) { bar.classList.add('empty'); return bar; }
+  for (const p of parts) {
+    if (!p.n) continue;
+    const s = el('i');
+    s.style.flexGrow = String(p.n); s.style.background = p.color; s.title = p.label + ': ' + p.n;
+    bar.append(s);
+  }
+  return bar;
+}
+function statTile(key, hero, unit, bar, subParts, title) {
+  const t = el('div', 'stat');
+  if (title) t.title = title;
+  const v = el('div', 'v');
+  v.append(el('b', null, hero), el('span', null, unit));
+  t.append(el('div', 'k', key), v);
+  if (bar) t.append(bar);
+  const sub = el('div', 'sub');
+  for (const p of subParts) {
+    if (p == null) continue;
+    if (typeof p === 'string') { sub.append(document.createTextNode(p)); continue; }
+    const i = el('i', p.dia ? 'dia' : null); i.style.setProperty('--c', p.color);  // icon + label, never colour alone
+    sub.append(i, document.createTextNode(p.text));
+  }
+  t.append(sub);
+  return t;
+}
+const liveIdle = () => S.stats && S.stats.time.idle_s != null ? S.stats.time.idle_s + (Date.now() - S.statsAt) / 1000 : null;
+function renderStats() {
+  const box = $('#stats');
+  const st = S.stats;
+  if (!st || !S.run) { box.hidden = true; return; }
+  box.hidden = false;
+  const live = S.mode === 'live';
+  box.classList.toggle('dim', !live);
+  box.title = live ? '' : 'Totals for the whole run, not the replay position';
+  const T = st.tasks, W = st.workers, M = st.messages, G = st.gates, Tm = st.time;
+  const top = (obj, n) => Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, n);
+
+  const known = STAT_STATUSES.map((s) => ({ n: T.by_status[s] || 0, color: `var(--s-${s})`, label: s }));
+  const otherSt = Object.entries(T.by_status).filter(([s]) => !STAT_STATUSES.includes(s)).reduce((a, [, n]) => a + n, 0);
+  known.push({ n: otherSt, color: 'var(--s-other)', label: 'other' });
+  const open = T.total - T.done - T.failed;
+  const tasks = statTile('Tasks', T.done, '/ ' + T.total + ' done', segBar(known), [
+    T.failed ? { color: 'var(--s-failed)', text: T.failed + ' failed' } : null,
+    T.failed && open ? ' · ' : null, open ? open + ' open' : (T.failed ? null : 'all done')]);
+
+  const agents = top(W.by_agent, 3).map(([a, n]) => a + ' ' + n).join(' · ') || 'no workers yet';
+  const extras = [W.retries ? W.retries + ' retr' + (W.retries === 1 ? 'y' : 'ies') : null,
+    W.spawned ? W.spawned + ' spawned' : null].filter(Boolean).join(' · ');
+  const workers = statTile('Workers', W.active, 'active · ' + W.total + ' total', null,
+    [W.active ? { color: 'var(--p-working)', text: agents } : agents], extras || null);
+  if (extras) workers.append(el('div', 'sub', extras));
+
+  const groups = MSG_GROUPS.map(([cls, label, v]) => ({
+    n: Object.entries(M.by_type).filter(([t]) => msgClass(t) === cls).reduce((a, [, n]) => a + n, 0),
+    color: `var(${v})`, label }));
+  const messages = statTile('Messages', M.total, 'total', segBar(groups),
+    [top(M.by_type, 2).map(([t, n]) => t + ' ' + n).join(' · ') || 'none yet']);
+
+  const gates = statTile('Gates', G.pending, 'pending · ' + G.total + ' total', null, [
+    G.pending ? { color: 'var(--gate)', dia: true, text: 'waiting on a decision' }
+      : G.total ? 'median decision ' + fmtDur(G.median_resolve_s) : 'no gates']);
+
+  const idle = el('span', null, 'idle ' + fmtDur(liveIdle()));
+  idle.id = 'statIdle';
+  const time = statTile('Run time', fmtDur(Tm.elapsed_s), 'elapsed', null, [],
+    'Elapsed = run start to last activity. Started ' + fmtDT(Tm.started_at) + ' · first worker after '
+      + fmtDur(Tm.first_dispatch_s) + ' · median worker ' + fmtDur(Tm.median_worker_s));
+  time.querySelector('.sub').append(idle);
+  time.append(el('div', 'sub', 'median task ' + fmtDur(Tm.median_task_s)));
+
+  box.replaceChildren(tasks, workers, messages, gates, time);
+}
+setInterval(() => {  // idle time counts up between stats events without re-rendering the strip
+  const s = document.getElementById('statIdle');
+  if (s && S.mode === 'live') s.textContent = 'idle ' + fmtDur(liveIdle());
+}, 1000);
+
+function applySnapshot(j) {
+  S.runs = new Map(asArray(j.runs).map((r) => [r.id, r]));
+  S.run = j.run || null;
+  S.runId = S.run ? S.run.id : null;
+  resetBoard();
+  S.cursor = j.cursor || null;
+  for (const t of asArray(j.tasks)) S.tasks.set(t.id, t);
+  for (const d of asArray(j.dispatches)) S.dispatches.set(d.id, d);
+  for (const g of asArray(j.gates)) S.gates.set(g.id, g);
+  const msgs = asArray(j.messages).slice().sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
+  for (const m of msgs) { S.messages.push(m); S.msgIds.add(m.id); }
+  S.lastSeq = msgs.length ? msgs[msgs.length - 1].sequence : (S.cursor ? S.cursor.message_seq : null);
+  if (S.cursor && typeof S.cursor.message_seq === 'number') S.lastSeq = Math.max(S.lastSeq || 0, S.cursor.message_seq);
+  if (S.selected && S.selected !== COORD && !S.tasks.has(S.selected)) S.selected = null;
+  S.stats = j.stats || null; S.statsAt = Date.now();
+  renderStats();
+  renderRail(); renderHeader(); render(false);
+  for (const m of msgs.slice(-40)) tickMessage(m, false);
+  renderPanel();
+  syncUrl();
+}
+
+// ------------------------------------------------------------ networking
+let es = null, backoff = 1000, retryTimer = null, loadToken = 0;
+async function loadSnapshot(runId) {
+  const my = ++loadToken;
+  const r = await fetch('/api/snapshot?run=' + encodeURIComponent(runId || 'active') + '&messages=500', { cache: 'no-store' });
+  if (r.status === 404 && runId !== 'active') return loadSnapshot('active');
+  if (!r.ok) throw new Error('snapshot HTTP ' + r.status);
+  const j = await r.json();
+  if (my !== loadToken) return false;
+  applySnapshot(j);
+  return true;
+}
+function disconnect() {
+  if (es) { es.close(); es = null; }
+  clearTimeout(retryTimer); retryTimer = null;
+}
+function connect() {
+  disconnect();
+  if (S.mode !== 'live' || !S.runId) return;
+  setConn('connecting');
+  let url = '/api/events?run=' + encodeURIComponent(S.runId);
+  if (S.lastSeq != null) url += '&since=' + encodeURIComponent(S.lastSeq);
+  const src = new EventSource(url);
+  es = src;
+  const on = (name, fn) => src.addEventListener(name, (e) => {
+    if (es !== src || S.mode !== 'live') return;
+    let data;
+    try { data = JSON.parse(e.data); } catch (err) { console.warn('bad SSE payload', name); return; }
+    fn(data);
+  });
+  on('hello', () => { setConn('live'); backoff = 1000; });
+  on('message', (m) => applyMessage(m, true));
+  on('task', (t) => applyTask(t, true));
+  on('dispatch', (d) => applyDispatch(d, true));
+  on('gate', (g) => applyGate(g, true));
+  on('run', (r) => applyRun(r));
+  on('stats', (st) => { S.stats = st; S.statsAt = Date.now(); renderStats(); });
+  src.onerror = () => {
+    if (es !== src) return;
+    src.close(); es = null;
+    scheduleReconnect();
+  };
+}
+function scheduleReconnect() {
+  clearTimeout(retryTimer);
+  const wait = backoff;
+  backoff = Math.min(backoff * 2, 30000);
+  setConn('reconnecting', wait);
+  retryTimer = setTimeout(async () => {
+    if (S.mode !== 'live') return;
+    try {
+      // catch up on rows that changed while the stream was down, then resume the stream
+      await loadSnapshot(S.runId || 'active');
+      connect();
+    } catch (e) {
+      setConn('offline');
+      scheduleReconnect();
+    }
+  }, wait);
+}
+async function focusRun(id) {
+  if (R.playing) pause();
+  S.mode = 'live';
+  setReplayUi(false);
+  renderStats();
+  disconnect();
+  if (S.run && id !== S.run.id) { S.selected = null; S.fittedRun = null; }
+  S.runId = id;
+  setConn('connecting');
+  try { await loadSnapshot(id); connect(); }
+  catch (e) { console.warn(e); $('#empty').textContent = 'Cannot reach the Orca Board API.'; scheduleReconnect(); }
+}
+function syncUrl() {
+  const p = new URLSearchParams(location.search);
+  if (S.run) p.set('run', S.run.id); else p.delete('run');
+  if (S.selected) p.set('select', S.selected); else p.delete('select');
+  const q = p.toString();
+  history.replaceState(null, '', location.pathname + (q ? '?' + q : ''));
+}
+
+// ------------------------------------------------------------ replay
+const R = { events: [], i: 0, playing: false, timer: null };
+function setReplayUi(on) {
+  $('#playBtn').disabled = !on; $('#speed').disabled = !on; $('#scrub').disabled = !on;
+  $('#liveBtn').classList.toggle('on', !on);
+  $('#replayBtn').classList.toggle('on', on);
+  if (!on) { $('#tlabel').textContent = 'live'; $('#playBtn').textContent = 'Play'; }
+}
+function applyHistoryEvent(e, fx) {
+  const data = e && e.data;
+  if (!data) return;
+  switch (e.kind) {
+    case 'task_created': {
+      const st = ['pending', 'ready', 'blocked'].includes(data.status) ? data.status : 'pending';
+      applyTask(Object.assign({}, data, { status: st, result: null, completed_at: null }), fx);
+      break;
+    }
+    case 'task_completed': applyTask(Object.assign({}, data), fx); break;
+    case 'dispatch_started': {
+      applyDispatch(Object.assign({}, data, { state: 'starting', status: 'dispatched', presence: 'working',
+        last_error: null, completed_at: null, stage: null, updated_at: data.created_at }), fx);
+      const t = S.tasks.get(data.task_id);
+      if (t && ['pending', 'ready', 'blocked', 'completed', 'failed'].includes(t.status)) applyTask(Object.assign({}, t, { status: 'dispatched' }), false);
+      break;
+    }
+    case 'dispatch_updated': applyDispatch(Object.assign({}, data), fx); break;
+    case 'gate_created': applyGate(Object.assign({}, data, { status: 'pending', resolution: null, resolved_at: null }), fx); break;
+    case 'gate_resolved': applyGate(Object.assign({}, data), fx); break;
+    case 'message': applyMessage(data, fx); break;
+    default: break;
+  }
+}
+function replayLabel() {
+  const n = R.events.length, e = R.events[Math.min(R.i, n) - 1];
+  $('#tlabel').textContent = R.i + ' / ' + n + (e ? ' · ' + fmtDT(e.t) : '');
+  $('#scrub').value = R.i;
+}
+function seek(n) {
+  n = Math.max(0, Math.min(R.events.length, n | 0));
+  if (n < R.i) { resetBoard(); R.i = 0; }
+  for (; R.i < n; R.i++) applyHistoryEvent(R.events[R.i], false);
+  // rebuild the ticker for the position, newest first
+  $('#ticker').replaceChildren();
+  for (const m of S.messages.slice(-40)) tickMessage(m, false);
+  replayLabel();
+  schedule();
+}
+function stepDelay() {
+  const speed = Number($('#speed').value) || 60;
+  const a = R.events[R.i - 1], b = R.events[R.i];
+  const ta = a && parseT(a.t), tb = b && parseT(b.t);
+  const gap = ta && tb ? tb - ta : 300;
+  return Math.max(45, Math.min(1400, gap / speed));
+}
+function playStep() {
+  if (!R.playing) return;
+  if (R.i >= R.events.length) { pause(); return; }
+  applyHistoryEvent(R.events[R.i], true);
+  R.i++;
+  replayLabel();
+  R.timer = setTimeout(playStep, stepDelay());
+}
+function play() {
+  if (R.i >= R.events.length) seek(0);
+  R.playing = true; $('#playBtn').textContent = 'Pause';
+  clearTimeout(R.timer); R.timer = setTimeout(playStep, 120);
+}
+function pause() {
+  R.playing = false; clearTimeout(R.timer); $('#playBtn').textContent = 'Play';
+}
+async function startReplay() {
+  const id = S.run ? S.run.id : S.runId;
+  if (!id) return;
+  pause();
+  disconnect();
+  S.mode = 'replay';
+  setConn('replay');
+  setReplayUi(true);
+  renderStats();
+  $('#tlabel').textContent = 'loading history…';
+  try {
+    const r = await fetch('/api/history?run=' + encodeURIComponent(id), { cache: 'no-store' });
+    if (!r.ok) throw new Error('history HTTP ' + r.status);
+    const j = await r.json();
+    if (S.mode !== 'replay') return;
+    R.events = asArray(j.events);
+    if (j.run) { S.run = j.run; renderHeader(); }
+    R.i = 0; resetBoard();
+    const sc = $('#scrub'); sc.max = R.events.length; sc.value = 0;
+    seek(0);
+    play();
+  } catch (e) {
+    console.warn(e);
+    $('#tlabel').textContent = 'history failed';
+  }
+}
+function goLive() {
+  pause();
+  R.events = []; R.i = 0;
+  focusRun(S.run ? S.run.id : S.runId || 'active');
+}
+
+// ------------------------------------------------------------ side panel
+const openBodies = new Set();
+function select(id) {
+  S.selected = id;
+  render(false);
+  renderPanel(true);
+  syncUrl();
+}
+function closePanel() { S.selected = null; render(false); renderPanel(); syncUrl(); }
+
+function kv(pairs) {
+  const dl = el('dl', 'kv');
+  for (const [k, v] of pairs) {
+    if (v == null || v === '') continue;
+    dl.append(el('dt', null, k));
+    const dd = el('dd');
+    if (v instanceof Node) dd.append(v); else dd.textContent = String(v);
+    dl.append(dd);
+  }
+  return dl;
+}
+function pre(text, cls) { return el('pre', cls || null, text); }
+function section(p, title) { p.append(el('h3', null, title)); }
+function chipStatus(s) { return el('span', 'chip ' + stClass(s), s || '?'); }
+function renderGate(g) {
+  const c = el('div', 'card-p');
+  c.append(el('div', 'gq', g.question || '(no question)'));
+  const opts = asArray(g.options);
+  if (opts.length) {
+    const ul = el('ul', 'opts');
+    for (const o of opts) {
+      const s = typeof o === 'string' ? o : (o && (o.label || o.value || o.text)) || JSON.stringify(o);
+      const li = el('li', null, s);
+      if (g.resolution && (s === g.resolution || (o && o.value === g.resolution))) li.className = 'chosen';
+      ul.append(li);
+    }
+    c.append(ul);
+  } else if (g.options && typeof g.options === 'string') c.append(pre(g.options));
+  const st = el('span', 'chip ' + (g.status === 'pending' ? 'm-amber' : 'm-done'), g.status || '?');
+  c.append(kv([['status', st], ['resolution', g.resolution], ['opened', fmtDT(g.created_at)],
+    ['resolved', g.resolved_at ? fmtDT(g.resolved_at) : null], ['id', g.id]]));
+  return c;
+}
+function renderMessages(p, msgs) {
+  section(p, 'Messages (' + msgs.length + ')');
+  if (!msgs.length) { p.append(el('div', 'none', 'No messages.')); return; }
+  const shown = msgs.slice(-150);
+  if (shown.length < msgs.length) p.append(el('div', 'none', 'Showing the last ' + shown.length + '.'));
+  for (const m of shown) {
+    const d = el('div', 'msg ' + msgClass(m.type));
+    const h = el('div', 'msg-h');
+    h.append(el('span', 'mono', '#' + (m.sequence != null ? m.sequence : '?')), el('span', null, fmtT(m.created_at)),
+      el('span', 'chip ' + msgClass(m.type), m.type || '?'),
+      el('span', null, refLabel(m.from) + ' → ' + refLabel(m.to)));
+    if (m.priority && m.priority !== 'normal') h.append(el('span', 'chip m-amber', m.priority));
+    d.append(h);
+    if (m.subject) d.append(el('div', 'msg-s', m.subject));
+    if (m.body) {
+      const det = el('details');
+      if (openBodies.has(m.id)) det.open = true;
+      det.addEventListener('toggle', () => { if (det.open) openBodies.add(m.id); else openBodies.delete(m.id); });
+      det.append(el('summary', null, 'body' + (m.body_truncated ? ' (truncated)' : '')), pre(m.body));
+      d.append(det);
+    }
+    p.append(d);
+  }
+}
+function renderPanel(resetScroll) {
+  const p = $('#panel');
+  const id = S.selected;
+  if (!id || (id !== COORD && !S.tasks.has(id))) { p.hidden = true; p.replaceChildren(); return; }
+  const scroll = resetScroll ? 0 : p.scrollTop;
+  p.hidden = false;
+  p.replaceChildren();
+  const head = el('div', 'p-head');
+  const close = el('button', 'p-close', '×');
+  close.title = 'Close (Esc)';
+  close.setAttribute('aria-label', 'Close panel');
+  close.addEventListener('click', closePanel);
+
+  if (id === COORD) {
+    const r = S.run || {};
+    head.append(el('h2', null, 'Coordinator'), close);
+    p.append(head);
+    const sub = el('div', 'p-sub');
+    sub.append(el('code', null, r.id || ''));
+    p.append(sub);
+    section(p, 'Run');
+    const counts = r.task_counts && typeof r.task_counts === 'object'
+      ? Object.entries(r.task_counts).map(([k, v]) => k + ' ' + v).join(', ') : '';
+    p.append(kv([['objective', r.objective], ['handle', r.coordinator_handle],
+      ['handles', asArray(r.coordinator_handles).join(', ')], ['tasks', counts],
+      ['active workers', r.active_workers], ['pending gates', r.pending_gates],
+      ['created', fmtDT(r.created_at)], ['updated', fmtDT(r.updated_at)], ['last activity', fmtDT(r.last_activity)]]));
+    const gs = [...S.gates.values()].filter((g) => !g.task_id || !S.tasks.has(g.task_id));
+    if (gs.length) { section(p, 'Decision gates'); gs.forEach((g) => p.append(renderGate(g))); }
+    renderMessages(p, S.messages.filter((m) => (m.from && m.from.kind === 'coordinator') || (m.to && m.to.kind === 'coordinator')));
+    p.scrollTop = scroll;
+    return;
+  }
+
+  const t = S.tasks.get(id);
+  head.append(el('h2', null, taskTitle(t)), close);
+  p.append(head);
+  const sub = el('div', 'p-sub');
+  sub.append(chipStatus(t.status), el('code', null, t.id));
+  p.append(sub);
+  const parent = t.parent_id && S.tasks.get(t.parent_id);
+  const deps = asArray(t.deps).map((d) => { const x = S.tasks.get(String(d)); return x ? trunc(taskTitle(x), 40) : String(d); });
+  p.append(kv([['parent', parent ? taskTitle(parent) : t.parent_id], ['depends on', deps.join(', ')],
+    ['created', fmtDT(t.created_at)], ['completed', t.completed_at ? fmtDT(t.completed_at) : null]]));
+  section(p, 'Spec');
+  p.append(t.spec ? pre(typeof t.spec === 'string' ? t.spec : JSON.stringify(t.spec, null, 2)) : el('div', 'none', 'No spec.'));
+  section(p, 'Result');
+  p.append(t.result ? pre(t.result) : el('div', 'none', 'No result yet.'));
+
+  const ds = [...S.dispatches.values()].filter((d) => d.task_id === id)
+    
+    .sort((a, b) => cmpT(b.created_at, a.created_at) || cmp(b.id, a.id));
+  section(p, 'Workers (' + ds.length + ')');
+  if (!ds.length) p.append(el('div', 'none', 'Not dispatched.'));
+  ds.forEach((d, i) => {
+    const c = el('div', 'card-p' + (i === 0 ? ' cur' : ''));
+    const creator = d.creator_dispatch_id ? S.dispatches.get(d.creator_dispatch_id) : null;
+    const st = el('span');
+    st.append(el('span', 'chip ' + (isRunning(d) ? 'm-dispatch' : d.last_error ? 'st-failed' : 'm-neutral'), d.state || '?'));
+    if (d.stage) st.append(document.createTextNode(' ' + d.stage));
+    c.append(kv([['state', st], ['presence', d.presence], ['status', d.status], ['agent', d.agent], ['model', d.model],
+      ['worktree', d.worktree_id], ['dispatch', d.id],
+      ['spawned by', creator ? (taskTitle(S.tasks.get(creator.task_id)) || creator.id) + ' (' + creator.id + ')' : d.creator_dispatch_id],
+      ['retry of', d.retry_of_dispatch_id], ['depth', d.depth], ['terminal', d.terminal_handle],
+      ['dispatched', fmtDT(d.dispatched_at || d.created_at)], ['completed', d.completed_at ? fmtDT(d.completed_at) : null]]));
+    if (d.last_error) c.append(pre(d.last_error, 'err'));
+    p.append(c);
+  });
+
+  const gs = [...S.gates.values()].filter((g) => g.task_id === id).sort((a, b) => cmpT(b.created_at, a.created_at));
+  if (gs.length) { section(p, 'Decision gates (' + gs.length + ')'); gs.forEach((g) => p.append(renderGate(g))); }
+
+  const dids = new Set(ds.map((d) => d.id));
+  renderMessages(p, S.messages.filter((m) => m.task_id === id || (m.dispatch_id && dids.has(m.dispatch_id))
+    || (m.from && m.from.kind === 'dispatch' && dids.has(m.from.id)) || (m.to && m.to.kind === 'dispatch' && dids.has(m.to.id))));
+  p.scrollTop = scroll;
+}
+
+// ------------------------------------------------------------ legend, controls, start
+function buildLegend() {
+  const lg = $('#legend');
+  for (const st of TASK_STATUSES) {
+    const s = el('span'); const i = el('i', 'sq'); i.style.setProperty('--c', 'var(--s-' + st + ')');
+    s.append(i, document.createTextNode(st)); lg.append(s);
+  }
+  for (const [label, v] of [['dispatch', '--m-dispatch'], ['done', '--m-done'], ['ask / gate', '--m-amber'], ['heartbeat', '--m-hb'], ['other', '--m-neutral']]) {
+    const s = el('span'); const i = el('i'); i.style.setProperty('--c', 'var(' + v + ')');
+    s.append(i, document.createTextNode(label)); lg.append(s);
+  }
+}
+
+$('#fitBtn').addEventListener('click', () => fit(true));
+$('#replayBtn').addEventListener('click', startReplay);
+$('#liveBtn').addEventListener('click', goLive);
+$('#playBtn').addEventListener('click', () => (R.playing ? pause() : play()));
+$('#scrub').addEventListener('input', (e) => { pause(); seek(Number(e.target.value)); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.selected) closePanel(); });
+window.addEventListener('resize', () => { clearTimeout(window.__fitT); window.__fitT = setTimeout(() => fit(false), 150); });
+
+buildLegend();
+checkHealth();
+focusRun(S.runId).then(() => { if (params.get('replay') === '1') startReplay(); });
+})();
+</script>
+</body>
+</html>

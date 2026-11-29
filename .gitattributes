@@ -1,0 +1,12 @@
+# Line endings: LF in the repository and in every checkout, on every OS, so a Windows clone with
+# core.autocrlf=true does not rewrite files.
+* text=auto eol=lf
+
+# Files the server sends: byte-exact, never converted. The page's Content-Security-Policy carries the
+# sha256 of its inline blocks, and VENDOR.json records the sha256 of d3.min.js.
+orca_board/static/** -text
+
+# Binary assets.
+*.png binary
+*.gif binary
+*.ico binary

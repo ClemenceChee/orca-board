@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "orca-board"
+dynamic = ["version"]
+description = "A read-only live board for Orca orchestration runs: task tree, workers, gates and messages in the browser."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "orca_board/static/vendor/LICENSE-d3"]
+authors = [{ name = "ClemenceChee" }]
+keywords = ["orca", "orchestration", "agents", "dashboard", "sqlite", "sse"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development",
+    "Topic :: System :: Monitoring",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/ClemenceChee/orca-board"
+Documentation = "https://github.com/ClemenceChee/orca-board/tree/main/docs"
+Issues = "https://github.com/ClemenceChee/orca-board/issues"
+Changelog = "https://github.com/ClemenceChee/orca-board/blob/main/CHANGELOG.md"
+Source = "https://github.com/ClemenceChee/orca-board"
+
+[project.scripts]
+orca-board = "orca_board.server:main"
+
+[project.entry-points."pipx.run"]
+orca-board = "orca_board.server:main"
+
+[tool.hatch.version]
+path = "orca_board/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["orca_board"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/orca_board",
+    "/tests",
+    "/server.py",
+    "/systemd",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+]

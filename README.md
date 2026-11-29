@@ -1,0 +1,100 @@
+# Orca Board
+
+**A live, read-only board of Orca agent orchestration: coordinators, workers, task lineage, message flow and decision gates.**
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ClemenceChee/orca-board/blob/main/LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
+[![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](https://github.com/ClemenceChee/orca-board/blob/main/docs/explanation/architecture.md)
+[![CI](https://github.com/ClemenceChee/orca-board/actions/workflows/ci.yml/badge.svg)](https://github.com/ClemenceChee/orca-board/actions/workflows/ci.yml)
+
+![Orca Board on synthetic data: message particles fly between nodes, a task completes, another fails, the stats strip updates](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/demo.gif)
+
+## Why
+
+When an [Orca](https://github.com/stablyai/orca) coordinator fans work out to a dozen agents, the terminal tells you
+little about who is doing what. Orca Board shows the whole run as one live tree: which task each worker holds, what
+they report back, what failed and where a human decision is waiting. It reads Orca's database and never writes to it.
+
+## Features
+
+- **Task tree, left to right**: tasks nest by `parent_id` under the coordinator, with dashed dependency edges.
+- **Workers on every task**: agent, model and presence badges, retry counts, and sub-workers that workers started.
+- **Motion that means something**: a pulse while busy, a flash on completion, a shake on failure.
+- **Message particles by type**: dispatches, reports, questions and escalations, heartbeats.
+- **Decision-gate diamonds**: amber while open, settled once resolved.
+- **Stats strip**: whole-run totals for tasks, workers, messages, gates and time.
+- **Side panel, ticker and replay scrubber**: details on click, the latest events, and a run played back at up to 60×.
+- **Live over SSE**, dark mode, keyboard navigation, reduced motion. Python standard library only; nothing to install.
+
+| Side panel | Replay | Dark |
+|---|---|---|
+| ![Side panel open on a task](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-panel-1440.png) | ![Replay scrubber halfway through a run](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-replay-1440.png) | ![Board in dark mode](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-dark-1440.png) |
+
+## Install
+
+You need Python 3.11+ and an Orca install that has run at least one orchestration (it creates `orchestration.db`).
+
+```sh
+uvx orca-board            # one command, nothing to clone
+pipx run orca-board       # the same with pipx
+```
+
+To keep it installed: `uv tool install orca-board` or `pipx install orca-board`, then run `orca-board`.
+
+From source:
+
+```sh
+git clone https://github.com/ClemenceChee/orca-board && cd orca-board && python3 server.py
+```
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Install | `uvx orca-board` or `pipx run orca-board` | the same | the same (or `py -m pip install orca-board`) |
+| Orca's database, found by default | `~/.orca/orchestration.db` (confirmed) | `~/.orca/` or `~/Library/Application Support/orca/` | `%USERPROFILE%\.orca\` or `%APPDATA%\orca\` |
+| Run in the background | `--print-systemd-unit` (systemd) | `--print-launchd-plist` (launchd) | `--print-windows-task` (Task Scheduler) |
+| In the CI test matrix | yes | yes | yes |
+
+The macOS and Windows database locations come from Orca's source and are not yet confirmed on a real install; if the
+board does not find the database, pass `--db PATH`. Per-OS steps: [install](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/install.md).
+
+## Quick start
+
+1. Start it: `orca-board` (or `python3 server.py` in a clone).
+2. Open <http://127.0.0.1:8510>. The board follows the most recently active run; pick another in the left rail.
+3. Start an orchestration in Orca and watch it fill in.
+
+No Orca run yet? `python3 dev/mock_api.py` serves the board with synthetic data on <http://127.0.0.1:8519>.
+Other port: `orca-board --port 8511`. Other database: `orca-board --db PATH`.
+
+> [!WARNING]
+> The board has no authentication and listens on `127.0.0.1` only. For access from another machine use an SSH tunnel
+> or a private VPN: see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
+
+## Documentation
+
+- [Getting started](https://github.com/ClemenceChee/orca-board/blob/main/docs/getting-started.md): run the mock, learn to read the board, then point it at your Orca.
+- Guides: [run as a service](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/run-as-a-service.md) · [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md) ·
+  [Orca panel (experimental)](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md) · [troubleshooting](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/troubleshooting.md)
+- Reference: [configuration](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md) · [HTTP API](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/api.md) ·
+  [data map](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/data-map.md)
+- Explanation: [architecture and the read-only guarantee](https://github.com/ClemenceChee/orca-board/blob/main/docs/explanation/architecture.md)
+- [Changelog](https://github.com/ClemenceChee/orca-board/blob/main/CHANGELOG.md)
+
+Tested with Orca 1.4.274; `/api/health` reports schema drift on other versions.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome; read [CONTRIBUTING.md](https://github.com/ClemenceChee/orca-board/blob/main/CONTRIBUTING.md) first. The one hard rule:
+the board stays read-only. Questions go to [SUPPORT.md](https://github.com/ClemenceChee/orca-board/blob/main/SUPPORT.md), vulnerabilities to [SECURITY.md](https://github.com/ClemenceChee/orca-board/blob/main/SECURITY.md).
+This project follows a [code of conduct](https://github.com/ClemenceChee/orca-board/blob/main/CODE_OF_CONDUCT.md).
+
+```sh
+python3 -m unittest -v          # the test suite; needs no Orca install
+node --test 'orca-panel/test/**/*.test.ts'   # the panel's logic
+```
+
+## License
+
+[MIT](https://github.com/ClemenceChee/orca-board/blob/main/LICENSE) © 2026 Contextum AI & Data Solutions GmbH. Includes [d3](https://d3js.org) 7.9.0 (ISC, [orca_board/static/vendor/LICENSE-d3](https://github.com/ClemenceChee/orca-board/blob/main/orca_board/static/vendor/LICENSE-d3)).
+
+Orca Board is an independent project. It is not affiliated with or endorsed by the Orca project.

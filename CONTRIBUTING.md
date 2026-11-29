@@ -1,0 +1,88 @@
+# Contributing to Orca Board
+
+Thanks for helping. Bug reports, ideas, docs fixes and code are all welcome. By taking part you agree to follow the
+[code of conduct](CODE_OF_CONDUCT.md).
+
+## The hard rule: the board stays read-only
+
+Orca Board must never change Orca's state. A pull request that breaks any of these is not merged, whatever else it
+does:
+
+- **All SQL lives in `board_sql.py`, and every statement is a `SELECT`** (or a read-only `PRAGMA`). No `INSERT`,
+  `UPDATE`, `DELETE`, `REPLACE`, `CREATE`, `DROP`, `ALTER`, `ATTACH` or write `PRAGMA`, and no SQL anywhere else.
+- **Connections stay `mode=ro` with `PRAGMA query_only=ON`.** Do not open the database any other way.
+- **`server.py` contains no SQL and never runs Orca or any other process** (`subprocess`, `os.system` and the like).
+- **The server answers `GET` and `HEAD` only.** No endpoint changes state.
+- **Tests never touch your real database.** Anything that needs real data works on a sqlite backup-API copy in a temp
+  directory.
+
+The test suite checks most of this automatically (see [architecture](docs/explanation/architecture.md#the-read-only-guarantee)).
+
+## Development setup
+
+You need Python 3.11+ and, for the panel tests, Node.js 22 or newer. There is nothing to install.
+
+```sh
+git clone https://github.com/ClemenceChee/orca-board && cd orca-board
+python3 dev/mock_api.py          # synthetic data on http://127.0.0.1:8519
+```
+
+The mock serves `index.html` with a scripted run that shows every board effect within a minute, so you can work on the
+front end without Orca. `python3 server.py` runs the real server against `~/.orca/orchestration.db`.
+
+## Tests
+
+```sh
+python3 -m unittest -v                          # the full suite; needs no Orca install
+ORCA_BOARD_TEST_LIVE=1 python3 -m unittest -v   # adds a smoke test on a copy of your real database
+node --test 'orca-panel/test/**/*.test.ts'      # the Orca panel's tree, SSE parsing and snapshot shaping
+```
+
+Run them before you open a pull request; CI runs the same commands.
+
+## Where things live
+
+| Path | What |
+|---|---|
+| `orca_board/board_sql.py` | Every SQL statement, `REQUIRED_COLUMNS` (every column the board reads), row-to-object shaping |
+| `orca_board/server.py` | The HTTP server, SSE loop and CLI; no SQL |
+| `orca_board/units.py` | The unit `--print-systemd-unit` prints |
+| `orca_board/static/index.html` | The whole front end (HTML, CSS, JavaScript) |
+| `orca_board/static/vendor/` | d3 7.9.0 and its licence; do not edit |
+| `server.py` | Shim so `python3 server.py` runs the package from a clone |
+| `pyproject.toml` | Packaging for `uvx` / `pipx` (hatchling) |
+| `dev/mock_api.py` | The synthetic mock server |
+| `tests/` | The Python test suite |
+| `orca-panel/` | The experimental Orca sidebar plugin |
+| `docs/` | User documentation: getting started, guides, reference, explanation |
+
+A change to the API's shape updates [docs/reference/api.md](docs/reference/api.md) in the same pull request. A new
+column read from Orca goes into `REQUIRED_COLUMNS` and [docs/reference/data-map.md](docs/reference/data-map.md).
+
+## Style
+
+- Python: standard library only, Python 3.11 compatible. No new runtime dependencies.
+- Front end: plain JavaScript in `index.html`, no build step, no CDN. Render database text with `textContent`, never as
+  HTML.
+- Screenshots and GIFs come from `dev/mock_api.py`, never from a real database.
+- Keep commits focused, with a message that says what changed and why.
+
+## Pull requests
+
+1. Open an issue first for anything larger than a small fix, so we can agree on the approach.
+2. Branch from `main`, make the change, run the tests.
+3. Fill in the pull request template, including how you checked the read-only rule.
+
+## Good first issues
+
+Ideas that need no deep knowledge of the code:
+
+- Add a test for a handle form the server does not resolve yet, and resolve it.
+- Add a "copy link to this task" button to the side panel.
+- Let the ticker filter by message type.
+- Add a filter box that dims tasks not matching a search term.
+- Move focus between task cards with the arrow keys.
+- Report the Orca version (when the database records it) in `/api/health`.
+- Add a troubleshooting entry for a problem you hit and solved.
+
+Issues labelled `good first issue` on GitHub are the up-to-date list.
