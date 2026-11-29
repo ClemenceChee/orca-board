@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Focus on active work, on by default: under each parent, finished subtrees fold into one "N done" chip, with their
+  lineage and dependency lines; a click shows them dimmed. Active, pending, blocked and failed tasks stay at full
+  strength, a failed task is never folded, and the path to active work is kept (dimmed). **Show done** (bottom right
+  of the board, remembered per viewer) draws everything. The same in a browser and in the Orca plugin, live and in
+  replay, with smooth re-layout.
+- Run times: live workers show a short run time ("12m") on their worker line; the side panel shows a task's start,
+  end, run time, waiting time and time on decision gates, and each worker's run time; the stats strip shows the
+  median and longest task run time.
+- Health flags, shown and never acted on: stalled, long-running, retry storm, fan-out and waiting on you, as small
+  pills on cards, a Health tile in the stats strip and a Health list in the side panel, each with its reason and
+  numbers. Thresholds via `--threshold NAME=VALUE` / `ORCA_BOARD_THRESHOLDS`, otherwise derived from the source's
+  history (heartbeat gaps, earlier runs' fan-out) or defaults.
+- Agent profiles: `GET /api/profiles?run=&window=` (per agent: dispatches, failure rate, median and P95 run time over
+  the last N runs, next to this run's; slowest task title patterns by P95), opened from the Workers tile. Allowed
+  through `--source` and the plugin's relay.
+- `presence_at` (`worker_presence.updated_at`) on Dispatch objects.
+- The mock (`dev/mock_api.py`) has a wide fan-out with finished children, one example of each health flag, and
+  answers `/api/sources` and `/api/profiles`.
+
 ## [0.2.0] - 2026-11-29
 
 The full board inside Orca, installable from the repository's Git URL, and one board for several Orcas.

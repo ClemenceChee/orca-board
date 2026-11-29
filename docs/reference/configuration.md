@@ -22,6 +22,7 @@ From a clone, `python3 server.py` takes the same flags.
 | `--allow-host HOST` | Also answer requests whose `Host` header is `HOST`. Repeatable. `name:port` allows that port only; a bare `name` allows any port. Use it when the browser reaches the board under another name or port, for example an SSH tunnel on local port 8511 (`--allow-host localhost:8511 --allow-host 127.0.0.1:8511`) or a VPN name. No schemes, paths or wildcards. See [host check](#host-check). |
 | `--source LABEL=URL` | Also show another orca-board server, for example a remote Orca host's board: `--source "Remote=https://board.example.ts.net"`. Repeatable, at most 8. See [sources](#sources). |
 | `--label LABEL` | The name of this board's own database next to its sources. Default `This machine`. |
+| `--threshold NAME=VALUE` | A health threshold the page flags against, for example `--threshold stalled=10m --threshold retries=5`. Repeatable; several may share one flag, comma-separated. See [health thresholds](#health-thresholds). |
 | `--no-redact` | Send secrets found in Orca data (tokens, keys, passwords) as they are, instead of masking them. Prints a warning at startup. See [redaction](#redaction). |
 | `--version` | Print the version and exit. |
 | `--print-systemd-unit` | Linux: print a systemd user unit for this install and exit. See [run as a service](../guides/run-as-a-service.md). |
@@ -40,6 +41,7 @@ The three printers only print: they write no file and register nothing. Only one
 | `ORCA_BOARD_ALLOWED_HOSTS` | unset | Comma-separated extra hosts, as for `--allow-host`; both are combined. Example: `ORCA_BOARD_ALLOWED_HOSTS=board.example,localhost:8511`. |
 | `ORCA_BOARD_SOURCES` | unset | `LABEL=URL` entries separated by commas or new lines, as for `--source`; both are combined. Example: `ORCA_BOARD_SOURCES=Remote=https://board.example.ts.net`. |
 | `ORCA_BOARD_LABEL` | `This machine` | As `--label`; the flag wins. |
+| `ORCA_BOARD_THRESHOLDS` | unset | `NAME=VALUE` entries separated by commas, as for `--threshold`; a flag wins over the same name here. Example: `ORCA_BOARD_THRESHOLDS=stalled=10m,gate_wait=30m`. For a service, set it in the unit's environment. |
 
 ## Bind address
 
@@ -81,6 +83,29 @@ orca-board --source "Remote=https://board.example.ts.net:8510"
 orca-board --label Desktop --source "Build=https://build.example.ts.net" --source "Tunnel=http://127.0.0.1:8511"
 ```
 
+## Health thresholds
+
+The page shows health flags on cards, as a count in the stats strip and as a list in the side panel
+([how they work](../explanation/architecture.md#health-flags)). The board only shows them; it never acts on them.
+Each threshold is either set here, derived from the source's own history (`GET /api/profiles` returns both the value
+and where it came from), or a default. In a browser on a board with `--source`, and in the Orca plugin, each source
+is judged with its own server's thresholds.
+
+| Name | Unit | Default | Derived when not set | Flags |
+|---|---|---|---|---|
+| `stalled` | seconds, or `s`/`m`/`h`/`d` | 5 min | 3 × the P95 gap between one worker's heartbeat messages in the window, kept within 1 min and 1 h, once there are at least 5 gaps | A live worker marked `working` with no heartbeat, message, status change or presence change for longer. |
+| `gate_wait` | seconds, or `s`/`m`/`h`/`d` | 10 min | no | A decision gate pending for longer: shown as waiting on you. |
+| `retries` | count | 3 | no | A task with this many retries or more (`retries` + 1 dispatches). |
+| `fanout` | count | 12 | the P95 of each earlier run's widest fan-out, never below 5, once there are at least 5 earlier runs in the window | More child tasks than this under one task or the coordinator. |
+| `depth` | count | 3 | the P95 of each earlier run's deepest worker, never below 2, with the same rule | A live worker deeper than this (workers starting workers). |
+| `samples` | count | 5 | no | Long-running needs at least this many finished workers of the same kind; with fewer there is no flag. |
+| `window` | runs | 20 | no | How many runs `/api/profiles` looks at: the runs up to and including the shown one. |
+
+Long-running has no threshold of its own: a live worker is flagged when it has run longer than the P95 of the
+finished workers whose task title has the same pattern (digits ignored, so `Probe #3` and `Probe #12` compare), or,
+without enough of those, of the same agent. Values outside the allowed range, unknown names and a unit on a count
+are refused at startup with exit status 2.
+
 ## Redaction
 
 On by default. Every text the API returns (task titles, specs and results, worker errors, gate questions and
@@ -100,6 +125,7 @@ changed. `--no-redact` turns it off.
 | A source's answer | 4 s to connect, 15 s to answer, 32 MiB | `504` or `502` |
 | Request path plus query string | 2048 bytes | `414` |
 | `messages=` on `/api/snapshot` | 0 to 2000 | clamped |
+| `window=` on `/api/profiles` | 1 to 200 runs | clamped |
 | Idle connection, or a stream whose client stopped reading | 30 s | connection closed |
 
 ## Exit status
@@ -108,7 +134,7 @@ changed. `--no-redact` turns it off.
 |---|---|
 | `0` | Clean shutdown (Ctrl+C, or SIGTERM from a service manager), or `--once`, `--version` or a `--print-…` flag succeeded. |
 | `1` | The database does not exist (without `--db`, the message lists every place the board looked) or cannot be read. |
-| `2` | The port is already in use, the OS does not let the board use it (for example a port Windows reserved), or a flag or variable has an invalid value (such as a bad `--allow-host`, `--source` or `--label`). |
+| `2` | The port is already in use, the OS does not let the board use it (for example a port Windows reserved), or a flag or variable has an invalid value (such as a bad `--allow-host`, `--source`, `--label` or `--threshold`). |
 
 ## Startup checks
 

@@ -1,0 +1,12 @@
+[
+  ["Probe #3", "probe ##"],
+  ["Probe #12", "probe ##"],
+  ["  Lint   package  core ", "lint package core"],
+  ["T2a SQL module", "t#a sql module"],
+  ["Fix issue 4512 in v0.2.10", "fix issue # in v#.#.#"],
+  ["", null],
+  ["   ", null],
+  [null, null],
+  ["Ünïcode Tïtle 7", "ünïcode tïtle #"],
+  ["Tab\tand\nnewline 01", "tab and newline #"]
+]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mock Orca Board API for frontend development (stdlib only).
 
-Serves index.html, /vendor/* and the four endpoints of docs/API.md with
+Serves index.html, /vendor/* and the endpoints of docs/reference/api.md with
 SYNTHETIC data. It never opens ~/.orca/orchestration.db.
 
     python3 dev/mock_api.py            # http://127.0.0.1:8519/
@@ -18,6 +18,13 @@ Timeline after start (so every board effect can be seen):
   every 12 s    a "smoke probe" task is re-dispatched, then alternately
                 fails (shake, escalation) or completes (flash, worker_done)
   every 50 s    a new decision gate opens on the frontend task, resolves 20 s later
+
+Health flags it shows from the start (see /api/profiles for the synthetic baselines):
+  stalled       "T5 index the docs search": working, silent for ~9 min
+  long-running  "T3 frontend" (claude): past the P95 of 600 s of earlier claude workers
+  retry storm   "Flaky e2e suite": 4 dispatches (3 retries); the smoke probe becomes one too
+  fan-out       "T6 lint every package": 14 child tasks, above the 9 of earlier runs
+  gate waiting  "Merge the lint fixes without review?": open for ~14 min, never resolves
 """
 
 import argparse
@@ -33,6 +40,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from orca_board import thresholds  # noqa: E402  (stdlib only; the same derivation as the real server)
 STATIC = os.path.join(ROOT, "orca_board", "static")
 VENDOR = os.path.join(STATIC, "vendor")
 DEFAULT_PORT = 8519
@@ -45,6 +54,7 @@ START = time.time()
 
 RUNS, TASKS, DISPATCHES, GATES, MESSAGES = {}, {}, {}, {}, []
 LOG = []  # append-only list of (run_id, event, payload, message_seq_at_emit)
+workers = ["ctx_b2c2d1", "ctx_f3e4d2", "ctx_5q1md1"]  # live workers that send heartbeats
 SEQ = [0]
 
 R1 = "run_7f3c9a1e2b40"
@@ -138,12 +148,14 @@ def add_dispatch(did, rid, tid, state, agent, model, worktree, created=0.0, crea
     return DISPATCHES[did]
 
 
-def add_gate(gid, rid, tid, question, options, created=0.0, resolution=None, resolved=None):
+def add_gate(gid, rid, tid, question, options, created=0.0, resolution=None, resolved=None, sticky=False):
     GATES[gid] = {
         "id": gid, "run_id": rid, "task_id": tid, "question": question, "options": options,
         "status": "resolved" if resolution else "pending", "resolution": resolution,
         "created_at": ts(created), "resolved_at": ts(resolved) if resolved is not None else None,
     }
+    if sticky:
+        GATES[gid]["_sticky"] = True  # the simulation never resolves it
     return GATES[gid]
 
 
@@ -243,6 +255,64 @@ def mock_stats(rid):
     }
 
 
+# Synthetic history of earlier runs for /api/profiles: per agent (dispatches, failed, samples, median, P95)
+# and per task title pattern (samples, median, P95, failed). The current run's numbers are computed.
+HISTORY_AGENTS = {"claude": (182, 3, 170, 260, 600), "codex": (64, 7, 52, 340, 1500),
+                  "cursor": (41, 6, 33, 120, 420), "hermes": (9, 0, 9, 610, 980)}
+HISTORY_PATTERNS = [("t# frontend: board page and animations", 6, 1500, 2400, 1),
+                    ("t# backend: server.py and sql module", 6, 1260, 2100, 0),
+                    ("flaky e#e suite", 11, 85, 160, 5), ("t# index the docs search", 5, 300, 420, 0),
+                    ("lint package", 120, 110, 240, 4), ("smoke probe (mock loop)", 60, 6, 9, 3)]
+HISTORY_RUNS = {"earlier_runs": 19, "fanout_p95": 9, "depth_p95": 2, "heartbeat_gaps": 0, "heartbeat_p95_s": None}
+
+
+def _rank(vals, p):
+    vals = sorted(v for v in vals if v is not None)
+    return vals[max(0, -(-p * len(vals) // 100) - 1)] if vals else None
+
+
+def mock_profiles(rid, window):
+    """A Profiles object (docs/reference/api.md) from the synthetic history above plus the live run."""
+    cur = {}
+    for d in DISPATCHES.values():
+        if d["run_id"] != rid:
+            continue
+        a = cur.setdefault(d["agent"] or "unknown", {"dispatches": 0, "finished": 0, "failed": 0, "durs": []})
+        a["dispatches"] += 1
+        failed = d["status"] == "failed" or d["state"] == "stopped"
+        if d["completed_at"]:
+            a["finished"] += 1
+            a["failed"] += 1 if failed else 0
+            if not failed:
+                a["durs"].append(_gap(d["dispatched_at"], d["completed_at"]))
+    shape = lambda n, f, done, durs: {  # noqa: E731
+        "dispatches": n, "finished": done, "failed": f, "failure_rate": round(f / done, 3) if done else None,
+        "samples": len(durs), "median_s": _rank(durs, 50), "p95_s": _rank(durs, 95)}
+    agents = []
+    for name, (n, f, samples, med, p95) in HISTORY_AGENTS.items():
+        c = cur.get(name)
+        row = {"agent": name, "dispatches": n + (c["dispatches"] if c else 0), "finished": samples + f,
+               "failed": f, "failure_rate": round(f / (samples + f), 3), "samples": samples,
+               "median_s": med, "p95_s": p95,
+               "run": shape(c["dispatches"], c["failed"], c["finished"], c["durs"]) if c else None}
+        agents.append(row)
+    agents.sort(key=lambda r: -r["dispatches"])
+    slow = sorted(({"pattern": k, "example": k.capitalize(), "dispatches": n + f, "failed": f, "samples": n,
+                    "median_s": med, "p95_s": p95} for k, n, med, p95, f in HISTORY_PATTERNS), key=lambda r: -r["p95_s"])
+    history = dict(HISTORY_RUNS)
+    limits, derived_from = thresholds.derive({}, history)
+    first = RUNS[R2]["created_at"]
+    return {
+        "generated_at": ts(), "run": rid, "thresholds": limits, "derived_from": derived_from,
+        "window": {"kind": "runs", "runs": window, "included": min(window, history["earlier_runs"] + 1),
+                   "from": first, "to": RUNS[rid]["created_at"]},
+        "agents": agents, "slowest": slow,
+        "baselines": {"agent": {k: {"samples": v[2], "p95_s": v[4]} for k, v in HISTORY_AGENTS.items()},
+                      "pattern": {k: {"samples": n, "p95_s": p95} for k, n, _m, p95, _f in HISTORY_PATTERNS}},
+        "history": history,
+    }
+
+
 def emit(rid, event, payload):
     LOG.append((rid, event, payload, SEQ[0]))
     if event not in ("run", "stats") and rid in RUNS:
@@ -321,6 +391,68 @@ def seed():
     for i, d in enumerate(("ctx_b2c2d1", "ctx_f3e4d2", "ctx_5q1md1")):
         add_message(R1, "heartbeat", "dispatch:" + d, c, "alive", created=-30 + i * 5)
 
+    # Finished work under T1, so "Dim done" folds a subtree into a chip.
+    for i, (title, start, end) in enumerate((("T1a read the plugin docs", -1460, -1300),
+                                             ("T1b compare features", -1450, -1180))):
+        tid, did = "task_e7a1c%d" % i, "ctx_e7a1c%d" % i
+        add_task(tid, R1, title, "completed", parent="task_e7a101", created=start - 5, completed=end,
+                 result="Notes in docs/T1.md.")
+        add_dispatch(did, R1, tid, "done", "claude", "haiku-5.5", "orca-board/t1-notes-%d" % i, created=start,
+                     completed=end, presence="gone", creator="ctx_e7a1d1")
+
+    # Health flags, each visible from the start (see the module docstring).
+    add_task("task_s7a105", R1, "T5 index the docs search", "dispatched", deps=["task_e7a101"], created=-1000)
+    add_dispatch("ctx_s7a1d1", R1, "task_s7a105", "ready", "codex", "gpt-5-codex", "orca-board/t5-search",
+                 created=-990, presence="working")
+    DISPATCHES["ctx_s7a1d1"]["updated_at"] = iso(-540)  # silent since: no heartbeat, no message
+    add_message(R1, "dispatch", c, "dispatch:ctx_s7a1d1", "T5 index the docs search", created=-990)
+
+    add_task("task_e2e106", R1, "Flaky e2e suite", "dispatched", created=-1200)
+    prev = None
+    for i, (start, end) in enumerate(((-1190, -1100), (-1090, -1010), (-1000, -930), (-920, None))):
+        did = "ctx_e2e1d%d" % i
+        if end is None:
+            add_dispatch(did, R1, "task_e2e106", "ready", "cursor", None, "orca-board/e2e", created=start,
+                         retry_of=prev, presence="working")
+        else:
+            add_dispatch(did, R1, "task_e2e106", "stopped", "cursor", None, "orca-board/e2e", created=start,
+                         retry_of=prev, presence="gone", completed=end, last_error="e2e: timeout in login.spec")
+        prev = did
+    workers.append(prev)
+
+    add_task("task_l1n107", R1, "T6 lint every package", "dispatched", created=-1060)
+    add_dispatch("ctx_l1n1d1", R1, "task_l1n107", "ready", "claude", "sonnet-5.5", "orca-board/t6-lint",
+                 created=-1050, presence="working")
+    workers.append("ctx_l1n1d1")
+    pkgs = ("api", "cli", "core", "docs", "editor", "panel", "relay", "server", "sources", "static",
+            "tests", "units", "vendor", "worker")
+    for i, pkg in enumerate(pkgs):
+        tid, did = "task_l1nc%02d" % i, "ctx_l1nc%02d" % i
+        start = -1040 + i * 20
+        if i < 11:
+            end = start + 90 + (i * 37) % 160
+            add_task(tid, R1, "Lint package %s" % pkg, "completed", parent="task_l1n107", created=start - 2,
+                     completed=end, result="0 warnings.")
+            add_dispatch(did, R1, tid, "done", "claude", "haiku-5.5", "orca-board/lint-%s" % pkg, created=start,
+                         completed=end, presence="gone", creator="ctx_l1n1d1")
+        elif i == 11:
+            add_task(tid, R1, "Lint package %s" % pkg, "failed", parent="task_l1n107", created=start - 2,
+                     completed=start + 70)
+            add_dispatch(did, R1, tid, "stopped", "claude", "haiku-5.5", "orca-board/lint-%s" % pkg,
+                         created=start, completed=start + 70, presence="gone", creator="ctx_l1n1d1",
+                         last_error="eslint: config not found")
+        else:
+            add_task(tid, R1, "Lint package %s" % pkg, "dispatched", parent="task_l1n107", created=start - 2)
+            add_dispatch(did, R1, tid, "ready", "claude", "haiku-5.5", "orca-board/lint-%s" % pkg,
+                         created=start, presence="working", creator="ctx_l1n1d1")
+            workers.append(did)
+    add_gate("gate_l1n001", R1, "task_l1n107", "Merge the lint fixes without review?",
+             ["Merge them", "Open one PR per package"], created=-840, sticky=True)
+    add_message(R1, "decision_gate", "dispatch:ctx_l1n1d1", c, "Merge the lint fixes without review?",
+                created=-840, task_id="task_l1n107", priority="high")
+    for i, d in enumerate(w for w in workers if w not in ("ctx_b2c2d1", "ctx_f3e4d2", "ctx_5q1md1")):
+        add_message(R1, "heartbeat", "dispatch:" + d, c, "alive", created=-25 + i * 3)
+
 
 # ---------------------------------------------------------------- simulation
 
@@ -329,7 +461,6 @@ def sim_loop():
     probe_n = 0
     gate_n = 1
     tick = 0
-    workers = ["ctx_b2c2d1", "ctx_f3e4d2", "ctx_5q1md1"]
     while True:
         time.sleep(1.0)
         tick += 1
@@ -377,7 +508,7 @@ def sim_loop():
 
             # decision gates: the seeded one resolves at t=20; then a new one every 50 s
             for g in list(GATES.values()):
-                if g["run_id"] == R1 and g["status"] == "pending":
+                if g["run_id"] == R1 and g["status"] == "pending" and not g.get("_sticky"):
                     age = time.time() - g.get("_opened", START)
                     if age >= 20:
                         g.update(status="resolved", resolution=g["options"][1], resolved_at=ts())
@@ -517,6 +648,9 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/health":
             return self.send_json({"ok": True, "db": "(mock, synthetic data)", "read_only": True,
                                    "schema_ok": True, "missing": []})
+        if p == "/api/sources":  # one source: this mock's synthetic data
+            return self.send_json({"sources": [{"label": NAME, "kind": "local", "status": "live", "error": None,
+                                                "address": None}]})
         if p == "/api/snapshot":
             with LOCK:
                 rid = self.resolve_run(q)
@@ -541,6 +675,13 @@ class Handler(BaseHTTPRequestHandler):
                 if rid is None:
                     return self.send_json({"error": "unknown run"}, 404)
                 return self.send_json({"run": run_obj(rid), "events": history(rid)})
+        if p == "/api/profiles":
+            with LOCK:
+                rid = self.resolve_run(q)
+                if rid is None:
+                    return self.send_json({"error": "unknown run"}, 404)
+                window = max(1, min(200, int((q.get("window") or ["20"])[0])))
+                return self.send_json(mock_profiles(rid, window))
         if p == "/api/events":
             return self.sse(q)
         return self.send_json({"error": "not found"}, 404)

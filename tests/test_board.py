@@ -60,7 +60,7 @@ TASK_KEYS = {"id", "run_id", "parent_id", "title", "display_name", "status", "de
              "created_at", "completed_at"}
 DISPATCH_KEYS = {"id", "run_id", "task_id", "status", "state", "stage", "last_error", "worktree_id",
                  "terminal_handle", "assignee_handle", "creator_dispatch_id", "retry_of_dispatch_id",
-                 "depth", "agent", "model", "presence", "dispatched_at", "completed_at", "created_at",
+                 "depth", "agent", "model", "presence", "presence_at", "dispatched_at", "completed_at", "created_at",
                  "updated_at"}
 GATE_KEYS = {"id", "run_id", "task_id", "question", "options", "status", "resolution", "created_at",
              "resolved_at"}

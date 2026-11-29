@@ -16,6 +16,7 @@ normalises both formats, so the derived values are ``YYYY-MM-DD HH:MM:SS`` (or w
 
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path, PurePath
 from urllib.parse import quote
@@ -73,6 +74,8 @@ def connect(path):
     conn = sqlite3.connect(sqlite_uri(path), uri=True, timeout=5, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only=ON")
+    # A pure function the profile queries group by; it reads and writes nothing.
+    conn.create_function("title_pattern", 1, title_pattern, deterministic=True)
     return conn
 
 
@@ -234,7 +237,7 @@ SELECT dc.id, dc.run_id, dc.task_id, dc.status, wd.state, wd.stage, wd.last_erro
        dc.depth,
        json_extract(wd.start_options, '$.launch.effective.agent') AS agent,
        coalesce(json_extract(wd.start_options, '$.launch.effective.model'), df.model) AS model,
-       wp.presence,
+       wp.presence, wp.updated_at AS presence_at,
        dc.dispatched_at, dc.completed_at, dc.created_at, wd.updated_at,
        max(coalesce({a}, ''), coalesce({b}, ''), coalesce({c}, ''), coalesce({d}, ''),
            coalesce({e}, '')) AS change_ts
@@ -265,6 +268,7 @@ def _dispatch(row):
         "agent": row["agent"],
         "model": row["model"],
         "presence": row["presence"],
+        "presence_at": row["presence_at"],
         "dispatched_at": row["dispatched_at"],
         "completed_at": row["completed_at"],
         "created_at": row["created_at"],
@@ -583,4 +587,163 @@ def stats(conn, run_id):
                  "first_dispatch_s": secs(t["created_at"], t["first_dispatch"]),
                  "median_task_s": _median(task_durs),
                  "median_worker_s": _median([w["dur"] for w in workers])},
+    }
+
+
+# --------------------------------------------------------------------------------------------- profiles
+# Agent profiles, slowest task titles and the baselines the page's health flags compare with
+# (docs/reference/api.md, Profiles). Percentiles are nearest-rank (the value at rank ceil(p/100 * n) of
+# the sorted durations), computed in SQL with window functions, so they are real recorded durations.
+
+_DIGITS = re.compile(r"[0-9]+")
+
+
+def title_pattern(title):
+    """A task title with its numbers taken out, so 'Probe #3' and 'Probe #12' count as one kind of
+    task: lower case, each run of digits as '#', white space collapsed, at most 80 characters. The page
+    has the same function (titlePattern in index.html); tests check that both agree."""
+    if title is None:
+        return None
+    text = " ".join(_DIGITS.sub("#", str(title).lower()).split())[:80]
+    return text or None
+
+
+_FAILED = "(dc.status = 'failed' OR wd.state = 'failed')"
+_FINISHED = ("(dc.completed_at IS NOT NULL OR dc.status IN ('completed', 'failed')"
+             " OR wd.state IN ('succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown'))")
+
+# One row per dispatch of the runs in `win`: who ran it, the kind of task, whether it finished or
+# failed, and its run time in whole seconds when it finished well (dispatch start to completed_at).
+_DISPATCH_ROWS = """
+d AS (
+  SELECT dc.id, dc.run_id,
+         coalesce(json_extract(wd.start_options, '$.launch.effective.agent'), 'unknown') AS agent,
+         title_pattern(coalesce(t.task_title, t.display_name)) AS pattern,
+         coalesce(t.task_title, t.display_name) AS title,
+         {finished} AS finished, {failed} AS failed,
+         CASE WHEN dc.completed_at IS NOT NULL AND NOT {failed}
+              THEN {dur} END AS dur
+    FROM dispatch_contexts dc
+    LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
+    LEFT JOIN tasks t ON t.id = dc.task_id
+   WHERE dc.run_id IN (SELECT id FROM win){scope}
+)""".format(finished=_FINISHED, failed=_FAILED,
+            dur="CAST(round((julianday(dc.completed_at) - julianday(coalesce(dc.dispatched_at, dc.created_at)))"
+                " * 86400) AS INTEGER)", scope="{scope}")
+
+# Ranked durations per group, then the counts and the nearest-rank median and P95 of each group.
+_GROUP_STATS = """
+, ranked AS (
+  SELECT {key} AS k, dur, row_number() OVER (PARTITION BY {key} ORDER BY dur) AS rk,
+         count(*) OVER (PARTITION BY {key}) AS n
+    FROM d WHERE dur IS NOT NULL AND dur >= 0 AND {key} IS NOT NULL
+), pct AS (
+  SELECT k, max(n) AS samples,
+         max(CASE WHEN rk = (n + 1) / 2 THEN dur END) AS median_s,
+         max(CASE WHEN rk = (95 * n + 99) / 100 THEN dur END) AS p95_s
+    FROM ranked GROUP BY k
+)
+SELECT g.k, g.dispatches, g.finished, g.failed, g.title, pct.samples, pct.median_s, pct.p95_s
+  FROM (SELECT {key} AS k, count(*) AS dispatches, sum(finished) AS finished, sum(failed) AS failed,
+               min(title) AS title
+          FROM d WHERE {key} IS NOT NULL GROUP BY {key}) g
+  LEFT JOIN pct ON pct.k = g.k
+"""
+
+# The last `window` runs created at or before the focused run (so an old run is compared with what came
+# before it, not with later runs).
+_WINDOW = """
+WITH win AS (
+  SELECT r.id FROM runs r, (SELECT {c} AS c, id FROM runs WHERE id = ?) cur
+   WHERE {rc} < cur.c OR ({rc} = cur.c AND r.id <= cur.id)
+   ORDER BY {rc} DESC, r.id DESC LIMIT ?
+)""".format(c=_norm("created_at"), rc=_norm("r.created_at"))
+
+
+def _groups(conn, run_id, window, key, only_run=False):
+    sql = (_WINDOW + ", " + _DISPATCH_ROWS.format(scope=" AND dc.run_id = ?" if only_run else "")
+           + _GROUP_STATS.format(key=key))
+    args = [run_id, window] + ([run_id] if only_run else [])
+    out = {}
+    for r in conn.execute(sql, args):
+        finished = r["finished"] or 0
+        out[r["k"]] = {
+            "dispatches": r["dispatches"], "finished": finished, "failed": r["failed"] or 0,
+            "failure_rate": round((r["failed"] or 0) / finished, 3) if finished else None,
+            "samples": r["samples"] or 0, "median_s": r["median_s"], "p95_s": r["p95_s"], "title": r["title"]}
+    return out
+
+
+def _nearest_rank(values, p):
+    vals = sorted(v for v in values if v is not None)
+    if not vals:
+        return None
+    return vals[max(0, -(-p * len(vals) // 100) - 1)]
+
+
+def profiles(conn, run_id, window=20, min_samples=5, slowest=10):
+    """Profiles of the `window` runs up to and including `run_id` (see _WINDOW): per agent and per task
+    title pattern, and the numbers of `run_id` alone next to them. Also the run-level figures the
+    health thresholds derive from: the widest fan-out and deepest worker of each earlier run, and the
+    gaps between heartbeats. None when the run is unknown."""
+    if conn.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone() is None:
+        return None
+    win = conn.execute(_WINDOW + " SELECT r.id, r.created_at FROM runs r WHERE r.id IN (SELECT id FROM win)"
+                       " ORDER BY " + _norm("r.created_at"), (run_id, window)).fetchall()
+    ids = [r["id"] for r in win]
+
+    agents_all = _groups(conn, run_id, window, "agent")
+    agents_run = _groups(conn, run_id, window, "agent", only_run=True)
+    agents = []
+    for name, row in sorted(agents_all.items(), key=lambda kv: (-kv[1]["dispatches"], kv[0])):
+        row = {k: v for k, v in row.items() if k != "title"}
+        cur = agents_run.get(name)
+        row.update(agent=name, run={k: v for k, v in cur.items() if k != "title"} if cur else None)
+        agents.append(row)
+
+    patterns = _groups(conn, run_id, window, "pattern")
+    ranked = sorted(((k, v) for k, v in patterns.items() if v["p95_s"] is not None),
+                    key=lambda kv: (-kv[1]["p95_s"], -kv[1]["samples"], kv[0]))
+    slow = [dict(pattern=k, example=v["title"], dispatches=v["dispatches"], failed=v["failed"],
+                 samples=v["samples"], median_s=v["median_s"], p95_s=v["p95_s"]) for k, v in ranked[:slowest]]
+
+    # Fan-out of each earlier run: its widest parent (child tasks of one task, or of the coordinator;
+    # workers started by one worker) and its deepest worker.
+    fan = conn.execute(
+        _WINDOW + """
+        SELECT r.id,
+               (SELECT max(n) FROM (SELECT count(*) AS n FROM tasks WHERE run_id = r.id
+                                     GROUP BY coalesce(parent_id, ''))) AS tasks_wide,
+               (SELECT max(n) FROM (SELECT count(*) AS n FROM dispatch_contexts WHERE run_id = r.id
+                                       AND creator_dispatch_id IS NOT NULL GROUP BY creator_dispatch_id))
+                 AS spawn_wide,
+               (SELECT max(depth) FROM dispatch_contexts WHERE run_id = r.id) AS deepest
+          FROM runs r WHERE r.id IN (SELECT id FROM win) AND r.id <> ?""", (run_id, window, run_id)).fetchall()
+    widths = [max(f["tasks_wide"] or 0, f["spawn_wide"] or 0) for f in fan]
+    depths = [f["deepest"] or 0 for f in fan]
+
+    # Gaps between consecutive heartbeats of one sender, in the window's runs.
+    gaps = [r[0] for r in conn.execute(
+        _WINDOW + """
+        SELECT CAST(round((julianday(created_at) - julianday(prev)) * 86400) AS INTEGER) FROM (
+          SELECT created_at, lag(created_at) OVER (PARTITION BY run_id, from_handle ORDER BY sequence) AS prev
+            FROM messages WHERE type = 'heartbeat' AND run_id IN (SELECT id FROM win))
+         WHERE prev IS NOT NULL""", (run_id, window)) if r[0] is not None and r[0] >= 0]
+
+    return {
+        "window": {"kind": "runs", "runs": window, "included": len(ids),
+                   "from": win[0]["created_at"] if win else None, "to": win[-1]["created_at"] if win else None},
+        "agents": agents,
+        "slowest": slow,
+        "baselines": {
+            "agent": {k: {"samples": v["samples"], "p95_s": v["p95_s"]}
+                      for k, v in agents_all.items() if v["samples"] >= min_samples},
+            "pattern": {k: {"samples": v["samples"], "p95_s": v["p95_s"]}
+                        for k, v in patterns.items() if v["samples"] >= min_samples},
+        },
+        "history": {
+            "earlier_runs": len(fan),
+            "fanout_p95": _nearest_rank(widths, 95), "depth_p95": _nearest_rank(depths, 95),
+            "heartbeat_gaps": len(gaps), "heartbeat_p95_s": _nearest_rank(gaps, 95),
+        },
     }

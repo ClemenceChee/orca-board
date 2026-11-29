@@ -24,6 +24,7 @@ export const GET_ENDPOINTS: Record<string, Record<string, RegExp>> = {
   '/api/health': { source: LABEL },
   '/api/snapshot': { run: RUN, messages: INT, source: LABEL },
   '/api/history': { run: RUN, source: LABEL },
+  '/api/profiles': { run: RUN, window: INT, source: LABEL },
   '/api/sources': {}
 }
 export const EVENTS_PARAMS: Record<string, RegExp> = { run: RUN, since: INT, source: LABEL }
