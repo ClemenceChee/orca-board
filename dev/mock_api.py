@@ -258,7 +258,7 @@ def mock_stats(rid):
 # Synthetic history of earlier runs for /api/profiles: per agent (dispatches, failed, samples, median, P95)
 # and per task title pattern (samples, median, P95, failed). The current run's numbers are computed.
 HISTORY_AGENTS = {"claude": (182, 3, 170, 260, 600), "codex": (64, 7, 52, 340, 1500),
-                  "cursor": (41, 6, 33, 120, 420), "hermes": (9, 0, 9, 610, 980)}
+                  "cursor": (41, 6, 33, 120, 420), "opencode": (9, 0, 9, 610, 980)}
 HISTORY_PATTERNS = [("t# frontend: board page and animations", 6, 1500, 2400, 1),
                     ("t# backend: server.py and sql module", 6, 1260, 2100, 0),
                     ("flaky e#e suite", 11, 85, 160, 5), ("t# index the docs search", 5, 300, 420, 0),
