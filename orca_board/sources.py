@@ -224,6 +224,7 @@ class RemoteSource:
             conn = http.client.HTTPConnection(self.host, self.port, timeout=self.connect_timeout)
         conn.connect()
         conn.sock.settimeout(timeout)
+        conn.board_sock = conn.sock  # see EventReader.sock
         return conn
 
     def _request(self, target, accept, timeout):
@@ -331,13 +332,22 @@ class RemoteSource:
 class EventReader:
     """Reads one source's event stream on its own thread and hands complete events to the relaying
     handler through a queue, so the handler can keep checking its own client and the server's
-    shutdown. Items: ('event', name, data) and finally ('end', reason)."""
+    shutdown. Items: ('event', name, data) and finally ('end', reason).
+
+    close() may be called from the handler thread while this thread is blocked reading. It only marks
+    the reader closed and shuts the socket down, which wakes the read; the reading thread itself then
+    closes the response and the connection. (Closing them from the other thread under a blocked read
+    of a chunked response made http.client raise AttributeError in the reader: issue found on Windows.)"""
 
     def __init__(self, conn, resp):
         self.conn = conn
         self.resp = resp
+        # The socket, kept here: http.client drops conn.sock for a response that ends with the
+        # connection, but the response still reads from it, and close() must be able to wake that read.
+        self.sock = getattr(conn, "board_sock", None) or conn.sock
         self.items = queue.Queue(maxsize=1000)
         self.closed = False
+        self._close_lock = threading.Lock()
         self.thread = threading.Thread(target=self._run, name="orca-board-source-stream", daemon=True)
         self.thread.start()
 
@@ -348,6 +358,10 @@ class EventReader:
                 return
             except queue.Full:
                 continue
+        try:  # closed: nobody waits any more, but leave the end marker when there is room
+            self.items.put_nowait(item)
+        except queue.Full:
+            pass
 
     def _run(self):
         name, data = "message", []
@@ -375,18 +389,31 @@ class EventReader:
                     name = value
                 elif field == "data":
                     data.append(value)
-        except (OSError, http.client.HTTPException, ValueError) as exc:
-            reason = short_error(exc)
+        except Exception as exc:  # noqa: BLE001 - nothing may escape this thread
+            # After close() any error is how the shut-down socket ends the read. Otherwise: OSError,
+            # HTTPException (IncompleteRead: the source cut a chunk short), ValueError (a bad chunk
+            # size) or the AttributeError http.client raises on a response closed under it.
+            reason = "closed" if self.closed else short_error(exc)
+        if self.closed:
+            reason = "closed"
         self._put(("end", reason))
+        for thing in (self.resp, self.conn):
+            try:
+                thing.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def close(self):
-        self.closed = True
+        """Stop reading. Safe to call more than once and from any thread."""
+        with self._close_lock:
+            if self.closed:
+                return
+            self.closed = True
         try:
-            if self.conn.sock is not None:
-                self.conn.sock.shutdown(socket.SHUT_RDWR)
+            if self.sock is not None:
+                self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
-        self.conn.close()
 
 
 # --------------------------------------------------------------------------------------------- the set
