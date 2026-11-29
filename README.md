@@ -46,7 +46,7 @@ Pick the path that matches how you run Orca.
 ### 1. Orca desktop app: install the plugin, done
 
 In Orca, open **Settings → Plugins → Add plugin → From a Git URL…**, enter
-`https://github.com/Contextum-AI/orca-board` and approve it. Open **Orca Board** in the right sidebar: your runs are
+`https://github.com/Contextum-AI/orca-board` and approve it. Open **Podwatch** in the right sidebar: your runs are
 there. The plugin reads this desktop's Orca data itself, read-only, so there is no Python, no server and no port to
 set up. It also adds a compact panel and a `.orcaboard` file type that opens the board as a tab.
 [Orca plugin guide](https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md).
