@@ -23,9 +23,10 @@ Sources, read in the Orca CLI and orcad bundles (orcad 0.1.0, minified JavaScrip
   ``ORCA_USER_DATA_PATH`` taking precedence (out/cli/index.js, line 101; the same logic again on
   line 1433, where a missing APPDATA falls back to ``~/AppData/Roaming``).
 
-Confidence: ``~/.orca`` is confirmed on Linux against a running Orca. The macOS and Windows desktop
-folders come from Orca's source only and have not been checked against a real install; if the
-board does not find the database there, pass ``--db`` (or set ``ORCA_BOARD_DB``).
+Confidence: ``~/.orca`` is confirmed on Linux against a running Orca, and ``%APPDATA%\\orca`` for the
+Windows desktop app on a real install. The macOS desktop folder comes from Orca's source only and has
+not been checked against a real install; if the board does not find the database there, pass
+``--db`` (or set ``ORCA_BOARD_DB``).
 
 Everything here is a pure function of (platform, environment, home) so tests can check every OS on
 any OS. No file is created or written.

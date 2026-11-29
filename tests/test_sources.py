@@ -514,6 +514,169 @@ class EndToEndTests(unittest.TestCase):
             remote.stop()
 
 
+class ChunkedSse:
+    """A board-like server that answers /api/events as HTTP/1.1 chunked transfer, as a reverse proxy
+    or VPN front end does (the case of the Windows report). Each connection plays the next script:
+    a list of raw chunks (str), pauses (float) and 'cut' (send a chunk header and half of its data,
+    then drop the connection)."""
+
+    def __init__(self, scripts):
+        self.scripts = list(scripts)
+        self.paths = []
+        board = self
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if not self.path.startswith("/api/events"):  # e.g. the relay's background /api/health
+                    body = b'{"ok": true, "schema_ok": true, "missing": []}'
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                board.paths.append(self.path)
+                script = board.scripts.pop(0) if board.scripts else [30.0]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                try:
+                    for step in script:
+                        if isinstance(step, float):
+                            time.sleep(step)
+                        elif step == "cut":
+                            self.wfile.write(b"100\r\nevent: message\ndata: {\"sequ")
+                            self.wfile.flush()
+                            self.close_connection = True
+                            self.connection.shutdown(2)
+                            return
+                        else:
+                            data = step.encode("utf-8")
+                            self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+                            self.wfile.flush()
+                    self.wfile.write(b"0\r\n\r\n")
+                except OSError:
+                    pass
+                self.close_connection = True
+
+        class Quiet(ThreadingHTTPServer):
+            daemon_threads = True
+
+            def handle_error(self, request, client_address):
+                pass
+
+        self.httpd = Quiet(("127.0.0.1", 0), H)
+        self.origin = "http://127.0.0.1:%d" % self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+HELLO = 'event: hello\ndata: {"cursor": {"message_seq": 4}}\n\n'
+
+
+class EventReaderTests(unittest.TestCase):
+    """Regression for the Windows report: closing a relayed stream while its reader thread is blocked
+    on a chunked response killed the thread with an AttributeError traceback."""
+
+    def setUp(self):
+        self.hooked = []
+        patcher = mock.patch.object(threading, "excepthook", side_effect=lambda args: self.hooked.append(args))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _drain(self, reader, timeout=10):
+        out = []
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                item = reader.items.get(timeout=0.2)
+            except Exception:  # noqa: BLE001 - queue.Empty
+                continue
+            out.append(item)
+            if item[0] == "end":
+                break
+        return out
+
+    def test_close_from_another_thread_while_blocked_on_a_chunked_stream(self):
+        fake = ChunkedSse([[HELLO, 30.0]])
+        try:
+            reader = sources.RemoteSource("Remote", fake.origin).open_stream("run=all")
+            self.assertIsInstance(reader, sources.EventReader)
+            first = reader.items.get(timeout=10)
+            self.assertEqual(first[:2], ("event", "hello"))
+            time.sleep(0.3)  # the reader thread is now blocked reading the next chunk
+            closer = threading.Thread(target=reader.close)  # as the handler thread does
+            closer.start()
+            closer.join(5)
+            reader.thread.join(5)
+            self.assertFalse(reader.thread.is_alive(), "the reader thread ended")
+            self.assertEqual(self._drain(reader), [("end", "closed")])
+            self.assertEqual(self.hooked, [], "no exception escaped the reader thread")
+        finally:
+            fake.stop()
+
+    def test_close_twice_is_safe(self):
+        fake = ChunkedSse([[HELLO, 30.0]])
+        try:
+            reader = sources.RemoteSource("Remote", fake.origin).open_stream("")
+            reader.items.get(timeout=10)
+            reader.close()
+            reader.close()
+            reader.thread.join(5)
+            reader.close()
+            self.assertFalse(reader.thread.is_alive())
+            self.assertEqual(self.hooked, [])
+        finally:
+            fake.stop()
+
+    def test_source_cuts_the_stream_mid_chunk(self):
+        fake = ChunkedSse([[HELLO, 0.2, "cut"]])
+        try:
+            remote = sources.RemoteSource("Remote", fake.origin)
+            reader = remote.open_stream("")
+            items = self._drain(reader)
+            self.assertEqual(items[0][:2], ("event", "hello"))
+            kind, reason = items[-1]
+            self.assertEqual(kind, "end")
+            self.assertNotEqual(reason, "closed")
+            self.assertTrue(reason, "a reason is reported")
+            reader.thread.join(5)
+            self.assertFalse(reader.thread.is_alive())
+            reader.close()  # what the relay does next: harmless after the thread ended
+            self.assertEqual(self.hooked, [])
+        finally:
+            fake.stop()
+
+    def test_relay_reopens_after_a_cut_and_page_closes_cleanly(self):
+        fake = ChunkedSse([
+            [HELLO, 'event: message\ndata: {"id": "m5", "sequence": 5}\n\n', 0.2, "cut"],
+            [HELLO.replace("4", "5"), 'event: message\ndata: {"id": "m6", "sequence": 6}\n\n', 30.0],
+        ])
+        board = Board(DB, [("Remote", fake.origin)])
+        try:
+            with mock.patch.object(sources, "RECONNECT_DELAYS", (0.1, 0.1)):
+                status, events = read_events(board.port, "/api/events?run=run_r&source=Remote", 4)
+            self.assertEqual(status, 200)
+            self.assertEqual([n for n, _ in events], ["hello", "message", "hello", "message"])
+            self.assertEqual(fake.paths, ["/api/events?run=run_r", "/api/events?run=run_r&since=5"])
+            # read_events closed the page's stream while the source's stream was still open: the
+            # relay notices and closes its reader; give it a poll interval or two.
+            time.sleep(2.5)
+            self.assertEqual(self.hooked, [], "no traceback in the server")
+        finally:
+            board.stop()
+            fake.stop()
+
+
 # --------------------------------------------------------------------------------------------- services
 
 class PrinterTests(unittest.TestCase):

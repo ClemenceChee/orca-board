@@ -52,11 +52,11 @@ git clone https://github.com/ClemenceChee/orca-board && cd orca-board && python3
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | Install | `uvx orca-board` or `pipx run orca-board` | the same | the same (or `py -m pip install orca-board`) |
-| Orca's database, found by default | `~/.orca/orchestration.db` (confirmed) | `~/.orca/` or `~/Library/Application Support/orca/` | `%USERPROFILE%\.orca\` or `%APPDATA%\orca\` |
+| Orca's database, found by default | `~/.orca/orchestration.db` (confirmed) | `~/.orca/` or `~/Library/Application Support/orca/` | `%USERPROFILE%\.orca\` or `%APPDATA%\orca\` (desktop app, confirmed) |
 | Run in the background | `--print-systemd-unit` (systemd) | `--print-launchd-plist` (launchd) | `--print-windows-task` (Task Scheduler) |
 | In the CI test matrix | yes | yes | yes |
 
-The macOS and Windows database locations come from Orca's source and are not yet confirmed on a real install; if the
+The macOS database locations come from Orca's source and are not yet confirmed on a real install; if the
 board does not find the database, pass `--db PATH`. Per-OS steps: [install](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/install.md).
 
 ## Quick start

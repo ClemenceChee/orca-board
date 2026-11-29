@@ -55,6 +55,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   unchanged.
 - Inside an Orca frame the page follows Orca's theme colours and fonts, and in a narrow sidebar the run rail and
   stats become scrolling strips. A browser window keeps the layout it had.
+- The Windows desktop app's database location, `%APPDATA%\orca\orchestration.db`, is confirmed on a real install
+  (found without `--db`); docs and README say so. macOS stays unconfirmed.
 - `docs/guides/orca-panel.md` rewritten: install from the Git URL or a folder, the `--approve <fingerprint>` flow, the
   three views, SSH-remote workspaces, and the browser route for Orca headless users.
 

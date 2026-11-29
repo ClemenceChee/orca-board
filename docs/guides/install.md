@@ -16,9 +16,10 @@ first of these that exists:
 | 2 | Orca's background service (`orca serve`, remote runtimes): `$XDG_DATA_HOME/Orca` if set, else `~/.orca` | `~/.orca` | `~/.orca` | `%USERPROFILE%\.orca` |
 | 3 | The Orca desktop app's data folder | `~/.config/orca` (or `$XDG_CONFIG_HOME/orca`) | `~/Library/Application Support/orca` | `%APPDATA%\orca` |
 
-`~/.orca` is confirmed on Linux. The macOS and Windows locations come from Orca's source code and have not been
-checked against a real install on those systems yet. If the board says `database not found`, it lists every place
-it looked; find `orchestration.db` on your machine and pass it with `--db`:
+`~/.orca` is confirmed on Linux, and `%APPDATA%\orca\orchestration.db` is confirmed for the Orca desktop app on
+Windows (found without `--db`). The macOS locations come from Orca's source code and have not been checked against a
+real install yet. If the board says `database not found`, it lists every place it looked; find `orchestration.db` on
+your machine and pass it with `--db`:
 
 ```sh
 orca-board --db "/path/to/orchestration.db"
