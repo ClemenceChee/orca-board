@@ -66,7 +66,8 @@ Guides: [install per OS](https://github.com/ClemenceChee/orca-board/blob/main/do
 [run as a service](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/run-as-a-service.md) ·
 [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
 
-No Orca run yet? In a clone, `python3 dev/mock_api.py` serves the board with synthetic data on <http://127.0.0.1:8519>.
+Try it without Orca: `uvx orca-board --demo`. It serves a synthetic live run with a **demo data** badge on the same
+address; see [getting started](https://github.com/ClemenceChee/orca-board/blob/main/docs/getting-started.md).
 
 ### 3. One board for several Orcas
 

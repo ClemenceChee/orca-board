@@ -21,7 +21,7 @@ Build server = https://board.example.ts.net
 #    Start it first with: uvx orca-board
 This desktop = http://127.0.0.1:8510
 
-# 4. The synthetic mock next to this desktop to try the plugin without real runs.
-#    Start it in a clone with: python3 dev/mock_api.py
+# 4. The demo run next to this desktop to try the plugin without real runs.
+#    Start it with: uvx orca-board --demo --port 8519 (or in a clone: python3 dev/mock_api.py)
 This desktop = local
-Mock = http://127.0.0.1:8519
+Demo = http://127.0.0.1:8519
