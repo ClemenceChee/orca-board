@@ -1,0 +1,2 @@
+schtasks /Create /TN "Orca Board" /SC ONLOGON /RL LIMITED /F /TR "C:\Users\you\AppData\Roaming\uv\tools\orca-board\Scripts\pythonw.exe -m orca_board --port 8510 --db C:\Users\you\AppData\Roaming\orca\orchestration.db --label Desktop --source Remote=https://board.example.ts.net"
+powershell -NoProfile -Command "Set-ScheduledTask -TaskName 'Orca Board' -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)"

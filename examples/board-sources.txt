@@ -1,0 +1,27 @@
+# Board sources: the Orca plugin's setting (Settings → Plugins → Orca Board → Board sources).
+#
+# Each block below is one complete setting. Copy the lines of one block and not the whole file.
+# One source per line as "label = address". Lines starting with # are ignored when they hold no
+# comma (commas also separate entries). At most 8 sources. An address is one of:
+#   local                       this desktop's own Orca read by the plugin itself (no server)
+#   http://127.0.0.1:<port>     a board server on this computer (also localhost or [::1])
+#   https://<host name>[:port]  a board server elsewhere such as on your VPN
+# Placeholder: board.example.ts.net stands for your remote board's VPN or proxy name.
+# orca-panel/test/examples.test.ts checks that every block parses with no refused entry.
+
+# 1. This desktop only (the default). Nothing to install or start.
+This desktop = local
+
+# 2. This desktop and a remote Orca. The remote host runs its board server behind HTTPS
+#    on your VPN or reverse proxy with --allow-host board.example.ts.net (see remote-server.md).
+This desktop = local
+Build server = https://board.example.ts.net
+
+# 3. A board server on this computer instead of the built-in reader (opt-in; the 0.3.x default).
+#    Start it first with: uvx orca-board
+This desktop = http://127.0.0.1:8510
+
+# 4. The synthetic mock next to this desktop to try the plugin without real runs.
+#    Start it in a clone with: python3 dev/mock_api.py
+This desktop = local
+Mock = http://127.0.0.1:8519

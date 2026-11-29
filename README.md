@@ -1,6 +1,6 @@
 # Orca Board
 
-**A live, read-only board of Orca agent orchestration: coordinators, workers, task lineage, message flow and decision gates.**
+**See every Orca orchestration run live, as one tree of coordinators, workers, tasks, messages and decision gates, without ever writing to Orca.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ClemenceChee/orca-board/blob/main/LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
@@ -9,149 +9,145 @@
 
 ![Orca Board on synthetic data: message particles fly between nodes, a task completes, another fails, the stats strip updates](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/demo.gif)
 
-## Why
-
 When an [Orca](https://github.com/stablyai/orca) coordinator fans work out to a dozen agents, the terminal tells you
-little about who is doing what. Orca Board shows the whole run as one live tree: which task each worker holds, what
-they report back, what failed and where a human decision is waiting. It reads Orca's database and never writes to it.
+little about who is doing what. Orca Board shows the whole run at a glance: which task each worker holds, what they
+report back, what failed and where a human decision is waiting. It runs inside the Orca desktop app or in any browser.
 
-## Features
+## What you see
 
-- **Task tree, left to right**: tasks nest by `parent_id` under the coordinator, with dashed dependency edges.
-- **Focus on active work**: finished tasks fold into a small "N done" chip under their parent (click to show them,
-  dimmed), live workers show their run time, and **Show done** brings everything back.
-- **Health flags and agent profiles**: small flags for stalled, long-running, retried, wide or waiting work, and
-  per-agent failure rates and run times over recent runs, both one click from the stats strip.
-- **Workers on every task**: agent, model and presence badges, retry counts, and sub-workers that workers started.
-- **Motion that means something**: a pulse while busy, a flash on completion, a shake on failure.
-- **Message particles by type**: dispatches, reports, questions and escalations, heartbeats.
-- **Decision-gate diamonds**: amber while open, settled once resolved.
-- **Stats strip**: whole-run totals for tasks, workers, messages, gates and time.
-- **Side panel, ticker and replay scrubber**: details on click, the latest events, and a run played back at 1× to 1800× (60× by default).
-- **Live over SSE**, dark mode, keyboard navigation, reduced motion. Python standard library only; nothing to install.
-- **Inside Orca or in a browser**: inside the Orca desktop app as a sidebar panel or a `.orcaboard` tab, reading this
-  desktop's runs itself with no server ([Orca plugin](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md)),
-  and the same page in any browser from the `orca-board` server.
+- **Focus on active work.** Live tasks stand out; finished work folds into small "N done" chips under its parent.
+  Click a chip to see those tasks, or press **Show done** to bring everything back.
+- **Run times.** Each live worker shows how long it has been running, and the stats strip shows elapsed and idle time.
+- **Health flags.** Small flags mark work that is stalled, long-running, retried, too wide or waiting on you, with a
+  list one click away. [Thresholds](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md#health-thresholds) come from your own run history or from settings.
+- **Agent profiles.** Failure rates and run times per agent over recent runs.
+- **The task tree.** Tasks nest under the coordinator, with dependency edges, workers and sub-workers, retry counts,
+  message particles coloured by type and amber diamonds for open decision gates.
+- **Replay.** Play any run back from its start at 1× to 1800×, or drag the scrubber.
+- **Live updates.** New tasks, messages and results appear within about a second. Dark mode, keyboard navigation and
+  reduced motion are built in.
 
-| Side panel | Replay | Dark |
-|---|---|---|
-| ![Side panel open on a task](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-panel-1440.png) | ![Replay scrubber halfway through a run](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-replay-1440.png) | ![Board in dark mode](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-dark-1440.png) |
+| The board (focus view) | Inside Orca's sidebar |
+|---|---|
+| ![The board: active tasks with health flags and run times, finished work folded into "N done" chips](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-1440.png) | ![The board in a narrow sidebar with two sources](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-sources-sidebar-420.png) |
+
+More: [side panel](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-panel-1440.png),
+[replay](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-replay-1440.png),
+[dark mode](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-dark-1440.png),
+[several sources](https://raw.githubusercontent.com/ClemenceChee/orca-board/main/docs/screenshots/board-sources-1440.png).
 
 ## Install
 
-### Orca desktop: install the plugin, done
+Pick the path that matches how you run Orca.
 
-In the Orca desktop app, open **Settings → Plugins → Install plugin → Git URL**, enter
+### 1. Orca desktop app: install the plugin, done
+
+In Orca, open **Settings → Plugins → Add plugin → From a Git URL…**, enter
 `https://github.com/ClemenceChee/orca-board` and approve it. Open **Orca Board** in the right sidebar: your runs are
-there. No Python, no server, no port: the plugin reads this desktop's Orca data itself, read-only. It also adds a
-compact panel and an editor for `.orcaboard` files (the board as a tab). To add a remote Orca's board next to this
-desktop's, see [Board sources](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md#board-sources).
+there. The plugin reads this desktop's Orca data itself, read-only, so there is no Python, no server and no port to
+set up. It also adds a compact panel and a `.orcaboard` file type that opens the board as a tab.
+[Orca plugin guide](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md).
 
-### Headless Orca or a browser: `uvx orca-board`
+### 2. Browser or headless Orca: `uvx orca-board`
 
-For an Orca without the desktop app (`orca serve`, remote runtimes) or to use the board in a browser, run the board
-server next to Orca. You need Python 3.9+ (the Python that comes with the macOS Command Line Tools works) and an Orca
-install that has run at least one orchestration (it creates `orchestration.db`).
-
-```sh
-uvx orca-board            # one command, nothing to clone
-pipx run orca-board       # the same with pipx
-```
-
-Try it without Orca: `uvx orca-board --demo`
-
-To keep it installed: `uv tool install orca-board` or `pipx install orca-board`, then run `orca-board`.
-
-From source:
+For Orca without the desktop app (`orca serve`, remote runtimes), or to use the board in a browser, run the board
+server on the machine where Orca runs. You need Python 3.9 or newer (the macOS Command Line Tools Python works) and
+an Orca that has run at least one orchestration.
 
 ```sh
-git clone https://github.com/ClemenceChee/orca-board && cd orca-board && python3 server.py
+uvx orca-board            # or: pipx run orca-board
 ```
 
-| | Linux | macOS | Windows |
-|---|---|---|---|
-| Python | 3.9+ | 3.9+ (the Python that comes with the macOS Command Line Tools works) | 3.9+ |
-| Install | `uvx orca-board` or `pipx run orca-board` | the same | the same (or `py -m pip install orca-board`) |
-| Orca's database, found by default | `~/.orca/orchestration.db` (confirmed) | `~/.orca/` or `~/Library/Application Support/orca/` | `%USERPROFILE%\.orca\` or `%APPDATA%\orca\` (desktop app, confirmed) |
-| Run in the background | `--print-systemd-unit` (systemd) | `--print-launchd-plist` (launchd) | `--print-windows-task` (Task Scheduler) |
-| In the CI test matrix | yes | yes | yes |
+Then open <http://127.0.0.1:8510>. To keep it installed, use `uv tool install orca-board` or `pipx install orca-board`
+and run `orca-board`. To keep it running in the background, `orca-board --print-systemd-unit`,
+`--print-launchd-plist` or `--print-windows-task` prints a ready service definition
+([examples](https://github.com/ClemenceChee/orca-board/blob/main/examples/service/)).
+Guides: [install per OS](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/install.md) ·
+[run as a service](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/run-as-a-service.md) ·
+[remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
 
-The macOS database locations come from Orca's source and are not yet confirmed on a real install; if the
-board does not find the database, pass `--db PATH`. (The plugin needs no guess: Orca tells it its data folder.)
-Per-OS steps: [install](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/install.md).
+No Orca run yet? In a clone, `python3 dev/mock_api.py` serves the board with synthetic data on <http://127.0.0.1:8519>.
 
-## Quick start (server and browser)
+### 3. One board for several Orcas
 
-1. Start it: `orca-board` (or `python3 server.py` in a clone).
-2. Open <http://127.0.0.1:8510>. The board follows the most recently active run; pick another in the left rail.
-3. Start an orchestration in Orca and watch it fill in.
+Each Orca keeps its own database. Run a board server next to each remote Orca, reachable over HTTPS on your VPN or
+reverse proxy (start it with `--allow-host board.example.ts.net`), and add it as a source:
 
-No Orca run yet? `python3 dev/mock_api.py` serves the board with synthetic data on <http://127.0.0.1:8519>.
-Other port: `orca-board --port 8511`. Other database: `orca-board --db PATH`.
+```sh
+orca-board --label Desktop --source "Remote=https://board.example.ts.net"
+```
+
+The run rail then has a section per source, each with a live / reconnecting / unreachable dot, and a run that two
+Orcas both hold is listed once. In the Orca plugin, add the same address to **Board sources** next to
+`This desktop = local`. Guides: [sources](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md#sources) ·
+[Board sources](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md#board-sources) ·
+[a worked example](https://github.com/ClemenceChee/orca-board/blob/main/examples/remote-server.md).
 
 > [!WARNING]
-> The board has no authentication and listens on `127.0.0.1` only. For access from another machine use an SSH tunnel
-> or a private VPN: see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
+> The board server has no authentication and listens on `127.0.0.1` only. To reach it from another machine, use an
+> SSH tunnel, a private VPN or a reverse proxy: see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
 
-### Inside Orca, or in a browser
+Ready-made settings for all three paths (`.orcaboard` files, Board sources, thresholds, services) are in
+[`examples/`](https://github.com/ClemenceChee/orca-board/blob/main/examples/).
 
-The board is one page with two ways in:
+## How it works
 
-- **Orca desktop app**: install the plugin from **Settings → Plugins → Install plugin → Git URL** with
-  `https://github.com/ClemenceChee/orca-board`. It adds the board as a right-sidebar panel, a compact panel,
-  and an editor for `.orcaboard` files (create `board.orcaboard` in any workspace and open it to get the board as a
-  tab). It reads this desktop's runs itself (`This desktop = local`, the default of its **Board sources** setting);
-  add board servers there to show other Orcas too, for example a remote host's on your VPN. See the
-  [Orca plugin guide](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md) (experimental).
-- **Orca headless** (`orca serve` only, no desktop app): open the board in a system browser, through an SSH tunnel,
-  a private VPN or a proxy with `--allow-host`: see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).
+- Orca keeps its runs in a SQLite file, `orchestration.db`. The board opens it **read-only** (plus `PRAGMA query_only`)
+  and only runs `SELECT`s, so it cannot change Orca's state.
+- The server polls the database about once a second and pushes changes to the page over Server-Sent Events. It uses
+  the Python standard library only.
+- Inside Orca, the plugin's worker reads this desktop's database itself with the **same SQL files** and redaction
+  rules as the server, held to the same golden answers in CI; other Orcas come in through their board servers.
+- Secrets that show up in Orca data (tokens, keys, passwords) are masked before they reach the page.
 
-### One board for several Orcas
+Details: [architecture and the read-only guarantee](https://github.com/ClemenceChee/orca-board/blob/main/docs/explanation/architecture.md) ·
+[security model](https://github.com/ClemenceChee/orca-board/blob/main/docs/explanation/security.md).
 
-Each Orca keeps its own database, so desktop Orca and a remote `orca serve` host each need a board server. Run the
-remote host's board as usual, reachable from the desktop over HTTPS on your VPN or proxy (with
-`--allow-host board.example.ts.net` there, see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md)),
-and add it as a source of the desktop's board:
+## Updating
 
-```sh
-orca-board --source "Remote=https://board.example.ts.net:8510"
-```
+- **Server**: `uvx orca-board@latest` (uvx caches the version it ran first), `uv tool upgrade orca-board`,
+  `pipx upgrade orca-board` or `pip install -U orca-board`, then restart it (or its service).
+- **Plugin**: in Orca, **Settings → Plugins → Orca Board → Check for update**, then **Review update**.
+- **From 0.3**: the plugin keeps your saved Board sources. If it says `This desktop = http://127.0.0.1:8510`, change it
+  to `This desktop = local` to use the built-in reader (the setup card suggests it when that server has never
+  answered), and stop the local server if nothing else needs it.
 
-Open <http://127.0.0.1:8510>: the run rail has a section per source (**This machine**, **Remote**) with a live /
-reconnecting / unreachable dot and a run count, and every run is drawn, followed and replayed from its own Orca. A
-desktop Orca that works through a remote runtime may keep its own copies of the remote's runs; the board merges them
-by run id and lists such a run once, under **On several sources**, with a badge per source: it is drawn from the copy
-with the newest activity, and a click on a badge switches to the other copy. Your browser only talks to the
-desktop's board, which reads the remote one with GET requests (allowlisted endpoints only). In the Orca plugin, list
-the remote board in Board sources next to `This desktop = local`, or point it at a desktop board server that has
-the remote as a source. Details:
-[sources](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md#sources).
+Changes per release: [CHANGELOG.md](https://github.com/ClemenceChee/orca-board/blob/main/CHANGELOG.md). Tested with
+Orca 1.4.274; `/api/health` reports schema drift on other versions.
 
 ## Documentation
 
 - [Getting started](https://github.com/ClemenceChee/orca-board/blob/main/docs/getting-started.md): run the mock, learn to read the board, then point it at your Orca.
-- Guides: [run as a service](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/run-as-a-service.md) · [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md) ·
-  [inside Orca (experimental)](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md) · [troubleshooting](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/troubleshooting.md)
-- Reference: [configuration](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md) · [HTTP API](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/api.md) ·
+- Guides: [install](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/install.md) ·
+  [inside Orca](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md) ·
+  [run as a service](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/run-as-a-service.md) ·
+  [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md) ·
+  [troubleshooting](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/troubleshooting.md)
+- Reference: [configuration](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/configuration.md) ·
+  [HTTP API](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/api.md) ·
   [data map](https://github.com/ClemenceChee/orca-board/blob/main/docs/reference/data-map.md)
-- Explanation: [architecture and the read-only guarantee](https://github.com/ClemenceChee/orca-board/blob/main/docs/explanation/architecture.md)
-- [Changelog](https://github.com/ClemenceChee/orca-board/blob/main/CHANGELOG.md)
+- [Examples](https://github.com/ClemenceChee/orca-board/blob/main/examples/)
 
-Tested with Orca 1.4.274; `/api/health` reports schema drift on other versions.
+## Security
+
+The board is read-only by design, binds to `127.0.0.1`, checks the `Host` header, sends a strict Content-Security-Policy
+and masks secrets. The plugin's built-in reader opens no port at all. Report vulnerabilities privately as described
+in [SECURITY.md](https://github.com/ClemenceChee/orca-board/blob/main/SECURITY.md).
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome; read [CONTRIBUTING.md](https://github.com/ClemenceChee/orca-board/blob/main/CONTRIBUTING.md) first. The one hard rule:
-the board stays read-only. Questions go to [SUPPORT.md](https://github.com/ClemenceChee/orca-board/blob/main/SUPPORT.md), vulnerabilities to [SECURITY.md](https://github.com/ClemenceChee/orca-board/blob/main/SECURITY.md).
+Bug reports, ideas and pull requests are welcome; read [CONTRIBUTING.md](https://github.com/ClemenceChee/orca-board/blob/main/CONTRIBUTING.md)
+first. The one hard rule: the board stays read-only. Questions go to [SUPPORT.md](https://github.com/ClemenceChee/orca-board/blob/main/SUPPORT.md).
 This project follows a [code of conduct](https://github.com/ClemenceChee/orca-board/blob/main/CODE_OF_CONDUCT.md).
 
 ```sh
-python3 -m unittest -v          # the test suite; needs no Orca install
-node --test 'orca-panel/test/**/*.test.ts'   # the Orca plugin: local reader (against tests/golden), relay, page adapter, compact tree
+python3 -m unittest -v                        # the Python suite; needs no Orca install
+node --test 'orca-panel/test/**/*.test.ts'    # the Orca plugin (Node 24)
 ```
 
 ## License
 
-[MIT](https://github.com/ClemenceChee/orca-board/blob/main/LICENSE) © 2026 Contextum AI & Data Solutions GmbH. Includes [d3](https://d3js.org) 7.9.0 (ISC, [orca_board/static/vendor/LICENSE-d3](https://github.com/ClemenceChee/orca-board/blob/main/orca_board/static/vendor/LICENSE-d3)).
+[MIT](https://github.com/ClemenceChee/orca-board/blob/main/LICENSE) © 2026 Contextum AI & Data Solutions GmbH. Includes
+[d3](https://d3js.org) 7.9.0 (ISC, [orca_board/static/vendor/LICENSE-d3](https://github.com/ClemenceChee/orca-board/blob/main/orca_board/static/vendor/LICENSE-d3)).
 
 Orca Board is an independent project. It is not affiliated with or endorsed by the Orca project.
