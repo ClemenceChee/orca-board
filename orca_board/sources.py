@@ -15,6 +15,7 @@ import queue
 import re
 import socket
 import ssl
+import sys
 import threading
 import time
 from urllib.parse import urlencode, urlsplit
@@ -409,11 +410,20 @@ class EventReader:
             if self.closed:
                 return
             self.closed = True
+        if self.sock is None:
+            return
         try:
-            if self.sock is not None:
-                self.sock.shutdown(socket.SHUT_RDWR)
+            self.sock.shutdown(socket.SHUT_RDWR)  # wakes the blocked read on Linux and macOS
         except OSError:
             pass
+        if sys.platform == "win32":
+            # Winsock: shutdown() does not wake a recv() another thread is blocked in, closing the socket
+            # does. socket.close() would only drop a reference while the response's file object holds
+            # one, so close the handle itself. The reader then gets an OSError and ends as "closed".
+            try:
+                self.sock._real_close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 # --------------------------------------------------------------------------------------------- the set
