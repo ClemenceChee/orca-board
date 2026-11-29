@@ -10,6 +10,7 @@
   },
   "repository": "https://github.com/ClemenceChee/orca-board",
   "license": "MIT",
+  "icon": "docs/plugin/icon.png",
   "cover": {
     "path": "docs/plugin/cover.png",
     "alt": "Orca Board: the live task tree of an orchestration run, with the run rail, stats strip and health flags"

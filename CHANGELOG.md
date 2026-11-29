@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- plugin: an icon (`icon` in `orca-plugin.json`, `docs/plugin/icon.png`, 512×512), shown beside the plugin name and
+  on `.orcaboard` tabs.
+
 ## [0.4.1] - 2026-11-29
 
 The run rail says which runs need you, and the plugin has a page in Orca's plugin directory.
