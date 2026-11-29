@@ -2,7 +2,7 @@
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
 
-const snap = {
+const snapshot = {
   ok: true,
   baseUrl: 'http://127.0.0.1:8519',
   generatedAt: '2026-11-29 10:00:00',
@@ -14,32 +14,40 @@ const snap = {
   messages: [{ seq: 3, type: 'status', subject: 'hello', from: 'ctx_1', to: 'coordinator', at: '' }]
 }
 
-test('draws the run, its lineage and messages, and re-reads on board.changed', async () => {
+const overview = {
+  sources: [
+    { id: 's1', label: 'Desktop', address: 'http://127.0.0.1:8519', snapshot },
+    { id: 's2', label: 'Remote', address: 'https://board.example.ts.net', snapshot: { ok: false, baseUrl: 'https://board.example.ts.net', error: 'board server not reachable at https://board.example.ts.net (fetch failed). Check that Orca Board runs there, or change it in Settings → Plugins → Orca Board → Board sources.' } }
+  ]
+}
+
+test('draws each source, the run lineage and messages, marks an unreachable source, and re-reads on board.changed', async () => {
   let reads = 0
   const host = mockHost({
     requests: {
-      'board.snapshot': () => (reads++, snap),
+      'board.snapshot': () => (reads++, overview),
       'board.watch': ({ run }) => ({ watching: run })
     }
   })
   const view = await mount(panel, { host })
-  assert.ok(view.find({ text: 'Synthetic run' }))
   assert.ok(view.find({ text: '1 gate open' }))
-  await view.post('board.changed', { run: 'active' })
+  assert.ok(view.find({ text: 'Remote: Orca Board not reachable' }))
+  await view.post('board.changed', { source: 's1', run: 'active' })
   assert.equal(reads >= 2, true)
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.refusals, [])
   await view.unmount()
 })
 
-test('shows the error state when the server is down', async () => {
+test('shows the address and where to change it when every source is down', async () => {
   const host = mockHost({
     requests: {
-      'board.snapshot': () => ({ ok: false, baseUrl: 'http://127.0.0.1:9', error: 'board server not reachable' }),
+      'board.snapshot': () => ({ sources: [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:9', snapshot: { ok: false, baseUrl: 'http://127.0.0.1:9', error: 'board server not reachable at http://127.0.0.1:9' } }] }),
       'board.watch': ({ run }) => ({ watching: run })
     }
   })
   const view = await mount(panel, { host })
   assert.ok(view.find({ text: 'Retry' }))
+  assert.ok(view.find({ text: 'Change the addresses in Settings → Plugins → Orca Board → Board sources.' }))
   await view.unmount()
 })

@@ -1,7 +1,8 @@
-// Orca Board as a sidebar panel: a compact lineage tree (coordinator → task → worker →
-// sub-worker, with decision gates) for one run, plus its newest messages. Orca's components
-// panels cannot frame a web page, so this draws the tree itself from what src/worker.ts reads
-// from the board server's API. No build step: Orca compiles the JSX when the panel loads.
+// Orca Board (compact) as a sidebar panel: for every board source in the plugin's "Board sources"
+// setting, a lineage tree (source → coordinator → task → worker → sub-worker, with decision gates)
+// of its newest or chosen run, plus the newest messages. Orca's components panels cannot frame a web
+// page, so this draws the tree itself from what src/worker.ts reads from each board server's API.
+// No build step: Orca compiles the JSX when the panel loads.
 import {
   atom,
   Badge,
@@ -20,18 +21,20 @@ import {
   Stack,
   Text,
   Tree,
+  update,
   type PanelContext
 } from 'orca'
-import { collectKeys, lineage, statusTone } from './lineage'
-import type { BoardSnapshot } from './protocol'
+import { collectKeys, sourceTree, statusTone } from './lineage'
+import type { BoardOverview } from './protocol'
 
-/** The run the panel follows: a run id, or "active" for the run with the newest activity. */
+const SETTINGS_PATH = 'Settings → Plugins → Orca Board → Board sources'
+/** The run the panel follows: "<source id>~<run id>", or "active" for each source's newest run. */
 const runChoice = atom('run', 'active', { persist: 'plugin' })
-const snapshot = atom<BoardSnapshot | null>(null)
-const stream = atom<{ connected: boolean; error: string | null }>({ connected: false, error: null })
+const overview = atom<BoardOverview | null>(null)
+const live = atom<Record<string, boolean>>({})
 
 async function refresh(): Promise<void> {
-  set(snapshot, await plugin.request('board.snapshot', { run: read(runChoice) }))
+  set(overview, await plugin.request('board.snapshot', { run: read(runChoice) }))
 }
 
 async function follow(): Promise<void> {
@@ -47,81 +50,69 @@ function choose(value: unknown): void {
 
 export function setup(ctx: PanelContext): void {
   ctx.subscriptions.push(plugin.on('board.changed', () => void refresh()))
-  ctx.subscriptions.push(plugin.on('board.stream', (payload) => set(stream, payload)))
+  ctx.subscriptions.push(plugin.on('board.stream', ({ source, connected }) => update(live, (m) => ({ ...m, [source]: connected }))))
+  ctx.subscriptions.push(plugin.on('board.sources.changed', () => (set(runChoice, 'active'), void follow())))
   void follow()
 }
 
 export default function Panel() {
-  const snap = read(snapshot)
+  const data = read(overview)
   const choice = read(runChoice)
-  const live = read(stream)
-  if (snap === null) return <Spinner label="Loading the Orca Board" />
-  if (!snap.ok) {
-    return (
-      <Stack gap="md">
-        <Callout tone="danger" title="Orca Board server not reachable" icon="error">
-          <Text size="sm">{snap.error}</Text>
-        </Callout>
-        <Text muted size="xs">
-          Start it with `python3 server.py` (or the orca-board systemd unit), then retry.
-        </Text>
-        <Button icon="refresh" onPress={() => void follow()}>
-          Retry
-        </Button>
-      </Stack>
-    )
-  }
-  const run = snap.run
+  const liveBy = read(live)
+  if (data === null) return <Spinner label="Loading the Orca Board" />
+  const reachable = data.sources.filter((s) => s.snapshot.ok)
+  const failed = data.sources.filter((s) => !s.snapshot.ok)
   const options = [
-    { value: 'active', label: 'Most recently active run' },
-    ...snap.runs.map((r) => ({ value: r.id, label: `${r.objective} (${r.id})` }))
+    { value: 'active', label: 'Newest run of each source' },
+    ...reachable.flatMap((s) => (s.snapshot.ok ? s.snapshot.runs : []).map((r) => ({ value: `${s.id}~${r.id}`, label: `${s.label} · ${r.objective}` })))
   ]
-  const items = lineage(snap)
-  const counts = run ? Object.entries(run.taskCounts) : []
+  const items = sourceTree(data.sources, liveBy)
+  const messages = reachable
+    .flatMap((s) => (s.snapshot.ok ? s.snapshot.messages.map((m) => ({ ...m, source: s.label, key: `${s.id}:${m.seq}` })) : []))
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+    .slice(0, 12)
   return (
     <Stack gap="md">
-      <Select label="Run" labelHidden value={choice} options={options} onChange={choose} />
-      {run === null ? (
-        <EmptyState title="No runs yet" description="Orca has no orchestration runs to show." icon="blocks" />
-      ) : (
-        <Stack gap="sm">
-          <Row justify="between">
-            <Text weight="semibold" truncate>
-              {run.objective}
-            </Text>
-            <Badge tone={live.connected ? 'success' : 'neutral'}>{live.connected ? 'live' : 'idle'}</Badge>
-          </Row>
-          <Row gap="xs" wrap>
-            {counts.map(([status, n]) => (
+      {failed.map((s) => (
+        <Callout key={s.id} tone="danger" title={`${s.label}: Orca Board not reachable`} icon="error">
+          <Text size="sm">{s.snapshot.ok ? '' : s.snapshot.error}</Text>
+        </Callout>
+      ))}
+      {failed.length ? (
+        <Row gap="sm" wrap>
+          <Text muted size="xs">{`Change the addresses in ${SETTINGS_PATH}.`}</Text>
+          <Button icon="refresh" onPress={() => void follow()}>
+            Retry
+          </Button>
+        </Row>
+      ) : null}
+      {reachable.length ? <Select label="Run" labelHidden value={choice} options={options} onChange={choose} /> : null}
+      {reachable.length && reachable.every((s) => s.snapshot.ok && s.snapshot.run === null) ? (
+        <EmptyState title="No runs yet" description="The board sources have no orchestration runs to show." icon="blocks" />
+      ) : null}
+      {reachable.map((s) =>
+        s.snapshot.ok && s.snapshot.run ? (
+          <Row key={s.id} gap="xs" wrap>
+            <Badge tone={liveBy[s.id] ? 'success' : 'neutral'}>{`${s.label}: ${liveBy[s.id] ? 'live' : 'idle'}`}</Badge>
+            {Object.entries(s.snapshot.run.taskCounts).map(([status, n]) => (
               <Badge key={status} tone={statusTone(status)}>
                 {`${n} ${status}`}
               </Badge>
             ))}
-            <Badge tone="accent">{`${run.activeWorkers} active`}</Badge>
-            {run.pendingGates > 0 ? <Badge tone="warning">{`${run.pendingGates} gate open`}</Badge> : null}
+            <Badge tone="accent">{`${s.snapshot.run.activeWorkers} active`}</Badge>
+            {s.snapshot.run.pendingGates > 0 ? <Badge tone="warning">{`${s.snapshot.run.pendingGates} gate open`}</Badge> : null}
           </Row>
-          <Tree label="Lineage" items={items} defaultExpanded={collectKeys(items)} maxHeight="lg" />
-          <List label="Latest messages">
-            {snap.messages
-              .slice()
-              .reverse()
-              .map((m) => (
-                <ListItem
-                  key={String(m.seq)}
-                  title={m.subject || m.type}
-                  description={`#${m.seq} ${m.type} · ${m.from} → ${m.to}`}
-                />
-              ))}
-          </List>
-          <KeyValue
-            items={[
-              { label: 'Run', value: run.id, code: true },
-              { label: 'Server', value: snap.baseUrl, code: true },
-              { label: 'Updated', value: snap.generatedAt }
-            ]}
-          />
-        </Stack>
+        ) : null
       )}
+      <Tree label="Lineage" items={items} defaultExpanded={collectKeys(items)} maxHeight="lg" />
+      {messages.length ? (
+        <List label="Latest messages">
+          {messages.map((m) => (
+            <ListItem key={m.key} title={m.subject || m.type} description={`${m.source} · #${m.seq} ${m.type} · ${m.from} → ${m.to}`} />
+          ))}
+        </List>
+      ) : null}
+      <KeyValue items={data.sources.map((s) => ({ label: s.label, value: s.address ?? 'address refused', code: true }))} />
     </Stack>
   )
 }

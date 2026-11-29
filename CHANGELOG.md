@@ -14,17 +14,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   main-area tab for `.orcaboard` files, next to the compact panel (now titled "Orca Board (compact)"). The frames load
   the same `orca_board/static/index.html` and `vendor/d3.min.js` the server serves; only the transport differs.
 - The plugin's worker relays the board API to the frames (`orca-panel/src/relay.ts`): only the documented GET
-  endpoints and their query parameters, only on a loopback `http` server, answers passed through as the server sent
+  endpoints and their query parameters, only on the configured board addresses, answers passed through as the server sent
   them, and `/api/events` pushed to the frame with reconnect.
-- `.orcaboard` files: a small JSON config (`run`, a loopback `baseUrl`); an empty file means the defaults. Examples
+- `.orcaboard` files: a small JSON config (`run`, `source`, `baseUrl`); an empty file means every source. Examples
   in `orca-panel/board.orcaboard` and `orca-panel/mock.orcaboard`.
-- `dev/orca_frame_sim.mjs`: tries the plugin's full-board views in a browser with a stand-in `window.orca`.
+- Several board sources at once: the plugin setting **Board sources** lists board servers as `label = address`
+  lines (default `This desktop = http://127.0.0.1:8510`), for example the desktop's own board plus a remote host's.
+  Inside Orca the run rail groups runs by source with a live / reconnecting / unreachable dot, a run is drawn,
+  followed and replayed from its own source, and an unreachable source shows its address and keeps being retried
+  without affecting the others. The compact panel has one section per source; an `.orcaboard` file can pin a
+  `source` by label. Browser mode is unchanged: one server, no source UI.
+- Board addresses may be loopback `http` on any port or `https` with a host name (no path, query or credentials),
+  so a board published on a private VPN or behind a reverse proxy works without a port forward. Errors name the
+  address tried and Settings → Plugins → Orca Board → Board sources.
+- `dev/orca_frame_sim.mjs`: tries the plugin's full-board views in a browser with a stand-in `window.orca`, over
+  two board sources; `dev/mock_api.py --name` tells two mocks apart.
 
 ### Changed
 
 - The plugin installs from the repository's Git URL: its manifest moved from `orca-panel/orca-plugin.json` to
   `orca-plugin.json` at the repository root, and its id is now `board-panel` (ids starting `orca-` install only from
-  Orca's official catalog). It needs Orca 1.4.248 or newer. The Python package is unchanged.
+  Orca's official catalog). It needs Orca 1.4.248 or newer and asks for `settings:own` (its Board sources setting),
+  no longer `storage:own`. The Python package is unchanged.
 - The board page loads d3 by a relative path (`vendor/d3.min.js`) and reaches the API through a small transport
   adapter; in a browser it uses `fetch` and `EventSource` exactly as before. The server's CSP and Host checks are
   unchanged.

@@ -4,7 +4,7 @@ The same board, two ways in. Pick the one that fits how you run Orca:
 
 | You use | Open the board | You need |
 |---|---|---|
-| **The Orca desktop app** (Windows, macOS, Linux), local or with workspaces on an SSH host | Inside Orca: a right-sidebar panel, or a main-area tab from a `.orcaboard` file | This plugin, plus a running board server |
+| **The Orca desktop app** (Windows, macOS, Linux), local or with workspaces on an SSH host | Inside Orca: a right-sidebar panel, or a main-area tab from a `.orcaboard` file, showing one or several board servers | This plugin, plus at least one running board server |
 | **Orca headless only** (`orca serve` on a server, no desktop app) | A system browser at the board's address | Only the board server; reach it over an SSH tunnel, a private VPN or a proxy ([remote access](remote-access.md)) |
 
 Both show the same page, `orca_board/static/index.html`, with every feature: the task tree, dependency edges,
@@ -20,9 +20,12 @@ the server differs.
 The plugin installs as `board-panel` (shown as **Orca Board**). It adds:
 
 - **Orca Board**, a right-sidebar panel with the full board.
-- **Orca Board (compact)**, a right-sidebar panel with a compact tree drawn with Orca's own controls: the
-  coordinator, tasks, workers, gates, counts and the newest message subjects. Handy when the sidebar is narrow.
+- **Orca Board (compact)**, a right-sidebar panel with a compact tree drawn with Orca's own controls: one section
+  per board source, each with the coordinator, tasks, workers, gates, counts and the newest message subjects. Handy
+  when the sidebar is narrow.
 - **An editor for `.orcaboard` files**: open such a file and the full board fills a main-area tab.
+- **A setting, Board sources** (Settings → Plugins → Orca Board): the board servers to show. See
+  [Board sources](#board-sources).
 
 ## Requirements
 
@@ -34,8 +37,17 @@ The plugin installs as `board-panel` (shown as **Orca Board**). It adds:
   connections, and the `.orcaboard` editor opens as plain text with "This editor needs the Orca desktop app". If you
   only use Orca that way, open the board's own address in your browser instead (see the table above).
 - **Your approval of a full-access ("trusted-worker") plugin.** The plugin's worker makes HTTP requests to the board
-  on loopback, which needs that execution mode. Orca lists what the plugin asks for before you approve: its own
-  worker, its own storage, two panels and the `.orcaboard` editor. Nothing else.
+  servers you list, which needs that execution mode. Orca lists what the plugin asks for before you approve:
+
+  ```text
+  Runs its own code in a separate Node.js process on the Orca host, with your user account's access to that machine.
+    - Read and change the plugin's own settings
+    adds panels: Orca Board
+    adds panels: Orca Board (compact)
+    adds customEditors: Orca Board
+  ```
+
+  Nothing else: no storage, terminals, agents or workspace access.
 
 ## Install
 
@@ -93,56 +105,125 @@ Load a regular clone, not a Git worktree. A folder counts every file in it excep
 
 `orca-ide` is Orca's command-line interface.
 
+## Board sources
+
+The plugin reads one or more board servers. List them in **Settings → Plugins → Orca Board → Board sources**, one
+per line as `label = address`:
+
+```text
+This desktop = http://127.0.0.1:8510
+Build server = https://board.example.ts.net
+```
+
+The default is the single line `This desktop = http://127.0.0.1:8510`. Commas also separate entries, so labels
+cannot contain `,` or `=`; a line without a label is labelled by its host, and a line starting with `#` is ignored.
+At most 8 sources.
+
+An address must be one of:
+
+- **loopback `http`** on any port: `http://127.0.0.1:<port>`, `http://localhost:<port>` or `http://[::1]:<port>`;
+- **`https` with a host name** (not an IP address), with an optional port: `https://board.example.ts.net`,
+  `https://board.example.com:8443`.
+
+No path, query or credentials. Anything else (plain `http` to another machine, an IP address over `https`,
+`file:`, ...) is refused, and the views show which entry was refused and why. Whatever the address, the plugin only
+asks it for the board's documented GET endpoints.
+
+Every view lists the sources with a status dot: **live**, **reconnecting** or **unreachable**. An unreachable source
+shows the address it tried and where to change it, and keeps being retried; the other sources carry on. Change the
+setting and the open views start over with the new list.
+
+The board server must accept the address you reach it by: for anything other than `127.0.0.1:<port>`,
+`localhost:<port>` or `[::1]:<port>` with its own port, start it with `--allow-host <host[:port]>` (or set
+`ORCA_BOARD_ALLOWED_HOSTS`); otherwise it answers `421` ([remote access](remote-access.md)).
+
 ## Use it
 
 ### In the right sidebar
 
-Open the right sidebar and pick **Orca Board** (the full board) or **Orca Board (compact)**. The full board follows
-the most recently active run; pick another one in its run strip. In a narrow sidebar the runs and the stats become
-scrolling strips, so the tree keeps the room; drag and scroll to pan and zoom, and press **Fit** to fit it.
+Open the right sidebar and pick **Orca Board** (the full board) or **Orca Board (compact)**. The full board opens the
+most recently active run across all sources. Its run rail lists the runs of every source under the source's label
+and status; pick a run and the board draws it, follows it live and replays it from that source. The stats strip and
+the side panel belong to the selected run. In a narrow sidebar the runs and the stats become scrolling strips, so the
+tree keeps the room; drag and scroll to pan and zoom, and press **Fit** to fit it.
 
 ### As a tab: `.orcaboard` files
 
 Create a file named `board.orcaboard` (any name ending in `.orcaboard`) in any workspace and open it. The full board
 opens as a main-area tab. The repository has an example at [`orca-panel/board.orcaboard`](../../orca-panel/board.orcaboard).
 
-The file holds a small JSON config. An empty file means the defaults:
+The file holds a small JSON config. An empty file means the defaults: every board source, newest run first.
 
 ```json
-{"run": "active"}
+{"run": "active", "source": "Build server"}
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
-| `run` | `"active"` | The run to open: a run id, or `active` for the most recently active run |
-| `baseUrl` | the plugin's default (`http://127.0.0.1:8510`) | The board server for this tab. Loopback `http` only, such as `http://127.0.0.1:8519` for the synthetic mock ([example](../../orca-panel/mock.orcaboard)); anything else is refused |
+| `run` | `"active"` | The run to open: a run id (looked up on every source), or `active` for the most recently active run |
+| `source` | all sources | Pin the tab to one source of the Board sources setting, by its label (case does not matter) |
+| `baseUrl` | none | Pin the tab to a server of its own, not in the setting. Same address rules as the setting, such as `http://127.0.0.1:8519` for the synthetic mock ([example](../../orca-panel/mock.orcaboard)) |
 
 Edit and save the file and the tab restarts with the new settings. A file named only `.orcaboard` does not open in
 the editor; give it a name.
 
-## SSH-remote workspaces
+## Desktop Orca with workspaces on an SSH host
 
 A common setup: the Orca desktop app on your laptop or desktop, the workspaces on an SSH host (a Linux server running
 headless `orca serve`), and the board running on that host next to Orca's database.
 
-The plugin's worker always runs on the **desktop machine**, even when the workspace is on the SSH host. So the
-worker reaches the board through a port forward:
+The plugin's worker always runs on the **desktop machine**, even when the workspace is on the SSH host, so the board
+address in **Board sources** must be one the desktop can reach.
 
-1. On the SSH host, run the board: `orca-board` (it listens on `127.0.0.1:8510` there).
-2. In Orca, open the **Ports** tab of that workspace and forward remote port `8510` to the desktop's
-   `127.0.0.1:8510`. Any SSH tunnel works too: `ssh -N -L 8510:127.0.0.1:8510 user@host`.
-3. Open the board in the sidebar or a `.orcaboard` tab. The default `http://127.0.0.1:8510` now reaches the board
-   on the host.
+**Recommended: the board's address on your private VPN or reverse proxy, over HTTPS.**
 
-If the forward lands on another local port, say `127.0.0.1:18510`:
+1. On the SSH host, run the board and let it accept the name you will use:
+   `orca-board --allow-host board.example.ts.net` (or `ORCA_BOARD_ALLOWED_HOSTS=board.example.ts.net`; a bare name
+   allows any port).
+2. Put HTTPS in front of it on that host, bound to the VPN only: for example your VPN's HTTPS serve feature (Tailscale
+   Serve publishes a local port as `https://<machine>.<tailnet>.ts.net`), or a reverse proxy you already run with a
+   certificate. The proxy must not buffer the event stream; see [remote access](remote-access.md#private-vpn).
+3. In Orca, set **Settings → Plugins → Orca Board → Board sources** to that address, for example
+   `Build server = https://board.example.ts.net`.
 
-- start the board on the host with `--allow-host 127.0.0.1:18510`, because the requests then carry that `Host`
-  header and the board refuses unknown hosts (DNS-rebinding protection);
-- point the plugin at it: put `"baseUrl": "http://127.0.0.1:18510"` in your `.orcaboard` file, or store `baseUrl`
-  in the plugin's storage for the sidebar panels.
+The address stays the same whatever Orca does with ports, and it works for every workspace on that host. Keep the
+board off the public internet: it has no authentication ([remote access](remote-access.md)).
+
+**Alternative: a Ports-tab forward.** In Orca, open the workspace's **Ports** tab and forward the host's port `8510`
+to the desktop. Orca picks the local port; it may not be `8510` (for example when something on the desktop already
+uses it). Use whatever local port it shows:
+
+- set Board sources to `http://127.0.0.1:<local port>`, for example `Build server = http://127.0.0.1:8511`;
+- start the board on the host with `--allow-host 127.0.0.1:<local port>`, because the requests then carry that
+  `Host` header and the board refuses unknown hosts (DNS-rebinding protection).
+
+A forward only exists while Orca keeps it open, and the local port can change, so prefer the VPN or proxy address.
+Any SSH tunnel works the same way: `ssh -N -L 8511:127.0.0.1:8510 user@host`.
 
 Without the desktop app (Orca headless only), skip the plugin and open the board in a browser through a tunnel or
 VPN: see [remote access](remote-access.md).
+
+## Several sources: this desktop and a remote host
+
+Some people use the Orca desktop app for local workspaces **and** an Orca server on an SSH host. Each Orca has its own
+`orchestration.db`, so each needs its own board server, and the plugin shows both:
+
+1. **On the desktop**, run a board for the desktop's Orca: `uvx orca-board` (on Windows too), or keep it running from
+   logon with the task `orca-board --print-windows-task` prints ([run as a service](run-as-a-service.md)). It listens
+   on `127.0.0.1:8510`.
+2. **On the remote host**, run its board and reach it by its VPN or proxy name over HTTPS, as described above.
+3. Set Board sources to both:
+
+   ```text
+   This desktop = http://127.0.0.1:8510
+   Build server = https://board.example.ts.net
+   ```
+
+The run rail then lists the runs of both, each under its label; one being down never hides the other.
+
+Watch for a port clash: when the desktop board holds local `8510`, a Ports-tab forward of the remote `8510` lands on
+another local port (and the remote board needs `--allow-host 127.0.0.1:<that port>`). The VPN or proxy name avoids
+this, so prefer it for the remote source.
 
 ## How it works, and what it can reach
 
@@ -152,10 +233,14 @@ VPN: see [remote access](remote-access.md).
   where `window.orca` does not exist, the page uses `fetch` and `EventSource` exactly as before.
 - The worker (`orca-panel/src/relay.ts`) reaches only the board's documented GET endpoints (`/api/health`,
   `/api/snapshot`, `/api/history`, and `/api/events` as a stream), only with their documented query parameters, and
-  only on a loopback `http` address. It is not a general proxy.
+  only on the addresses in Board sources (or an `.orcaboard` file's `baseUrl`), under the address rules above. It is
+  not a general proxy. Every request names its source; inside the page, run ids are kept apart per source, so two
+  boards may even have runs with the same id.
 - What you see is what the server sends: the server redacts secrets in text fields (unless it runs with
   `--no-redact`), and the plugin passes its answers through unchanged.
-- The compact panel uses the same worker but shapes a smaller snapshot and drops message bodies.
+- The compact panel uses the same worker but shapes a smaller snapshot per source and drops message bodies.
+- For an `https` source the worker uses Node's certificate store; Orca passes `NODE_EXTRA_CA_CERTS` and the related
+  TLS settings through when its own environment sets them, for a private certificate authority.
 
 ## Develop and check
 
@@ -163,12 +248,13 @@ VPN: see [remote access](remote-access.md).
 node --test 'orca-panel/test/**/*.test.ts'    # relay allowlist and SSE relay, page adapter, compact tree
 orca-ide plugin validate .
 orca-ide plugin inspect .                      # access requested and content hash
-python3 dev/mock_api.py &                      # synthetic board API on 127.0.0.1:8519
-node dev/orca_frame_sim.mjs                    # the full-board views with a stand-in window.orca, on :8522
+python3 dev/mock_api.py --name Desktop &                 # board source 1, synthetic, on 127.0.0.1:8519
+python3 dev/mock_api.py --port 8520 --name Remote &     # board source 2, on 127.0.0.1:8520
+node dev/orca_frame_sim.mjs                             # the full-board views, stand-in window.orca, on :8522
 ```
 
 `dev/orca_frame_sim.mjs` serves the plugin folder, puts a stand-in `window.orca` into each page and answers it with
-the plugin's real relay reading the mock, so the panel and the `.orcaboard` tab can be tried in any browser. It is
+the plugin's real relay reading the two mocks (`--sources "A = …, B = …"` to change them), so the panel and the `.orcaboard` tab can be tried in any browser. It is
 not Orca: the real check is loading the plugin in the desktop app. `orca-ide plugin check`, `plugin test`,
 `plugin shot` and `plugin dev load` need the desktop app; a headless Orca host answers "Plugin service is not
 available on this runtime". More detail: [orca-panel/README.md](../../orca-panel/README.md).

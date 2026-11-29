@@ -1,7 +1,9 @@
 // Plain Node tests of the board page's transport adapter: the boardTransport() block of
 // orca_board/static/index.html (between the orca-adapter markers), run against a fake window.
-// Without window.orca it must hand back the browser's own fetch and EventSource untouched; with a
-// fake window.orca every API call must go through orca.plugin.request and the worker's pushes.
+// Without window.orca it must hand back the browser's own fetch and EventSource untouched (one
+// server, no source UI). With a fake window.orca every API call goes through orca.plugin.request,
+// several board sources are read at once, run ids are kept apart per source, and one failing
+// source never breaks the others.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -13,11 +15,17 @@ const html = readFileSync(PAGE, 'utf8')
 const block = /\/\/ orca-adapter:begin\n([\s\S]*?)\/\/ orca-adapter:end/.exec(html)
 if (!block) throw new Error('orca-adapter markers not found in index.html')
 
-/** Loads boardTransport into a fresh context, with the page helpers it uses. */
+/** Loads boardTransport into a fresh context, with the page helper it uses. */
 function load(win: any) {
-  const ctx = vm.createContext({ URL, JSON, Map, Promise, console, Date, Math, String, Object, Array, TypeError, window: win })
+  const ctx = vm.createContext({ URL, JSON, Map, Set, Promise, console, Date, Math, String, Object, Array, TypeError, window: win })
   vm.runInContext('const asArray = (v) => Array.isArray(v) ? v : [];\n' + block![1] + '\nthis.boardTransport = boardTransport;', ctx)
-  return (ctx as any).boardTransport(win)
+  const net = (ctx as any).boardTransport(win)
+  // Values made in the vm context are other-realm objects; compare them as plain JSON.
+  if (typeof net.sources === 'function') {
+    const sources = net.sources
+    net.sources = () => JSON.parse(JSON.stringify(sources()))
+  }
+  return net
 }
 
 function fakeDocument() {
@@ -25,16 +33,54 @@ function fakeDocument() {
   return { classes, documentElement: { classList: { add: (c: string) => classes.add(c) } } }
 }
 
-/** A fake Orca frame: records requests, answers them with `answer`, and lets the test push events. */
-function fakeOrca(answer: (name: string, input: any) => any, extra: Record<string, unknown> = {}) {
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+/** Run lists that collide on purpose: both sources have a run_a, as two copies of the mock do. */
+function snapshotOf(source: string, run: string, lastActivity: string) {
+  return {
+    runs: [{ id: 'run_a', objective: `${source} run`, last_activity: lastActivity }, { id: `run_${source}`, objective: `${source} other` }],
+    run: { id: run === 'active' ? 'run_a' : run, objective: `${source} run`, last_activity: lastActivity },
+    tasks: [{ id: 't1', run_id: run === 'active' ? 'run_a' : run, title: `${source} task` }],
+    dispatches: [], gates: [], messages: [{ id: 'm1', run_id: 'run_a', sequence: 1 }], stats: null
+  }
+}
+
+/**
+ * A fake Orca frame over a fake worker with two sources, Desktop (s1) and Remote (s2). `down` makes a
+ * source unreachable; requests, timers and intervals are recorded so the test can drive them.
+ */
+function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Record<string, string> } = {}) {
   const requests: { name: string; input: any }[] = []
   const listeners = new Map<string, Set<(p: any) => void>>()
-  const timers: (() => void)[] = []
+  const timers: { fn: () => void; ms: number }[] = []
+  const intervals: (() => void)[] = []
+  const down = new Set<string>()
+  const activity = opts.activity ?? { s1: '2026-11-29 10:00:00', s2: '2026-11-29 11:00:00' }
+  const label: Record<string, string> = { s1: 'Desktop', s2: 'Remote' }
+  const address: Record<string, string> = { s1: 'http://127.0.0.1:8519', s2: 'https://board.example.ts.net' }
+  const answer = (name: string, input: any): any => {
+    if (name === 'board.sources') {
+      return { sources: opts.sources ?? [{ id: 's1', label: 'Desktop', address: address.s1 }, { id: 's2', label: 'Remote', address: address.s2 }] }
+    }
+    if (name === 'board.get') {
+      const src = input.baseUrl ? 'pinned' : input.source
+      if (down.has(src)) return { status: 0, text: '', error: `board server not reachable at ${address[src]} (fetch failed). Check that Orca Board runs there, or change it in Settings → Plugins → Orca Board → Board sources.` }
+      const who = label[src] ?? 'Pinned'
+      if (input.path === '/api/health') return { status: 200, text: JSON.stringify({ ok: true, schema_ok: src !== 's2', missing: src === 's2' ? ['x.y'] : [] }) }
+      if (input.path === '/api/history') return { status: 200, text: JSON.stringify({ run: { id: input.query.run }, events: [{ kind: 'task_created', data: { id: 't1', run_id: input.query.run } }] }) }
+      if (input.query.run !== 'active' && input.query.run !== 'run_a' && input.query.run !== `run_${who}`) return { status: 404, text: '{"error": "unknown run"}' }
+      return { status: 200, text: JSON.stringify(snapshotOf(who, input.query.run, activity[src] ?? '')) }
+    }
+    if (name === 'board.stream.keep') return { alive: true }
+    return {}
+  }
   const win: any = {
     document: fakeDocument(),
     getComputedStyle: () => ({ getPropertyValue: (name: string) => (name === '--orca-background' ? ' #1e1e1e' : '') }),
     location: { reloads: 0, reload() { this.reloads++ } },
-    setInterval: (fn: () => void) => (timers.push(fn), timers.length),
+    setTimeout: (fn: () => void, ms: number) => (timers.push({ fn, ms }), timers.length),
+    clearTimeout: () => {},
+    setInterval: (fn: () => void) => (intervals.push(fn), intervals.length),
     clearInterval: () => {},
     orca: {
       plugin: {
@@ -48,16 +94,16 @@ function fakeOrca(answer: (name: string, input: any) => any, extra: Record<strin
           return { dispose: () => listeners.get(event)!.delete(fn) }
         }
       },
-      ...extra
+      ...(opts.document ? { document: opts.document } : {})
     }
   }
   const push = (event: string, payload: any) => listeners.get(event)?.forEach((fn) => fn(payload))
-  return { win, requests, push, timers, listeners }
+  return { win, requests, push, timers, intervals, down }
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 0))
+const gets = (requests: { name: string; input: any }[]) => requests.filter((q) => q.name === 'board.get').map((q) => q.input)
 
-test('without window.orca the page keeps the browser transport, untouched', () => {
+test('without window.orca the page keeps the browser transport, untouched, and shows no sources', () => {
   const fetchCalls: unknown[] = []
   class NativeES {}
   const win: any = { document: fakeDocument(), fetch(this: unknown, ...a: unknown[]) { fetchCalls.push(this); return a }, EventSource: NativeES }
@@ -65,158 +111,220 @@ test('without window.orca the page keeps the browser transport, untouched', () =
   assert.equal(net.inOrca, false)
   assert.equal(net.EventSource, NativeES)
   assert.equal(net.ready, null)
+  assert.equal(net.sources, null, 'no source UI in a browser')
   assert.equal(net.hint(), '')
   net.fetch('/api/health')
   assert.equal(fetchCalls[0], win, 'fetch is called on the window, as the page did before')
-  assert.equal(win.document.classes.size, 0, 'no in-orca theme class in a browser')
-  // A page element with id="orca" (a named global) is not Orca.
-  assert.equal(load({ ...win, orca: { tagName: 'DIV' } }).inOrca, false)
+  assert.equal(win.document.classes.size, 0, 'no Orca classes in a browser')
+  assert.equal(load({ ...win, orca: { tagName: 'DIV' } }).inOrca, false, 'an element with id="orca" is not Orca')
 })
 
-test('inside Orca the GETs go through board.get, split into path and query', async () => {
-  const { win, requests } = fakeOrca((name, input) =>
-    name === 'board.get' ? { status: 200, text: JSON.stringify({ path: input.path }) } : null
-  )
-  const net = load(win)
-  assert.equal(net.inOrca, true)
-  assert.ok(win.document.classes.has('in-orca'), "Orca's frame variables are present, so the theme follows Orca")
-  const bare = fakeOrca(() => null)
+test('inside Orca the frame gets the Orca classes; colours follow Orca only when its variables exist', async () => {
+  const f = fakeFrame()
+  load(f.win)
+  assert.ok(f.win.document.classes.has('orca-frame'))
+  assert.ok(f.win.document.classes.has('in-orca'))
+  const bare = fakeFrame()
   bare.win.getComputedStyle = () => ({ getPropertyValue: () => '' })
   load(bare.win)
-  assert.equal(bare.win.document.classes.has('in-orca'), false, 'no --orca-* variables: keep the board colours')
-  assert.ok(bare.win.document.classes.has('orca-frame'), 'the sidebar layout applies in any Orca frame')
-  const r = await net.fetch('/api/snapshot?run=run%20a&messages=500', { cache: 'no-store' })
-  assert.equal(r.ok, true)
-  assert.equal(r.status, 200)
-  assert.deepEqual(await r.json(), { path: '/api/snapshot' })
-  assert.deepEqual(requests, [{ name: 'board.get', input: { path: '/api/snapshot', query: { run: 'run a', messages: '500' } } }])
-  await net.fetch('/api/health')
-  assert.deepEqual(requests[1].input, { path: '/api/health', query: {} })
+  assert.ok(bare.win.document.classes.has('orca-frame'))
+  assert.equal(bare.win.document.classes.has('in-orca'), false)
 })
 
-test('a 404 stays a response; an unreachable server or a refusal rejects like fetch does', async () => {
-  let mode = '404'
-  const { win } = fakeOrca(() => {
-    if (mode === '404') return { status: 404, text: '{"error": "unknown run"}' }
-    if (mode === 'down') return { status: 0, text: '', error: 'board server not reachable at http://127.0.0.1:8510 (fetch failed)' }
-    throw Object.assign(new Error('baseUrl must be a loopback http address'), { code: 'invalid_params' })
-  })
-  const net = load(win)
-  const r = await net.fetch('/api/snapshot?run=nope')
-  assert.equal(r.ok, false)
-  assert.equal(r.status, 404)
-  mode = 'down'
-  await assert.rejects(net.fetch('/api/health'), /not reachable at http:\/\/127\.0\.0\.1:8510/)
-  assert.match(net.hint(), /not reachable/)
-  mode = 'refused'
-  await assert.rejects(net.fetch('/api/health'), /loopback/)
+test('"active" asks every source, opens the newest run, and lists the runs of all sources apart', async () => {
+  const f = fakeFrame()
+  const net = load(f.win)
+  await net.ready
+  assert.deepEqual(net.sources().map((s: any) => [s.id, s.label, s.status]), [['s1', 'Desktop', 'connecting'], ['s2', 'Remote', 'connecting']])
+  const r = await net.fetch('/api/snapshot?run=active&messages=500')
+  const j = await r.json()
+  assert.deepEqual(gets(f.requests).map((g) => [g.source, g.query.run, g.query.messages]), [['s1', 'active', '500'], ['s2', 'active', '500']])
+  assert.equal(j.run.id, 's2~run_a', 'Remote has the newest activity')
+  assert.equal(j.run.raw_id, 'run_a')
+  assert.equal(j.run.source_label, 'Remote')
+  assert.equal(j.tasks[0].run_id, 's2~run_a')
+  assert.equal(j.messages[0].run_id, 's2~run_a')
+  assert.deepEqual(j.runs.map((x: any) => x.id).sort(), ['s1~run_Desktop', 's1~run_a', 's2~run_Remote', 's2~run_a'], 'colliding run ids stay apart')
+  assert.deepEqual(net.sources().map((s: any) => s.status), ['live', 'live'])
+})
+
+test('a namespaced run is drawn, replayed and followed from its own source, with its raw id', async () => {
+  const f = fakeFrame()
+  const net = load(f.win)
+  await net.ready
+  await net.fetch('/api/snapshot?run=active&messages=500')
+  f.requests.length = 0
+  const j = await (await net.fetch('/api/snapshot?run=s1~run_a&messages=500')).json()
+  assert.deepEqual(gets(f.requests), [{ path: '/api/snapshot', query: { run: 'run_a', messages: '500' }, source: 's1' }])
+  assert.equal(j.run.id, 's1~run_a')
+  assert.equal(j.runs.length, 4, 'the other source keeps its runs in the rail')
+  const h = await (await net.fetch('/api/history?run=s1~run_a')).json()
+  assert.deepEqual(gets(f.requests)[1], { path: '/api/history', query: { run: 'run_a' }, source: 's1' })
+  assert.equal(h.run.id, 's1~run_a')
+  assert.equal(h.events[0].data.run_id, 's1~run_a')
+  const nf = await net.fetch('/api/snapshot?run=s1~run_nope')
+  assert.equal(nf.status, 404, 'an unknown run stays a 404, so the page falls back to "active"')
+  const health = await (await net.fetch('/api/health')).json()
+  assert.deepEqual(health, { ok: true, schema_ok: false, missing: ['x.y'] }, 'schema drift on any source shows')
+  await assert.rejects(net.fetch('/vendor/d3.min.js'), /not a board API path/)
+})
+
+test('one unreachable source is marked with its address, retried, and never breaks the others', async () => {
+  const f = fakeFrame()
+  f.down.add('s2')
+  const net = load(f.win)
+  await net.ready
+  const j = await (await net.fetch('/api/snapshot?run=active&messages=500')).json()
+  assert.equal(j.run.id, 's1~run_a', 'the reachable source still draws')
+  assert.deepEqual(j.runs.map((x: any) => x.id).sort(), ['s1~run_Desktop', 's1~run_a'])
+  const [desktop, remote] = net.sources()
+  assert.equal(desktop.status, 'live')
+  assert.equal(remote.status, 'unreachable')
+  assert.match(remote.detail, /not reachable at https:\/\/board\.example\.ts\.net.*Board sources/)
+  assert.match(net.hint(), /board\.example\.ts\.net/)
+
+  // A stream on Desktop is open; Remote's retry timer runs and finds it back: its runs reach the rail.
+  const es = new net.EventSource('/api/events?run=s1~run_a')
+  const runs: string[] = []
+  es.addEventListener('run', (e: any) => runs.push(JSON.parse(e.data).id))
+  await settle()
+  const retry = f.timers.filter((t) => t.ms === 5000).pop()!
+  assert.ok(retry, 'the unreachable source is retried after 5 s')
+  f.down.delete('s2')
+  retry.fn()
+  await settle()
+  await settle()
+  assert.equal(net.sources()[1].status, 'live')
+  assert.deepEqual(runs.sort(), ['s2~run_Remote', 's2~run_a'])
+
+  // Every source down: the page gets an error naming an address and where to change it.
+  f.down.add('s1')
+  f.down.add('s2')
+  await assert.rejects(net.fetch('/api/snapshot?run=active&messages=500'), /not reachable at .*Board sources/)
+})
+
+test('the EventSource stand-in follows the run on its source and tags what it relays', async () => {
+  const f = fakeFrame()
+  const net = load(f.win)
+  await net.ready
+  await net.fetch('/api/snapshot?run=active&messages=500')
+  const es = new net.EventSource('/api/events?run=s2~run_a&since=12')
+  const got: [string, any][] = []
+  for (const name of ['hello', 'message', 'task', 'run', 'stats']) es.addEventListener(name, (e: any) => got.push([e.type, JSON.parse(e.data)]))
+  let errors = 0
+  es.onerror = () => errors++
+  await settle()
+  const open = f.requests.find((q) => q.name === 'board.stream.open')!
+  assert.deepEqual(open.input, { stream: es.id, source: 's2', run: 'run_a', since: '12' })
+  f.push('board.sse', { stream: 'someone-else', events: [{ event: 'task', data: '{}' }] })
+  f.push('board.sse', { stream: es.id, events: [
+    { event: 'hello', data: '{"cursor":{}}' },
+    { event: 'message', data: '{"id":"m2","run_id":"run_a","sequence":13}' },
+    { event: 'run', data: '{"id":"run_a","objective":"x"}' },
+    { event: 'stats', data: '{"tasks":{}}' }
+  ] })
+  assert.deepEqual(got.map(([n]) => n), ['hello', 'message', 'run', 'stats'])
+  assert.equal(got[1][1].run_id, 's2~run_a')
+  assert.equal(got[2][1].id, 's2~run_a')
+  assert.equal(net.sources()[1].status, 'live')
+  f.intervals[0]()
+  await settle()
+  assert.ok(f.requests.some((q) => q.name === 'board.stream.keep' && q.input.stream === es.id))
+  f.push('board.sse', { stream: es.id, events: [], error: 'event stream ended' })
+  f.push('board.sse', { stream: es.id, events: [], error: 'again' })
+  assert.equal(errors, 1, 'onerror once, then the page reconnects')
+  assert.equal(net.sources()[1].status, 'reconnecting')
+  es.close()
+  await settle()
+  assert.equal(f.requests.some((q) => q.name === 'board.stream.close'), false, 'a failed stream is already closed in the worker')
 })
 
 test('chunked answers are put back together', async () => {
-  const parts = ['{"a":', '"', 'x'.repeat(10), '"}']
-  const { win, requests } = fakeOrca((name, input) =>
-    name === 'board.get' ? { status: 200, text: parts[0], more: { id: 'g1', chunks: parts.length } } : { text: parts[input.index] }
-  )
-  const r = await load(win).fetch('/api/history?run=r')
-  assert.deepEqual(await r.json(), { a: 'x'.repeat(10) })
-  assert.deepEqual(requests.slice(1).map((q) => q.input), [{ id: 'g1', index: 1 }, { id: 'g1', index: 2 }, { id: 'g1', index: 3 }])
-})
-
-test('the EventSource stand-in opens a relay stream and delivers the pushed events', async () => {
-  const { win, requests, push, timers } = fakeOrca((name) => (name === 'board.stream.keep' ? { alive: true } : { stream: 'x' }))
-  const net = load(win)
-  const es = new net.EventSource('/api/events?run=run_a&since=12')
-  const got: [string, string][] = []
-  for (const name of ['hello', 'message', 'task']) es.addEventListener(name, (e: any) => got.push([e.type, e.data]))
-  await settle()
-  const open = requests.find((q) => q.name === 'board.stream.open')!
-  assert.deepEqual(open.input, { stream: es.id, run: 'run_a', since: '12' })
-  push('board.sse', { stream: 'someone-else', events: [{ event: 'task', data: '{}' }] })
-  push('board.sse', { stream: es.id, events: [{ event: 'hello', data: '{"cursor":{}}' }, { event: 'message', data: '{"sequence":13}' }, { event: 'stats', data: '{}' }] })
-  assert.deepEqual(got, [['hello', '{"cursor":{}}'], ['message', '{"sequence":13}']])
-  // keep-alive runs on a timer and keeps the stream
-  assert.equal(timers.length, 1)
-  timers[0]()
-  await settle()
-  assert.ok(requests.some((q) => q.name === 'board.stream.keep' && q.input.stream === es.id))
-  es.close()
-  await settle()
-  assert.ok(requests.some((q) => q.name === 'board.stream.close' && q.input.stream === es.id))
-  push('board.sse', { stream: es.id, events: [{ event: 'task', data: '{}' }] })
-  assert.equal(got.length, 2, 'nothing arrives after close')
-})
-
-test('a stream error, a lost worker stream or a refused open fires onerror once, so the page reconnects', async () => {
-  let keepAlive = true
-  let refuseOpen = false
-  const { win, push, timers } = fakeOrca((name) => {
-    if (name === 'board.stream.open' && refuseOpen) throw new Error('invalid_params')
-    if (name === 'board.stream.keep') return { alive: keepAlive }
-    return { stream: 'x' }
-  })
-  const net = load(win)
-
-  const a = new net.EventSource('/api/events?run=r')
-  let errorsA = 0
-  a.onerror = () => errorsA++
-  await settle()
-  push('board.sse', { stream: a.id, events: [], error: 'event stream ended' })
-  push('board.sse', { stream: a.id, events: [], error: 'again' })
-  assert.equal(errorsA, 1)
-  assert.match(net.hint(), /ended/)
-
-  const b = new net.EventSource('/api/events?run=r')
-  let errorsB = 0
-  b.onerror = () => errorsB++
-  await settle()
-  keepAlive = false // the worker restarted and lost the stream
-  timers[timers.length - 1]()
-  await settle()
-  assert.equal(errorsB, 1)
-
-  refuseOpen = true
-  const c = new net.EventSource('/api/events?run=r')
-  let errorsC = 0
-  c.onerror = () => errorsC++
-  await settle()
-  assert.equal(errorsC, 1)
-})
-
-test('an .orcaboard editor reads run and baseUrl from the file and passes baseUrl on every call', async () => {
-  let onChange: ((d: any) => void) | null = null
-  const text = (t: string) => ({ version: 1, readOnly: false, content: { kind: 'text', text: t } })
-  const document = {
-    get: async () => text('{"run": "run_b", "baseUrl": "http://127.0.0.1:8519"}'),
-    onDidChange: (fn: (d: any) => void) => { onChange = fn }
+  const f = fakeFrame()
+  const parts = ['{"runs":[],"run":null,', '"tasks":[],"x":"', 'y'.repeat(10), '"}']
+  const request = f.win.orca.plugin.request
+  f.win.orca.plugin.request = async (name: string, input: any) => {
+    if (name === 'board.get') return { status: 200, text: parts[0], more: { id: 'g1', chunks: parts.length } }
+    if (name === 'board.get.chunk') return { text: parts[input.index] }
+    return request(name, input)
   }
-  const { win, requests } = fakeOrca((name) => (name === 'board.get' ? { status: 200, text: '{}' } : { stream: 'x' }), { document })
-  const net = load(win)
-  const cfg = await net.ready
-  assert.deepEqual({ ...cfg }, { run: 'run_b', baseUrl: 'http://127.0.0.1:8519' })
-  await net.fetch('/api/health')
-  new net.EventSource('/api/events?run=run_b')
-  await settle()
-  assert.equal(requests[0].input.baseUrl, 'http://127.0.0.1:8519')
-  assert.equal(requests[1].input.baseUrl, 'http://127.0.0.1:8519')
-  onChange!(text('{"run": "run_b", "baseUrl": "http://127.0.0.1:8519"}'))
-  assert.equal(win.location.reloads, 0, 'the same settings do not reload')
-  onChange!(text('{"run": "active"}'))
-  assert.equal(win.location.reloads, 1, 'new settings restart the board')
+  const net = load(f.win)
+  await net.ready
+  const j = await (await net.fetch('/api/snapshot?run=s1~run_a')).json()
+  assert.equal(j.x, 'y'.repeat(10))
 })
 
-test('an empty or broken .orcaboard file means the defaults', async () => {
+function editorDoc(text: string) {
+  let onChange: ((d: any) => void) | null = null
+  const doc = (t: string) => ({ version: 1, readOnly: false, content: { kind: 'text', text: t } })
+  return {
+    document: { get: async () => doc(text), onDidChange: (fn: (d: any) => void) => { onChange = fn } },
+    change: (t: string) => onChange!(doc(t))
+  }
+}
+
+test('an .orcaboard file can pin a source by label, or its own baseUrl; empty means all sources', async () => {
+  const bySource = editorDoc('{"source": "remote"}')
+  const a = fakeFrame({ document: bySource.document })
+  const netA = load(a.win)
+  await netA.ready
+  assert.deepEqual(netA.sources().map((s: any) => s.label), ['Remote'])
+  await netA.fetch('/api/snapshot?run=active&messages=500')
+  assert.deepEqual(gets(a.requests).map((g) => g.source), ['s2'])
+  bySource.change('{"source": "remote"}')
+  assert.equal(a.win.location.reloads, 0, 'the same settings do not reload')
+  bySource.change('{"source": "Desktop"}')
+  assert.equal(a.win.location.reloads, 1, 'new settings restart the board')
+
+  const pinned = fakeFrame({ document: editorDoc('{"run": "run_a", "baseUrl": "http://127.0.0.1:8520"}').document })
+  const netB = load(pinned.win)
+  const cfg = await netB.ready
+  assert.equal(cfg.run, 'run_a')
+  assert.deepEqual(netB.sources().map((s: any) => [s.label, s.address]), [['127.0.0.1:8520', 'http://127.0.0.1:8520']])
+  const j = await (await netB.fetch('/api/snapshot?run=run_a&messages=500')).json()
+  assert.equal(gets(pinned.requests)[0].baseUrl, 'http://127.0.0.1:8520', 'the file address travels with the request')
+  assert.equal(gets(pinned.requests)[0].source, undefined)
+  assert.equal(j.run.raw_id, 'run_a')
+  assert.equal(pinned.requests.some((q) => q.name === 'board.sources'), false, 'a pinned tab does not read the setting')
+
+  const missing = fakeFrame({ document: editorDoc('{"source": "Nope"}').document })
+  const netC = load(missing.win)
+  await netC.ready
+  assert.equal(netC.sources()[0].status, 'unreachable')
+  assert.match(netC.sources()[0].detail, /no board source named "Nope".*Board sources/)
+  await assert.rejects(netC.fetch('/api/snapshot?run=active'), /no board source named/)
+
   for (const content of ['', '   \n', 'not json', '[1,2]', '{"run": 5}']) {
-    const document = { get: async () => ({ version: 1, content: { kind: 'text', text: content } }) }
-    const { win } = fakeOrca(() => ({}), { document })
+    const f = fakeFrame({ document: editorDoc(content).document })
     const warn = console.warn
     console.warn = () => {}
     try {
-      const cfg = await load(win).ready
-      assert.deepEqual({ ...cfg }, { run: null, baseUrl: null }, JSON.stringify(content))
+      const net = load(f.win)
+      const c = await net.ready
+      assert.deepEqual({ ...c }, { run: null, source: null, baseUrl: null }, JSON.stringify(content))
+      assert.equal(net.sources().length, 2, 'all sources')
     } finally {
       console.warn = warn
     }
   }
+})
+
+test('a plain run id from an .orcaboard file is looked up on every source', async () => {
+  const f = fakeFrame({ document: editorDoc('{"run": "run_Desktop"}').document })
+  const net = load(f.win)
+  const cfg = await net.ready
+  const j = await (await net.fetch('/api/snapshot?run=' + cfg.run + '&messages=500')).json()
+  assert.equal(j.run.id, 's1~run_Desktop')
+  const nf = await net.fetch('/api/snapshot?run=run_none')
+  assert.equal(nf.status, 404)
+})
+
+test('a changed Board sources setting reloads the view', async () => {
+  const f = fakeFrame()
+  const net = load(f.win)
+  await net.ready
+  f.push('board.sources.changed', {})
+  assert.equal(f.win.location.reloads, 1)
 })
 
 test('the page loads d3 by a relative path and has one inline script, as the server CSP expects', () => {

@@ -7,20 +7,30 @@
 // - the full board page (orca_board/static/index.html, as the html panel and the .orcaboard
 //   editor): board.get / board.stream.*, relayed as the server sent them (src/relay.ts).
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { BoardMessage, BoardSnapshot } from './protocol'
-import { callerId, DEFAULT_BASE_URL, Relay, RelayError, safeBaseUrl } from './relay.ts'
+import type { BoardMessage, BoardOverview, BoardSnapshot, BoardSourceView } from './protocol'
+import { callerId, DEFAULT_BASE_URL, parseSources, Relay, RelayError, unreachable, type BoardSource, type Target } from './relay.ts'
 
-export { DEFAULT_BASE_URL, safeBaseUrl }
-/** Storage key that overrides the server address, e.g. http://127.0.0.1:8519 for dev/mock_api.py. */
-export const BASE_URL_KEY = 'baseUrl'
+export { DEFAULT_BASE_URL }
+/** The setting that lists the board servers ("Board sources"): one `label = address` per line. */
+export const SOURCES_KEY = 'sources'
 const MESSAGES = 12
 const DEBOUNCE_MS = 400
-const RETRY_MS = [1000, 2000, 5000, 10000]
+const RETRY_MS = [1000, 2000, 5000, 10000, 30000]
+/** A run picked in the compact panel: `<source id>~<run id>`; "active" means each source's newest run. */
+export const RUN_SEP = '~'
 
 type Json = Record<string, any>
 
-async function baseUrl(orca: OrcaWorkerApi): Promise<string> {
-  return safeBaseUrl(await orca.storage.get(BASE_URL_KEY))
+/** The sources from the "Board sources" setting (its default when unset). */
+export async function readSources(orca: OrcaWorkerApi): Promise<BoardSource[]> {
+  const settings = (orca as unknown as { settings?: { get(key: string): Promise<unknown> } }).settings
+  let value: unknown
+  try {
+    value = settings ? await settings.get(SOURCES_KEY) : undefined
+  } catch {
+    value = undefined
+  }
+  return parseSources(value)
 }
 
 function refLabel(ref: Json | undefined, fallback: string): string {
@@ -86,16 +96,36 @@ export function toSnapshot(base: string, data: Json): BoardSnapshot {
   }
 }
 
-export async function fetchSnapshot(base: string, runId: string): Promise<BoardSnapshot> {
+export async function fetchSnapshot(where: Target, runId: string): Promise<BoardSnapshot> {
+  const base = where.address
   const url = `${base}/api/snapshot?run=${encodeURIComponent(runId || 'active')}&messages=${MESSAGES}`
   try {
-    const res = await fetch(url, { headers: { accept: 'application/json' } })
-    if (res.status === 404) return { ok: false, baseUrl: base, error: `unknown run ${runId}` }
-    if (!res.ok) return { ok: false, baseUrl: base, error: `board server answered ${res.status}` }
+    const res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
+    if (res.status === 404) return { ok: false, baseUrl: base, error: `unknown run ${runId} at ${base}` }
+    if (!res.ok) return { ok: false, baseUrl: base, error: `${base} answered ${res.status}; ${where.fix}` }
     return toSnapshot(base, (await res.json()) as Json)
   } catch (err) {
-    return { ok: false, baseUrl: base, error: `board server not reachable at ${base} (${(err as Error).message})` }
+    return { ok: false, baseUrl: base, error: unreachable(where, (err as Error).message) }
   }
+}
+
+/** Splits a compact-panel run choice into its source id and run id. */
+export function splitRun(choice: string): { source: string | null; run: string } {
+  const i = choice.indexOf(RUN_SEP)
+  return i > 0 ? { source: choice.slice(0, i), run: choice.slice(i + 1) } : { source: null, run: 'active' }
+}
+
+/** One snapshot per source for the compact panel; a source that fails only marks itself. */
+export async function fetchOverview(sources: BoardSource[], choice: string): Promise<BoardOverview> {
+  const picked = splitRun(choice || 'active')
+  const views = await Promise.all(sources.map(async (source): Promise<BoardSourceView> => {
+    const view = { id: source.id, label: source.label, address: source.address }
+    if (!source.address) return { ...view, snapshot: { ok: false, baseUrl: '', error: `${source.label}: ${source.error}` } }
+    const run = picked.source === source.id ? picked.run : 'active'
+    const where = { address: source.address, label: source.label, fix: 'change it in Settings → Plugins → Orca Board → Board sources' }
+    return { ...view, snapshot: await fetchSnapshot(where, run) }
+  }))
+  return { sources: views }
 }
 
 /** Splits an SSE byte stream into event names; data is not needed, a change means re-read. */
@@ -124,12 +154,14 @@ class Watcher {
   private retry: ReturnType<typeof setTimeout> | null = null
   run = ''
   private orca: OrcaWorkerApi
+  private source: BoardSource
 
-  constructor(orca: OrcaWorkerApi) {
+  constructor(orca: OrcaWorkerApi, source: BoardSource) {
     this.orca = orca
+    this.source = source
   }
 
-  async watch(run: string): Promise<void> {
+  watch(run: string): void {
     if (this.abort && this.run === run) return
     this.stop()
     this.run = run
@@ -139,12 +171,12 @@ class Watcher {
   private async connect(attempt: number): Promise<void> {
     const abort = new AbortController()
     this.abort = abort
-    const base = await baseUrl(this.orca)
-    const url = `${base}/api/events?run=${encodeURIComponent(this.run === 'active' ? 'all' : this.run)}`
+    const url = `${this.source.address}/api/events?run=${encodeURIComponent(this.run === 'active' ? 'all' : this.run)}`
+    const source = this.source.id
     try {
       const res = await fetch(url, { headers: { accept: 'text/event-stream' }, signal: abort.signal })
       if (!res.ok || !res.body) throw new Error(`events answered ${res.status}`)
-      this.orca.panels.post('board.stream', { connected: true, error: null })
+      this.orca.panels.post('board.stream', { source, connected: true, error: null })
       attempt = 0
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
@@ -160,7 +192,7 @@ class Watcher {
       throw new Error('event stream ended')
     } catch (err) {
       if (abort.signal.aborted || this.abort !== abort) return
-      this.orca.panels.post('board.stream', { connected: false, error: (err as Error).message })
+      this.orca.panels.post('board.stream', { source, connected: false, error: (err as Error).message })
       const wait = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]
       this.retry = setTimeout(() => void this.connect(attempt + 1), wait)
     }
@@ -170,7 +202,7 @@ class Watcher {
     if (this.timer) return
     this.timer = setTimeout(() => {
       this.timer = null
-      this.orca.panels.post('board.changed', { run: this.run })
+      this.orca.panels.post('board.changed', { source: this.source.id, run: this.run })
     }, DEBOUNCE_MS)
   }
 
@@ -183,7 +215,36 @@ class Watcher {
   }
 }
 
-let watcher: Watcher | null = null
+/** The compact panel's event watchers, one per source, so one unreachable source never stops the others. */
+class Watchers {
+  private byId = new Map<string, Watcher>()
+  choice = 'active'
+  private orca: OrcaWorkerApi
+  constructor(orca: OrcaWorkerApi) {
+    this.orca = orca
+  }
+
+  async watch(choice: string): Promise<void> {
+    this.choice = choice || 'active'
+    const picked = splitRun(this.choice)
+    const sources = (await readSources(this.orca)).filter((s) => s.address)
+    const keep = new Set(sources.map((s) => `${s.id}|${s.address}`))
+    for (const [key, w] of this.byId) if (!keep.has(key)) (w.stop(), this.byId.delete(key))
+    for (const source of sources) {
+      const key = `${source.id}|${source.address}`
+      let w = this.byId.get(key)
+      if (!w) this.byId.set(key, (w = new Watcher(this.orca, source)))
+      w.watch(picked.source === source.id ? picked.run : 'active')
+    }
+  }
+
+  stop(): void {
+    for (const w of this.byId.values()) w.stop()
+    this.byId.clear()
+  }
+}
+
+let watchers: Watchers | null = null
 let relay: Relay | null = null
 
 /** Runs a relay call, passing its RelayError code (invalid_params) through to the frame. */
@@ -197,33 +258,41 @@ async function guarded<T>(fn: () => T | Promise<T>): Promise<T> {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  watcher = new Watcher(orca)
-  const w = watcher
-  orca.panels.handle('board.snapshot', async ({ run }) => fetchSnapshot(await baseUrl(orca), run))
+  const w = (watchers = new Watchers(orca))
+  orca.panels.handle('board.snapshot', async ({ run }) => fetchOverview(await readSources(orca), run))
   orca.panels.handle('board.watch', async ({ run }) => {
     await w.watch(run || 'active')
-    return { watching: w.run }
+    return { watching: w.choice }
   })
 
-  const r = new Relay({
-    baseUrl: () => baseUrl(orca),
+  const r = (relay = new Relay({
+    sources: () => readSources(orca),
     post: (event, payload, target) => {
       const post = orca.panels.post as (e: string, p: unknown, o?: { panel: string }) => void
       if (target) post(event, payload, { panel: target })
       else post(event, payload)
     }
-  })
-  relay = r
+  }))
+  orca.panels.handle('board.sources', () => guarded(() => r.list()))
   orca.panels.handle('board.get', (input) => guarded(() => r.get(input)))
   orca.panels.handle('board.get.chunk', (input) => guarded(() => r.chunk(input)))
   orca.panels.handle('board.stream.open', (input, ctx) => guarded(() => r.open(input, callerId(ctx))))
   orca.panels.handle('board.stream.keep', (input) => guarded(() => r.keep(input)))
   orca.panels.handle('board.stream.close', (input) => guarded(() => r.close(input)))
+
+  // A changed "Board sources" setting: re-follow the sources and tell every view to start over.
+  const settings = (orca as unknown as { settings?: { onDidChange?(fn: (e: { key?: string }) => void): unknown } }).settings
+  settings?.onDidChange?.((e) => {
+    if (e && e.key && e.key !== SOURCES_KEY) return
+    r.failAll('the Board sources setting changed')
+    void w.watch(w.choice)
+    orca.panels.post('board.sources.changed', {})
+  })
 }
 
 export function deactivate(): void {
-  watcher?.stop()
-  watcher = null
+  watchers?.stop()
+  watchers = null
   relay?.stop()
   relay = null
 }

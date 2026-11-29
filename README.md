@@ -79,7 +79,8 @@ The board is one page with two ways in:
 - **Orca desktop app**: install the plugin from **Settings → Plugins → Install plugin → Git URL** with
   `https://github.com/ClemenceChee/orca-board#main`. It adds the board as a right-sidebar panel, a compact panel,
   and an editor for `.orcaboard` files (create `board.orcaboard` in any workspace and open it to get the board as a
-  tab). The board server must be running; with workspaces on an SSH host, forward its port to the desktop. See the
+  tab). Its **Board sources** setting lists the board servers to show, for example this desktop's and a remote
+  host's on your VPN; each must be running. See the
   [Orca plugin guide](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/orca-panel.md) (experimental).
 - **Orca headless** (`orca serve` only, no desktop app): open the board in a system browser, through an SSH tunnel,
   a private VPN or a proxy with `--allow-host`: see [remote access](https://github.com/ClemenceChee/orca-board/blob/main/docs/guides/remote-access.md).

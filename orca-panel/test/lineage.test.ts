@@ -1,8 +1,9 @@
 // Plain Node tests for the parts that need no Orca runtime: node --test test/
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { collectKeys, lineage, statusTone } from '../src/lineage.ts'
-import { safeBaseUrl, sseEventNames, toSnapshot } from '../src/worker.ts'
+import { collectKeys, lineage, sourceTree, statusTone } from '../src/lineage.ts'
+import { fetchOverview, readSources, splitRun, sseEventNames, toSnapshot } from '../src/worker.ts'
+import { parseSources } from '../src/relay.ts'
 
 const raw = {
   generated_at: 't',
@@ -58,9 +59,48 @@ test('sseEventNames splits blocks, skips pings and keeps the partial tail', () =
   assert.equal(rest, 'event: mess')
 })
 
-test('safeBaseUrl only allows loopback http', () => {
-  assert.equal(safeBaseUrl('http://127.0.0.1:8519/'), 'http://127.0.0.1:8519')
-  assert.equal(safeBaseUrl('http://example.com:8510'), 'http://127.0.0.1:8510')
-  assert.equal(safeBaseUrl('file:///etc/passwd'), 'http://127.0.0.1:8510')
-  assert.equal(safeBaseUrl(undefined), 'http://127.0.0.1:8510')
+test('the worker reads its sources from the "Board sources" setting', async () => {
+  const asked: string[] = []
+  const orca = (value: unknown) => ({ settings: { get: async (key: string) => (asked.push(key), value) } }) as any
+  assert.deepEqual((await readSources(orca('Desktop = http://127.0.0.1:8519\nRemote = https://board.example.ts.net'))).map((s) => s.address),
+    ['http://127.0.0.1:8519', 'https://board.example.ts.net'])
+  assert.deepEqual(asked, ['sources'])
+  assert.deepEqual((await readSources(orca(undefined))).map((s) => [s.label, s.address]), [['This desktop', 'http://127.0.0.1:8510']])
+  const refused = await readSources(orca('Remote = http://10.0.0.5:8510'))
+  assert.equal(refused[0].address, null)
+  assert.match(refused[0].error!, /Board sources/)
+  assert.deepEqual((await readSources({} as any)).map((s) => s.address), ['http://127.0.0.1:8510'], 'no settings API: the default')
+  assert.deepEqual(splitRun('s2~run_x'), { source: 's2', run: 'run_x' })
+  assert.deepEqual(splitRun('active'), { source: null, run: 'active' })
+})
+
+test('the compact overview fetches each source on its own; a failing source only marks itself', async () => {
+  const realFetch = globalThis.fetch
+  const seen: string[] = []
+  globalThis.fetch = (async (url: string) => {
+    seen.push(String(url))
+    if (String(url).startsWith('https://down.example.ts.net')) throw new TypeError('fetch failed')
+    return new Response(JSON.stringify(raw), { status: 200 })
+  }) as typeof fetch
+  try {
+    const sources = parseSources('Desktop = http://127.0.0.1:8519\nRemote = https://down.example.ts.net\nBad = http://10.0.0.5')
+    const o = await fetchOverview(sources, 's1~run_a')
+    assert.deepEqual(o.sources.map((s) => [s.label, s.snapshot.ok]), [['Desktop', true], ['Remote', false], ['Bad', false]])
+    assert.equal(seen[0], 'http://127.0.0.1:8519/api/snapshot?run=run_a&messages=12')
+    assert.equal(seen[1], 'https://down.example.ts.net/api/snapshot?run=active&messages=12')
+    assert.equal(seen.length, 2, 'a refused address is never fetched')
+    const remote = o.sources[1].snapshot
+    if (remote.ok) throw new Error('expected an error')
+    assert.match(remote.error, /not reachable at https:\/\/down\.example\.ts\.net.*Settings → Plugins → Orca Board → Board sources/)
+    // one tree item per source, keys kept apart, the failing source labelled unreachable with its address
+    const tree = sourceTree(o.sources, { s1: true })
+    assert.deepEqual(tree.map((t) => [t.key, t.label, t.description?.split(' · ')[0]]), [
+      ['source:s1', 'Desktop', 'live'], ['source:s2', 'Remote', 'unreachable'], ['source:s3', 'Bad', 'unreachable']
+    ])
+    assert.match(tree[1].description!, /https:\/\/down\.example\.ts\.net/)
+    assert.equal(tree[0].children![0].key, 's1/run:run_a')
+    assert.ok(collectKeys(tree).includes('s1/task:t1'))
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })

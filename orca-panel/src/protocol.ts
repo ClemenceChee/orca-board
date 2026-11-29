@@ -64,22 +64,46 @@ export type BoardSnapshot =
     }
   | { ok: false; baseUrl: string; error: string }
 
+/** One board server from the "Board sources" setting, with what it answered (or why it did not). */
+export interface BoardSourceView {
+  id: string
+  label: string
+  /** null when the setting's entry was refused; the snapshot's error says why. */
+  address: string | null
+  snapshot: BoardSnapshot
+}
+
+/** The compact panel's data: every source, each on its own, so one failure never hides the others. */
+export interface BoardOverview {
+  sources: BoardSourceView[]
+}
+
+/** A source as the full board lists it (`board.sources`). */
+export interface BoardSourceInfo {
+  id: string
+  label: string
+  address: string | null
+  error?: string
+}
+
 declare module 'orca' {
   interface PluginRequests {
-    /** One run's board from GET /api/snapshot. `run` is a run id or "active". */
-    'board.snapshot': { input: { run: string }; output: BoardSnapshot }
-    /** Follows GET /api/events for `run` and posts board.changed when something moves. */
+    /** Every source's board from GET /api/snapshot. `run` is "<source id>~<run id>" or "active". */
+    'board.snapshot': { input: { run: string }; output: BoardOverview }
+    /** Follows GET /api/events on every source and posts board.changed when something moves. */
     'board.watch': { input: { run: string }; output: { watching: string } }
     /** Full board: one GET of an allowlisted endpoint (src/relay.ts), relayed as the server sent it. */
+    /** The sources from the "Board sources" setting, refused entries included with their error. */
+    'board.sources': { input: Record<string, never> | undefined; output: { sources: BoardSourceInfo[] } }
     'board.get': {
-      input: { path: string; query?: Record<string, string>; baseUrl?: string }
+      input: { path: string; query?: Record<string, string>; source?: string; baseUrl?: string }
       output: { status: number; text: string; more?: { id: string; chunks: number }; error?: string }
     }
     /** Full board: chunk `index` (1-based after the first) of a long board.get answer. */
     'board.get.chunk': { input: { id: string; index: number }; output: { text: string } }
     /** Full board: follow GET /api/events; events arrive as board.sse for this stream id. */
     'board.stream.open': {
-      input: { stream: string; run?: string; since?: string; baseUrl?: string }
+      input: { stream: string; run?: string; since?: string; source?: string; baseUrl?: string }
       output: { stream: string }
     }
     'board.stream.keep': { input: { stream: string }; output: { alive: boolean } }
@@ -87,9 +111,11 @@ declare module 'orca' {
   }
   interface PluginPanelEvents {
     /** Posted (debounced) after the event stream reports a change for the watched run. */
-    'board.changed': { run: string }
-    /** Posted when the event stream drops or comes back. */
-    'board.stream': { connected: boolean; error: string | null }
+    'board.changed': { source: string; run: string }
+    /** Posted when a source's event stream drops or comes back. */
+    'board.stream': { source: string; connected: boolean; error: string | null }
+    /** The "Board sources" setting changed: views start over. */
+    'board.sources.changed': Record<string, never>
     /** Full board: a batch of SSE events for one stream; `error` set means the stream ended. */
     'board.sse': { stream: string; events: { event: string; data: string }[]; error?: string }
   }

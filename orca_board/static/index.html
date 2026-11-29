@@ -93,6 +93,15 @@ header {
 .run-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 3px 0 0 15px; color: var(--muted); font-size: 11px; align-items: center; }
 .run-meta code { font-family: var(--mono); font-size: 11px; }
 .cnt { display: inline-flex; align-items: center; gap: 3px; }
+/* board sources (inside Orca only): a heading per source with its status, then its runs */
+#runs .src-h { display: flex; align-items: center; gap: 6px; padding: 8px 8px 3px; font-size: 11px; color: var(--muted); }
+#runs .src-h i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--s-pending); }
+#runs .src-h.live i { background: var(--s-completed); }
+#runs .src-h.reconnecting i { background: var(--m-amber); }
+#runs .src-h.unreachable i { background: var(--s-failed); }
+#runs .src-label { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#runs .src-state { margin-left: auto; white-space: nowrap; }
+#runs .src-err { padding: 0 8px 6px 22px; font-size: 11px; color: var(--s-failed); word-break: break-word; }
 .cnt::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--c, var(--s-other)); }
 
 /* stage */
@@ -247,6 +256,8 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
   :root.orca-frame .rail-h { display: none; }
   :root.orca-frame #runs { display: flex; gap: 4px; padding: 4px 6px; }
   :root.orca-frame #runs li { flex: 0 0 min(220px, 70%); }
+  :root.orca-frame #runs li.src-h { flex: 0 0 auto; max-width: 70%; }
+  :root.orca-frame #runs li.src-err { flex: 0 0 min(260px, 80%); }
   :root.orca-frame #runs button { margin: 0; }
   :root.orca-frame #stats { left: 52px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 124px; overflow-x: auto; }
   :root.orca-frame #legend { display: none; }
@@ -355,88 +366,215 @@ const taskTitle = (t) => t ? (t.title || t.display_name || t.id) : '';
 
 // ------------------------------------------------------------ transport
 // orca-adapter:begin
-// In a browser the board reads its own server with fetch and EventSource, unchanged. Inside Orca
-// (the plugin's sidebar panel or .orcaboard tab) the page runs in a plugin frame that has no
-// network; window.orca is defined there, and the same calls go through the plugin's own worker
-// (orca-panel/src/relay.ts), which reads the board server on loopback. Only the transport differs.
+// In a browser the board reads its own server with fetch and EventSource, unchanged, and shows no
+// source UI. Inside Orca (the plugin's sidebar panel or .orcaboard tab) the page runs in a plugin
+// frame that has no network; window.orca is defined there, and the same calls go through the
+// plugin's own worker (orca-panel/src/relay.ts). There the board can read several board servers at
+// once (the plugin's "Board sources" setting): run ids become "<source id>~<run id>", the run rail
+// groups runs by source with a status dot, and a run is drawn, followed and replayed from its own
+// source. One unreachable source shows as such and keeps being retried; the others carry on.
 function boardTransport(win) {
   const orca = win.orca;
   const plugin = orca && typeof orca === 'object' ? orca.plugin : null;
   if (!plugin || typeof plugin.request !== 'function' || typeof plugin.on !== 'function') {
-    return { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '' };
+    return { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {} };
   }
-  // Follow Orca's theme only when Orca has put its frame variables on the page.
+  // The sidebar layout applies in any Orca frame; colours follow Orca only when Orca put its variables on the page.
   try {
     const root = win.document.documentElement;
     root.classList.add('orca-frame');
     if (win.getComputedStyle(root).getPropertyValue('--orca-background').trim()) root.classList.add('in-orca');
   } catch (e) { /* keep the board's own colours */ }
-  // An .orcaboard file may set {"run": "<run id>|active", "baseUrl": "http://127.0.0.1:<port>"}.
-  const cfg = { run: null, baseUrl: null };
-  let lastError = '';
+
+  const SEP = '~', POLL_MS = 20000, RETRY_MS = [5000, 10000, 20000, 30000];
+  // An .orcaboard file may set {"run": "<run id>|active", "source": "<label>", "baseUrl": "<address>"}.
+  const cfg = { run: null, source: null, baseUrl: null };
+  const sources = [];
+  const listeners = [];
+  let lastError = '', current = null;
+  const notify = () => { for (const fn of listeners) { try { fn(); } catch (e) { console.warn(e); } } };
+  const setStatus = (src, status, detail) => {
+    if (src.status === status && src.detail === (detail || '')) return;
+    src.status = status; src.detail = detail || ''; notify();
+  };
+  const byId = (id) => sources.find((s) => s.id === id) || null;
+  const usable = () => sources.filter((s) => s.address);
+  const compose = (src, id) => src.id + SEP + id;
+  const decompose = (value) => {
+    const s = value == null ? '' : String(value);
+    const i = s.indexOf(SEP);
+    const src = i > 0 ? byId(s.slice(0, i)) : null;
+    return src ? { src, id: s.slice(i + 1) } : null;
+  };
+  const tagRun = (src, r) => (r && typeof r === 'object' && r.id != null
+    ? Object.assign({}, r, { id: compose(src, r.id), raw_id: r.id, source_id: src.id, source_label: src.label }) : r);
+  const tagRow = (src, o) => { if (o && typeof o === 'object' && o.run_id != null) o.run_id = compose(src, o.run_id); return o; };
   const split = (input) => {
     const u = new URL(String(input), 'http://board.invalid');
     const query = {};
     u.searchParams.forEach((v, k) => { query[k] = v; });
     return { path: u.pathname, query };
   };
-  const withBase = (o) => { if (cfg.baseUrl) o.baseUrl = cfg.baseUrl; return o; };
-  async function relayFetch(input) {
-    const { path, query } = split(input);
+  const target = (src) => (src.pinned ? { baseUrl: src.address } : { source: src.id });
+  const resp = (status, text) => ({ ok: status >= 200 && status < 300, status, text: async () => text, json: async () => JSON.parse(text) });
+
+  function schedule(src, ms) {
+    win.clearTimeout(src.timer);
+    src.timer = win.setTimeout(() => poll(src), ms != null ? ms : RETRY_MS[Math.min(Math.max(src.fails - 1, 0), RETRY_MS.length - 1)]);
+  }
+  function markUp(src) { src.fails = 0; setStatus(src, 'live'); schedule(src, POLL_MS); }
+  function markDown(src, msg) { lastError = msg; src.fails++; setStatus(src, 'unreachable', msg); schedule(src); }
+  function updateRuns(src, runs, inject) {
+    src.runs = new Map(asArray(runs).map((r) => [String(r.id), tagRun(src, r)]));
+    if (inject && current && !current.closed && current.src !== src) for (const r of src.runs.values()) current.inject('run', r);
+  }
+  async function get(src, path, query) {
     let a;
-    try { a = await plugin.request('board.get', withBase({ path, query })); }
-    catch (e) { lastError = (e && e.message) || String(e); throw e; }
-    if (!a || !a.status) { lastError = (a && a.error) || 'board server not reachable'; throw new TypeError(lastError); }
+    try { a = await plugin.request('board.get', Object.assign({ path, query }, target(src))); }
+    catch (e) { markDown(src, (e && e.message) || String(e)); throw e; }
+    if (!a || !a.status) { const msg = (a && a.error) || 'board server not reachable'; markDown(src, msg); throw new TypeError(msg); }
     let text = a.text;
     if (a.more) {
       for (let i = 1; i < a.more.chunks; i++) text += (await plugin.request('board.get.chunk', { id: a.more.id, index: i })).text;
     }
-    lastError = '';
-    return { ok: a.status >= 200 && a.status < 300, status: a.status, text: async () => text, json: async () => JSON.parse(text) };
+    if (a.status >= 500) markDown(src, src.label + ' (' + src.address + ') answered ' + a.status);
+    return { status: a.status, text };
+  }
+  // Keeps every source's run list and status current; a source with an open stream is kept current by it.
+  async function poll(src) {
+    if (!src.address) return;
+    if (current && !current.closed && current.src === src) { schedule(src, POLL_MS); return; }
+    if (src.status === 'unreachable') setStatus(src, 'reconnecting', src.detail);
+    try {
+      const r = await get(src, '/api/snapshot', { run: 'active', messages: '0' });
+      if (r.status !== 200) { if (r.status < 500) markDown(src, src.address + ' answered ' + r.status); return; }
+      updateRuns(src, JSON.parse(r.text).runs, true);
+      markUp(src);
+    } catch (e) { /* get() marked the source and scheduled the retry */ }
+  }
+  function merge(src, j) {
+    if (j.run) j.run = tagRun(src, j.run);
+    for (const key of ['tasks', 'dispatches', 'gates', 'messages']) for (const o of asArray(j[key])) tagRow(src, o);
+    j.runs = [].concat(...sources.map((s) => [...s.runs.values()]));
+    return j;
+  }
+  async function snapshotFrom(src, run, messages) {
+    let r;
+    try { r = await get(src, '/api/snapshot', { run, messages }); } catch (e) { return null; }
+    if (r.status !== 200) return { status: r.status, text: r.text };
+    const j = JSON.parse(r.text);
+    updateRuns(src, j.runs, false);
+    markUp(src);
+    return { status: 200, src, j };
+  }
+  async function snapshot(query) {
+    const want = decompose(query.run);
+    const messages = query.messages;
+    if (want) {
+      const r = await snapshotFrom(want.src, want.id, messages);
+      if (!r) throw new TypeError(lastError);
+      return r.status === 200 ? resp(200, JSON.stringify(merge(r.src, r.j))) : resp(r.status, r.text);
+    }
+    // "active", or a plain run id from an .orcaboard file: ask every source, keep the newest activity.
+    const run = query.run && query.run !== 'active' ? String(query.run) : 'active';
+    const found = (await Promise.all(usable().map((src) => snapshotFrom(src, run, messages)))).filter((r) => r && r.status === 200);
+    if (!found.length) {
+      if (run !== 'active' && usable().some((s) => s.status !== 'unreachable')) return resp(404, '{"error": "unknown run"}');
+      throw new TypeError(lastError || 'no board source is reachable');
+    }
+    const act = (r) => String((r.j.run && r.j.run.last_activity) || '');
+    found.sort((a, b) => (act(a) < act(b) ? 1 : act(a) > act(b) ? -1 : 0));
+    return resp(200, JSON.stringify(merge(found[0].src, found[0].j)));
+  }
+  async function history(query) {
+    const want = decompose(query.run);
+    if (!want) throw new TypeError('unknown run');
+    const r = await get(want.src, '/api/history', { run: want.id });
+    if (r.status !== 200) return resp(r.status, r.text);
+    const j = JSON.parse(r.text);
+    if (j.run) j.run = tagRun(want.src, j.run);
+    for (const e of asArray(j.events)) tagRow(want.src, e.data);
+    return resp(200, JSON.stringify(j));
+  }
+  async function health() {
+    const got = (await Promise.all(usable().map((src) => get(src, '/api/health', {}).then((r) => (r.status === 200 ? JSON.parse(r.text) : null), () => null)))).filter(Boolean);
+    if (!got.length) throw new TypeError(lastError || 'no board source is reachable');
+    const missing = [...new Set([].concat(...got.map((h) => asArray(h.missing))))];
+    return resp(200, JSON.stringify({ ok: true, schema_ok: got.every((h) => h.schema_ok !== false), missing }));
+  }
+  async function relayFetch(input) {
+    const { path, query } = split(input);
+    if (path === '/api/snapshot') return snapshot(query);
+    if (path === '/api/history') return history(query);
+    if (path === '/api/health') return health();
+    throw new TypeError('not a board API path: ' + path);
   }
   let streams = 0;
   class RelayEventSource {
     constructor(input) {
       const { query } = split(input);
+      const want = decompose(query.run);
+      this.src = want ? want.src : usable()[0] || null;
       this.id = 'es' + Date.now().toString(36) + (++streams) + Math.random().toString(36).slice(2, 8);
       this.listeners = new Map();
       this.onerror = null;
       this.closed = false;
       this.keepTimer = null;
+      current = this;
       this.sub = plugin.on('board.sse', (p) => this.push(p));
-      const open = withBase({ stream: this.id });
-      if (query.run != null) open.run = query.run;
+      if (!this.src) { win.setTimeout(() => this.fail('no board source'), 0); return; }
+      const open = Object.assign({ stream: this.id }, target(this.src));
+      if (query.run != null) open.run = want ? want.id : query.run;
       if (query.since != null) open.since = query.since;
       plugin.request('board.stream.open', open).then(() => {
         if (this.closed) return;
         this.keepTimer = win.setInterval(() => {
           plugin.request('board.stream.keep', { stream: this.id })
-            .then((r) => { if (!r || !r.alive) this.fail(); }, () => this.fail());
+            .then((r) => { if (!r || !r.alive) this.fail('the stream ended'); }, () => this.fail('the stream ended'));
         }, 15000);
-      }, (e) => { lastError = (e && e.message) || String(e); this.fail(); });
+      }, (e) => this.fail((e && e.message) || String(e)));
     }
     addEventListener(name, fn) {
       if (!this.listeners.has(name)) this.listeners.set(name, []);
       this.listeners.get(name).push(fn);
     }
+    emit(name, data) {
+      for (const fn of this.listeners.get(name) || []) {
+        if (this.closed) return;
+        fn({ type: name, data });
+      }
+    }
+    inject(name, obj) { if (!this.closed) this.emit(name, JSON.stringify(obj)); }
     push(p) {
       if (this.closed || !p || p.stream !== this.id) return;
+      const src = this.src;
       for (const ev of asArray(p.events)) {
-        for (const fn of this.listeners.get(ev.event) || []) {
-          if (this.closed) return;
-          fn({ type: ev.event, data: ev.data });
+        let data = ev.data;
+        if (ev.event === 'hello') markUp(src);
+        if (ev.event === 'run' || ev.event === 'task' || ev.event === 'dispatch' || ev.event === 'gate' || ev.event === 'message') {
+          try {
+            let o = JSON.parse(ev.data);
+            if (ev.event === 'run') { o = tagRun(src, o); src.runs.set(String(o.id), o); } else tagRow(src, o);
+            data = JSON.stringify(o);
+          } catch (e) { /* the page reports a bad payload itself */ }
         }
+        this.emit(ev.event, data);
+        if (this.closed) return;
       }
-      if (p.error) { lastError = String(p.error); this.fail(); }
+      if (p.error) this.fail(String(p.error));
     }
     stop() {
       this.closed = true;
+      if (current === this) current = null;
       win.clearInterval(this.keepTimer);
       if (this.sub && typeof this.sub.dispose === 'function') this.sub.dispose();
     }
-    fail() {
+    fail(msg) {
       if (this.closed) return;
+      lastError = msg;
+      const src = this.src;
       this.stop();
+      if (src) setStatus(src, 'reconnecting', msg);
       if (typeof this.onerror === 'function') this.onerror({ type: 'error' });
     }
     close() {
@@ -445,27 +583,57 @@ function boardTransport(win) {
       plugin.request('board.stream.close', { stream: this.id }).catch(() => {});
     }
   }
-  let ready = null;
+  const readFile = (d) => {
+    const text = d && d.content && d.content.kind === 'text' ? String(d.content.text || '') : '';
+    let j = {};
+    if (text.trim()) {
+      try { j = JSON.parse(text); } catch (e) { console.warn('Orca Board: this .orcaboard file is not JSON; using the defaults'); }
+    }
+    if (!j || typeof j !== 'object' || Array.isArray(j)) j = {};
+    const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    return { run: str(j.run), source: str(j.source), baseUrl: str(j.baseUrl) };
+  };
   const doc = orca.document;
-  if (doc && typeof doc.get === 'function') {
-    const read = (d) => {
-      const text = d && d.content && d.content.kind === 'text' ? String(d.content.text || '') : '';
-      let j = {};
-      if (text.trim()) {
-        try { j = JSON.parse(text); } catch (e) { console.warn('Orca Board: this .orcaboard file is not JSON; using the defaults'); }
+  const ready = (async () => {
+    if (doc && typeof doc.get === 'function') {
+      try {
+        Object.assign(cfg, readFile(await doc.get()));
+        const key = JSON.stringify(cfg);
+        // Editing the file (run, source or baseUrl) restarts the board with the new settings.
+        if (typeof doc.onDidChange === 'function') doc.onDidChange((nd) => { if (JSON.stringify(readFile(nd)) !== key) win.location.reload(); });
+      } catch (e) { console.warn('Orca Board: cannot read the .orcaboard file; using the defaults', e); }
+    }
+    let list = [];
+    if (cfg.baseUrl) {
+      let label = cfg.baseUrl;
+      try { label = new URL(cfg.baseUrl).host; } catch (e) { /* the worker refuses it with the reason */ }
+      list = [{ id: 'file', label, address: cfg.baseUrl, pinned: true }];
+    } else {
+      try { list = asArray((await plugin.request('board.sources', {})).sources); }
+      catch (e) { lastError = (e && e.message) || String(e); }
+      if (cfg.source) {
+        const want = cfg.source.toLowerCase();
+        const hit = list.filter((s) => String(s.label).toLowerCase() === want || s.id === cfg.source);
+        list = hit.length ? hit : [{ id: 'missing', label: cfg.source, address: null,
+          error: 'no board source named "' + cfg.source + '" in Settings → Plugins → Orca Board → Board sources' }];
       }
-      if (!j || typeof j !== 'object' || Array.isArray(j)) j = {};
-      return { run: typeof j.run === 'string' && j.run ? j.run : null, baseUrl: typeof j.baseUrl === 'string' && j.baseUrl ? j.baseUrl : null };
-    };
-    ready = doc.get().then((d) => {
-      Object.assign(cfg, read(d));
-      const key = JSON.stringify(cfg);
-      // Editing the file (run or baseUrl) restarts the board with the new settings.
-      if (typeof doc.onDidChange === 'function') doc.onDidChange((nd) => { if (JSON.stringify(read(nd)) !== key) win.location.reload(); });
-      return cfg;
-    }, (e) => { console.warn('Orca Board: cannot read the .orcaboard file; using the defaults', e); return cfg; });
-  }
-  return { inOrca: true, fetch: relayFetch, EventSource: RelayEventSource, ready, hint: () => lastError };
+    }
+    for (const s of list) {
+      sources.push({ id: String(s.id), label: String(s.label), address: s.address || null, pinned: !!s.pinned,
+        status: s.address ? 'connecting' : 'unreachable', detail: s.address ? '' : String(s.error || 'address refused'),
+        runs: new Map(), fails: 0, timer: null });
+    }
+    if (!usable().length && !lastError) lastError = sources.length ? sources[0].detail : 'no board sources';
+    // The setting changed: start over with the new list.
+    plugin.on('board.sources.changed', () => win.location.reload());
+    notify();
+    return cfg;
+  })();
+  return {
+    inOrca: true, fetch: relayFetch, EventSource: RelayEventSource, ready, hint: () => lastError,
+    sources: () => sources.map((s) => ({ id: s.id, label: s.label, address: s.address, status: s.status, detail: s.detail })),
+    onSources: (fn) => { listeners.push(fn); },
+  };
 }
 // orca-adapter:end
 const net = boardTransport(window);
@@ -500,7 +668,7 @@ function renderHeader() {
   h.replaceChildren();
   if (!S.run) return;
   h.append(el('b', null, S.run.objective || '(no objective)'), document.createTextNode('  ·  '),
-    el('code', null, S.run.id));
+    el('code', null, S.run.raw_id || S.run.id));
 }
 async function checkHealth() {
   try {
@@ -520,33 +688,46 @@ function renderRail() {
   const ul = $('#runs');
   const runs = [...S.runs.values()].sort((a, b) => cmpT(b.created_at, a.created_at) || cmp(b.id, a.id));
   const curId = S.run ? S.run.id : null;
-  ul.replaceChildren(...runs.map((r) => {
-    const li = el('li');
-    const b = el('button');
-    if (r.id === curId) b.classList.add('cur');
-    b.title = r.id;
-    const top = el('div', 'run-top');
-    const dot = el('span', 'dot');
-    if ((r.active_workers || 0) > 0) { dot.classList.add('active'); dot.title = r.active_workers + ' active worker(s)'; }
-    else if ((r.pending_gates || 0) > 0) { dot.classList.add('gate'); dot.title = r.pending_gates + ' pending gate(s)'; }
-    top.append(dot, el('span', 'run-obj', r.objective || '(no objective)'));
-    const meta = el('div', 'run-meta');
-    meta.append(el('code', null, '…' + shortId(r.id)));
-    const counts = r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
-    const total = Object.values(counts).reduce((a, n) => a + (Number(n) || 0), 0);
-    meta.append(el('span', null, total + (total === 1 ? ' task' : ' tasks')));
-    for (const st of [...TASK_STATUSES, ...Object.keys(counts).filter((k) => !TASK_STATUSES.includes(k))]) {
-      if (!counts[st]) continue;
-      const c = el('span', 'cnt', counts[st]);
-      c.style.setProperty('--c', 'var(--s-' + (TASK_STATUSES.includes(st) ? st : 'other') + ')');
-      c.title = st;
-      meta.append(c);
-    }
-    b.append(top, meta);
-    b.addEventListener('click', () => focusRun(r.id));
-    li.append(b);
-    return li;
-  }));
+  const sources = net.sources ? net.sources() : null;
+  if (!sources) { ul.replaceChildren(...runs.map((r) => railRun(r, curId))); return; }
+  // Inside Orca: runs grouped under their board source, each with its status and address.
+  const items = [];
+  for (const src of sources) {
+    const h = el('li', 'src-h ' + src.status);
+    h.append(el('i'), el('span', 'src-label', src.label), el('span', 'src-state', src.status));
+    h.title = (src.address || 'address refused') + (src.detail ? '\n' + src.detail : '');
+    items.push(h);
+    if (src.status === 'unreachable' && src.detail) items.push(el('li', 'src-err', src.detail));
+    for (const r of runs) if (r.source_id === src.id) items.push(railRun(r, curId));
+  }
+  ul.replaceChildren(...items);
+}
+function railRun(r, curId) {
+  const li = el('li');
+  const b = el('button');
+  if (r.id === curId) b.classList.add('cur');
+  b.title = r.raw_id || r.id;
+  const top = el('div', 'run-top');
+  const dot = el('span', 'dot');
+  if ((r.active_workers || 0) > 0) { dot.classList.add('active'); dot.title = r.active_workers + ' active worker(s)'; }
+  else if ((r.pending_gates || 0) > 0) { dot.classList.add('gate'); dot.title = r.pending_gates + ' pending gate(s)'; }
+  top.append(dot, el('span', 'run-obj', r.objective || '(no objective)'));
+  const meta = el('div', 'run-meta');
+  meta.append(el('code', null, '…' + shortId(r.raw_id || r.id)));
+  const counts = r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
+  const total = Object.values(counts).reduce((a, n) => a + (Number(n) || 0), 0);
+  meta.append(el('span', null, total + (total === 1 ? ' task' : ' tasks')));
+  for (const st of [...TASK_STATUSES, ...Object.keys(counts).filter((k) => !TASK_STATUSES.includes(k))]) {
+    if (!counts[st]) continue;
+    const c = el('span', 'cnt', counts[st]);
+    c.style.setProperty('--c', 'var(--s-' + (TASK_STATUSES.includes(st) ? st : 'other') + ')');
+    c.title = st;
+    meta.append(c);
+  }
+  b.append(top, meta);
+  b.addEventListener('click', () => focusRun(r.id));
+  li.append(b);
+  return li;
 }
 
 // ------------------------------------------------------------ layout
@@ -759,8 +940,8 @@ function render(animate) {
       const r = S.run || {};
       title = 'Coordinator';
       meta = r.objective || '';
-      badge = 'run …' + shortId(r.id) + ' · ' + (r.active_workers || 0) + ' active';
-      tip = 'Coordinator of ' + (r.id || '?') + '\n' + (r.objective || '');
+      badge = 'run …' + shortId(r.raw_id || r.id) + ' · ' + (r.active_workers || 0) + ' active';
+      tip = 'Coordinator of ' + (r.raw_id || r.id || '?') + (r.source_label ? ' (' + r.source_label + ')' : '') + '\n' + (r.objective || '');
     } else {
       const t = d.task, w = d.disp;
       title = taskTitle(t);
@@ -1389,7 +1570,7 @@ function renderPanel(resetScroll) {
     head.append(el('h2', null, 'Coordinator'), close);
     p.append(head);
     const sub = el('div', 'p-sub');
-    sub.append(el('code', null, r.id || ''));
+    sub.append(el('code', null, r.raw_id || r.id || ''));
     p.append(sub);
     section(p, 'Run');
     const counts = r.task_counts && typeof r.task_counts === 'object'
@@ -1475,7 +1656,7 @@ function start() {
   checkHealth();
   focusRun(S.runId).then(() => { if (params.get('replay') === '1') startReplay(); });
 }
-if (net.ready) net.ready.then((cfg) => { if (cfg.run) S.runId = cfg.run; start(); });
+if (net.ready) net.ready.then((cfg) => { if (cfg.run) S.runId = cfg.run; net.onSources(renderRail); renderRail(); start(); });
 else start();
 })();
 </script>
