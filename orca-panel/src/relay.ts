@@ -44,33 +44,99 @@ export class RelayError extends Error {
 
 const refuse = (message: string) => new RelayError('invalid_params', message)
 
-/** The board server is local by contract: loopback http only, returned as its origin. */
-export function loopbackOrigin(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length > 256) return null
-  try {
-    const url = new URL(value)
-    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
-    if (url.protocol === 'http:' && loopback && !url.username && !url.password) return url.origin
-  } catch {
-    // not a URL
-  }
-  return null
-}
-
-/** The stored default: falls back to the default address when unset or not loopback. */
-export function safeBaseUrl(value: unknown): string {
-  return loopbackOrigin(value) ?? DEFAULT_BASE_URL
-}
+const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
+/** Where the person changes the sources, named in every error that is about an address. */
+export const SETTINGS_PATH = 'Settings → Plugins → Orca Board → Board sources'
+export const ADDRESS_RULE = 'use http://127.0.0.1:<port> (or localhost, [::1]) or https://<host name>, with no path'
 
 /**
- * The server a frame asked for: its own loopback `baseUrl` (from an .orcaboard file), else the
- * stored default. A baseUrl that is given but not loopback http is refused, never replaced.
+ * A board address the plugin may use, as its origin, or null. Allowed: loopback http on any port, or
+ * https with a host name (not an IP address) and an optional port. Never a path, query, fragment or
+ * credentials, and nothing else (plain http to another host, file:, ...).
  */
-export function chooseBase(requested: unknown, stored: string): string {
-  if (requested === undefined || requested === null || requested === '') return stored
-  const origin = loopbackOrigin(requested)
-  if (!origin) throw refuse('baseUrl must be a loopback http address such as http://127.0.0.1:8510')
-  return origin
+export function boardOrigin(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const text = value.trim()
+  if (!text || text.length > 256 || /[?#\s]/.test(text)) return null
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return null
+  }
+  if (url.username || url.password || url.pathname !== '/') return null
+  const host = url.hostname
+  if (url.protocol === 'http:') return LOOPBACK.includes(host) ? url.origin : null
+  if (url.protocol !== 'https:') return null
+  const ip = host.startsWith('[') || /^[0-9.]+$/.test(host)
+  if (ip || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(host)) return null
+  return url.origin
+}
+
+/** One board server the plugin reads: from the "Board sources" setting, or pinned by an .orcaboard file. */
+export interface BoardSource {
+  id: string
+  label: string
+  /** The origin to read, or null when the entry was refused (see `error`). */
+  address: string | null
+  error?: string
+}
+
+export const DEFAULT_SOURCES = 'This desktop = http://127.0.0.1:8510'
+export const MAX_SOURCES = 8
+
+/**
+ * Parses the "Board sources" setting: one `label = address` per line (commas also separate entries).
+ * A line without a label is labelled by its host; `#` starts a comment line. Refused addresses stay in
+ * the list with an error, so the views can say what is wrong with which entry.
+ */
+export function parseSources(text: unknown): BoardSource[] {
+  const raw = typeof text === 'string' && text.trim() ? text : DEFAULT_SOURCES
+  const entries = raw.split(/\r?\n|,/).map((e) => e.trim()).filter((e) => e && !e.startsWith('#'))
+  const out: BoardSource[] = []
+  const labels = new Set<string>()
+  for (const entry of entries.slice(0, MAX_SOURCES)) {
+    const eq = entry.indexOf('=')
+    const value = (eq === -1 ? entry : entry.slice(eq + 1)).trim()
+    const address = boardOrigin(value)
+    let label = eq === -1 ? '' : entry.slice(0, eq).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
+    if (!label) label = address ? new URL(address).host : value.slice(0, 40) || 'Board'
+    let unique = label
+    for (let n = 2; labels.has(unique.toLowerCase()); n++) unique = `${label} (${n})`
+    labels.add(unique.toLowerCase())
+    const source: BoardSource = { id: `s${out.length + 1}`, label: unique, address }
+    if (!address) source.error = `address not allowed: "${value.slice(0, 80)}"; ${ADDRESS_RULE}. Change it in ${SETTINGS_PATH}.`
+    out.push(source)
+  }
+  return out.length ? out : parseSources(DEFAULT_SOURCES)
+}
+
+/** Where a request goes: an .orcaboard file's own `baseUrl`, else the named source, else the first one. */
+export interface Target {
+  address: string
+  label: string
+  /** How to change this address, for error text. */
+  fix: string
+}
+
+export function resolveTarget(input: { source?: unknown; baseUrl?: unknown } | undefined, sources: BoardSource[]): Target {
+  const requested = input?.baseUrl
+  if (requested !== undefined && requested !== null && requested !== '') {
+    const address = boardOrigin(requested)
+    if (!address) throw refuse(`baseUrl not allowed: ${String(requested).slice(0, 80)}; ${ADDRESS_RULE}. Change it in this .orcaboard file.`)
+    return { address, label: new URL(address).host, fix: 'change baseUrl in this .orcaboard file' }
+  }
+  const id = input?.source
+  if (id !== undefined && typeof id !== 'string') throw refuse('source must be a source id')
+  const source = id === undefined ? sources[0] : sources.find((s) => s.id === id)
+  if (!source) throw refuse(`unknown source ${String(id).slice(0, 40)}; the Board sources setting changed, reload the view`)
+  if (!source.address) throw refuse(`${source.label}: ${source.error}`)
+  return { address: source.address, label: source.label, fix: `change it in ${SETTINGS_PATH}` }
+}
+
+/** The error text when a source does not answer: the address tried and where to change it. */
+export function unreachable(target: Target, detail: string): string {
+  return `board server not reachable at ${target.address} (${detail}). Check that Orca Board runs there, or ${target.fix}.`
 }
 
 /** Builds the URL for an allowlisted request, or throws invalid_params. */
@@ -138,6 +204,7 @@ type Post = (event: string, payload: unknown, target: string | undefined) => voi
 interface Stream {
   id: string
   target: string | undefined
+  where: Target
   abort: AbortController
   keptAt: number
   queue: SseEvent[]
@@ -147,8 +214,8 @@ interface Stream {
 export interface RelayOptions {
   fetch?: FetchFn
   post: Post
-  /** The stored default server address (already loopback-checked). */
-  baseUrl: () => Promise<string>
+  /** The board sources, as parsed from the "Board sources" setting. */
+  sources: () => Promise<BoardSource[]>
   now?: () => number
 }
 
@@ -163,7 +230,7 @@ export function callerId(ctx: unknown): string | undefined {
 export class Relay {
   private fetch: FetchFn
   private post: Post
-  private base: () => Promise<string>
+  private sources: () => Promise<BoardSource[]>
   private now: () => number
   private chunks = new Map<string, { parts: string[]; expires: number }>()
   readonly streams = new Map<string, Stream>()
@@ -173,18 +240,23 @@ export class Relay {
   constructor(opts: RelayOptions) {
     this.fetch = opts.fetch ?? ((...args) => fetch(...args))
     this.post = opts.post
-    this.base = opts.baseUrl
+    this.sources = opts.sources
     this.now = opts.now ?? Date.now
   }
 
-  async get(input: { path?: unknown; query?: unknown; baseUrl?: unknown } | undefined): Promise<GetAnswer> {
-    const base = chooseBase(input?.baseUrl, await this.base())
-    const url = buildUrl(base, input?.path, input?.query, GET_ENDPOINTS)
+  /** The sources as the views show them: label, address (or the reason it was refused). */
+  async list(): Promise<{ sources: BoardSource[] }> {
+    return { sources: await this.sources() }
+  }
+
+  async get(input: { path?: unknown; query?: unknown; source?: unknown; baseUrl?: unknown } | undefined): Promise<GetAnswer> {
+    const where = resolveTarget(input, await this.sources())
+    const url = buildUrl(where.address, input?.path, input?.query, GET_ENDPOINTS)
     let res: Response
     try {
       res = await this.fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     } catch (err) {
-      return { status: 0, text: '', error: `board server not reachable at ${base} (${(err as Error).message})` }
+      return { status: 0, text: '', error: unreachable(where, (err as Error).message) }
     }
     const text = await res.text()
     if (text.length <= CHUNK_CHARS) return { status: res.status, text }
@@ -213,17 +285,17 @@ export class Relay {
   }
 
   /** Opens (or replaces) stream `stream` for the frame `target`. Returns once it is set up, not connected. */
-  async open(input: { stream?: unknown; run?: unknown; since?: unknown; baseUrl?: unknown } | undefined, target: string | undefined): Promise<{ stream: string }> {
+  async open(input: { stream?: unknown; run?: unknown; since?: unknown; source?: unknown; baseUrl?: unknown } | undefined, target: string | undefined): Promise<{ stream: string }> {
     const id = input?.stream
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw refuse('stream id must be 1-64 letters, digits, _ or -')
     const query: Record<string, string> = {}
     if (input?.run !== undefined) query.run = input.run as string
     if (input?.since !== undefined && input.since !== null) query.since = String(input.since)
-    const base = chooseBase(input?.baseUrl, await this.base())
-    const url = buildUrl(base, '/api/events', query, { '/api/events': EVENTS_PARAMS })
+    const where = resolveTarget(input, await this.sources())
+    const url = buildUrl(where.address, '/api/events', query, { '/api/events': EVENTS_PARAMS })
     this.close({ stream: id })
     if (this.streams.size >= MAX_STREAMS) this.closeOldest()
-    const stream: Stream = { id, target, abort: new AbortController(), keptAt: this.now(), queue: [], timer: null }
+    const stream: Stream = { id, target, where, abort: new AbortController(), keptAt: this.now(), queue: [], timer: null }
     this.streams.set(id, stream)
     this.startSweeper()
     void this.pump(stream, url)
@@ -245,6 +317,11 @@ export class Relay {
     if (stream.timer) clearTimeout(stream.timer)
     if (this.streams.size === 0) this.stopSweeper()
     return { closed: true }
+  }
+
+  /** Ends every stream with an error, so the frames reconnect (for example after the sources changed). */
+  failAll(message: string): void {
+    for (const stream of [...this.streams.values()]) this.fail(stream, message)
   }
 
   stop(): void {
@@ -279,7 +356,7 @@ export class Relay {
   private async pump(stream: Stream, url: string): Promise<void> {
     try {
       const res = await this.fetch(url, { headers: { accept: 'text/event-stream' }, signal: stream.abort.signal })
-      if (!res.ok || !res.body) throw new Error(`events answered ${res.status}`)
+      if (!res.ok || !res.body) throw Object.assign(new Error(`${stream.where.address} answered ${res.status}`), { answered: true })
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
@@ -294,7 +371,8 @@ export class Relay {
       throw new Error('event stream ended')
     } catch (err) {
       if (stream.abort.signal.aborted || this.streams.get(stream.id) !== stream) return
-      this.fail(stream, (err as Error).message)
+      const e = err as Error & { answered?: boolean }
+      this.fail(stream, e.answered || e.message === 'event stream ended' ? e.message : unreachable(stream.where, e.message))
     }
   }
 

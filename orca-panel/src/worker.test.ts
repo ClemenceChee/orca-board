@@ -13,7 +13,7 @@ const SNAPSHOT = {
   messages: [{ sequence: 3, type: 'status', subject: 'hello', body: 'SECRET BODY', from: { kind: 'dispatch', id: 'ctx_1' }, to: { kind: 'coordinator', id: 'run_a' }, created_at: '2026-11-29 10:00:00' }]
 }
 
-test('answers board.snapshot from the board API and drops message bodies', async () => {
+test('answers board.snapshot per board source from the Board sources setting and drops message bodies', async () => {
   const seen: string[] = []
   const realFetch = globalThis.fetch
   globalThis.fetch = (async (url: string) => {
@@ -21,12 +21,13 @@ test('answers board.snapshot from the board API and drops message bodies', async
     return new Response(JSON.stringify(SNAPSHOT), { status: 200 })
   }) as typeof fetch
   try {
-    const host = mockHost({ storage: { baseUrl: 'http://127.0.0.1:8519' } })
+    const host = mockHost({ settings: { sources: 'Mock = http://127.0.0.1:8519' } })
     const worker = await mountWorker(main, { host })
-    const snap = await worker.request('board.snapshot', { run: 'run_a' })
-    assert.equal(snap.ok, true)
+    const overview = await worker.request('board.snapshot', { run: 's1~run_a' })
+    assert.equal(overview.sources[0].label, 'Mock')
+    assert.equal(overview.sources[0].snapshot.ok, true)
     assert.equal(seen[0], 'http://127.0.0.1:8519/api/snapshot?run=run_a&messages=12')
-    assert.equal(JSON.stringify(snap).includes('SECRET BODY'), false)
+    assert.equal(JSON.stringify(overview).includes('SECRET BODY'), false)
     assert.deepEqual(worker.refusals, [])
     await worker.deactivate()
   } finally {
@@ -42,13 +43,16 @@ test('relays board.get for the full board and refuses paths off the allowlist', 
     return new Response('{"ok": true}', { status: 200 })
   }) as typeof fetch
   try {
-    const host = mockHost({ storage: { baseUrl: 'http://127.0.0.1:8519' } })
+    const host = mockHost({ settings: { sources: 'Mock = http://127.0.0.1:8519' } })
     const worker = await mountWorker(main, { host })
-    const answer = await worker.request('board.get', { path: '/api/health', query: {} })
+    const sources = await worker.request('board.sources', {})
+    assert.deepEqual(sources.sources.map((s) => s.address), ['http://127.0.0.1:8519'])
+    const answer = await worker.request('board.get', { path: '/api/health', query: {}, source: 's1' })
     assert.equal(answer.status, 200)
     assert.equal(answer.text, '{"ok": true}')
     await assert.rejects(worker.request('board.get', { path: '/vendor/d3.min.js' }))
     await assert.rejects(worker.request('board.get', { path: '/api/health', baseUrl: 'http://example.com' }))
+    await assert.rejects(worker.request('board.get', { path: '/api/health', baseUrl: 'https://board.example.ts.net/path' }))
     assert.deepEqual(seen, ['http://127.0.0.1:8519/api/health'])
     await worker.deactivate()
   } finally {

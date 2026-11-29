@@ -5,7 +5,7 @@ Serves index.html, /vendor/* and the four endpoints of docs/API.md with
 SYNTHETIC data. It never opens ~/.orca/orchestration.db.
 
     python3 dev/mock_api.py            # http://127.0.0.1:8519/
-    python3 dev/mock_api.py --port 8520
+    python3 dev/mock_api.py --port 8520 --name Remote   # a second board source for the Orca plugin
 
 Timeline after start (so every board effect can be seen):
   every ~3 s    heartbeat / status messages from the working workers
@@ -32,6 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC = os.path.join(ROOT, "orca_board", "static")
 VENDOR = os.path.join(STATIC, "vendor")
 DEFAULT_PORT = 8519
+NAME = "Mock"  # run objectives start with this; --name sets it, to tell two mocks apart
 FORBIDDEN_PORT = 8510  # the real server's port; the mock never takes it
 
 LOCK = threading.Condition()
@@ -237,7 +238,7 @@ def emit_run(rid):
 # ---------------------------------------------------------------- seed data
 
 def seed():
-    RUNS[R2] = {"id": R2, "objective": "Mock: finished docs sweep", "coordinator_handle": COORD_TERM[R2],
+    RUNS[R2] = {"id": R2, "objective": NAME + ": finished docs sweep", "coordinator_handle": COORD_TERM[R2],
                 "coordinator_handles": [COORD_TERM[R2]], "created_at": ts(-86400), "updated_at": ts(-84000)}
     add_task("task_d0c5a1", R2, "Sweep README links", "completed", created=-86300, completed=-85500,
              result="12 links checked, 2 fixed.")
@@ -254,7 +255,7 @@ def seed():
     add_message(R2, "heartbeat", "dispatch:ctx_d0c502", c2, "alive", created=-85000)
     add_message(R2, "worker_done", "dispatch:ctx_d0c502", c2, "Spell-check clean", created=-84100)
 
-    RUNS[R1] = {"id": R1, "objective": "Mock: build a live board", "coordinator_handle": COORD_TERM[R1],
+    RUNS[R1] = {"id": R1, "objective": NAME + ": build a live board", "coordinator_handle": COORD_TERM[R1],
                 "coordinator_handles": [COORD_TERM[R1], "run:" + R1], "created_at": ts(-1500), "updated_at": ts(-5)}
     add_task("task_e7a101", R1, "T1 evaluate existing tools", "completed",
              created=-1480, completed=-1100,
@@ -578,7 +579,10 @@ def main():
     ap = argparse.ArgumentParser(description="Mock Orca Board API (synthetic data)")
     ap.add_argument("--port", type=int, default=int(os.environ.get("MOCK_PORT", DEFAULT_PORT)))
     ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--name", default="Mock", help="prefix of the run objectives (two mocks: --name Desktop, --name Remote)")
     a = ap.parse_args()
+    global NAME
+    NAME = a.name[:40] or "Mock"
     if a.port == FORBIDDEN_PORT:
         sys.exit("mock_api: port %d belongs to the real server; pick another" % FORBIDDEN_PORT)
     with socket.socket() as s:

@@ -26,7 +26,8 @@ flowchart LR
   No build step, no CDN.
 - **`orca-panel/`** is an optional Orca plugin ([guide](../guides/orca-panel.md)); its manifest is `orca-plugin.json`
   at the repository root. Orca's plugin frames have no network, so the same `index.html` runs in a frame and asks the
-  plugin's worker for the API; the worker reads the server on loopback, allowlisted to the GET endpoints.
+  plugin's worker for the API; the worker reads the board servers listed in its Board sources setting (loopback
+  `http` or `https` with a host name), allowlisted to the GET endpoints.
 
 ## The live loop
 

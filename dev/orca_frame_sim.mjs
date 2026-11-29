@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Orca frame simulator for the plugin's full-board views, for development without the Orca desktop app.
 //
-//   python3 dev/mock_api.py &               # synthetic board API on 127.0.0.1:8519
+//   python3 dev/mock_api.py --name Desktop &              # board source 1 on 127.0.0.1:8519
+//   python3 dev/mock_api.py --port 8520 --name Remote &   # board source 2 on 127.0.0.1:8520
 //   node dev/orca_frame_sim.mjs             # http://127.0.0.1:8522/
 //
 // It serves the plugin folder the way Orca's frames see it (paths relative to the repository root),
@@ -16,7 +17,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Relay, RelayError } from '../orca-panel/src/relay.ts'
+import { parseSources, Relay, RelayError } from '../orca-panel/src/relay.ts'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
@@ -25,8 +26,9 @@ const flag = (name, fallback) => {
   return i === -1 ? fallback : args[i + 1]
 }
 const PORT = Number(flag('--port', 8522))
-const BASE = flag('--base', 'http://127.0.0.1:8519')
-if (/:8510\b/.test(BASE) || PORT === 8510) {
+// The "Board sources" setting the simulated plugin sees: one `label = address` per line or comma.
+const SOURCES = flag('--sources', 'Desktop = http://127.0.0.1:8519, Remote = http://127.0.0.1:8520')
+if (/:8510\b/.test(SOURCES) || PORT === 8510) {
   console.error('orca_frame_sim: port 8510 is the live board; use the mock (8519)')
   process.exit(2)
 }
@@ -68,7 +70,7 @@ const SHIM = `<script>(() => {
 
 const pushes = new Map() // frame id -> SSE response
 const relay = new Relay({
-  baseUrl: async () => BASE,
+  sources: async () => parseSources(SOURCES),
   post: (event, payload, target) => {
     const data = 'data: ' + JSON.stringify({ event, payload }) + '\n\n'
     if (target) pushes.get(target)?.write(data)
@@ -76,6 +78,7 @@ const relay = new Relay({
   }
 })
 const handlers = {
+  'board.sources': () => relay.list(),
   'board.get': (input) => relay.get(input),
   'board.get.chunk': (input) => relay.chunk(input),
   'board.stream.open': (input, frame) => relay.open(input, frame),
@@ -131,4 +134,4 @@ const server = createServer(async (req, res) => {
     res.end(String(err.message))
   }
 })
-server.listen(PORT, '127.0.0.1', () => console.log(`orca_frame_sim: http://127.0.0.1:${PORT}/ (board API ${BASE})`))
+server.listen(PORT, '127.0.0.1', () => console.log(`orca_frame_sim: http://127.0.0.1:${PORT}/ (board sources: ${SOURCES})`))

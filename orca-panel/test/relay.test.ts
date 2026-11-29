@@ -2,17 +2,17 @@
 // answers, and the SSE relay (events forwarded in batches, errors that make the page reconnect).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildUrl, callerId, chooseBase, CHUNK_CHARS, GET_ENDPOINTS, parseSse, Relay, RelayError, STREAM_LEASE_MS } from '../src/relay.ts'
+import { boardOrigin, buildUrl, callerId, CHUNK_CHARS, GET_ENDPOINTS, parseSources, parseSse, Relay, RelayError, resolveTarget, STREAM_LEASE_MS, type BoardSource } from '../src/relay.ts'
 
 const BASE = 'http://127.0.0.1:8519'
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
-function relayWith(fetchImpl: (url: string, init?: RequestInit) => Promise<Response>, now = () => Date.now()) {
+function relayWith(fetchImpl: (url: string, init?: RequestInit) => Promise<Response>, now = () => Date.now(), setting = `Local = ${BASE}`) {
   const posts: { event: string; payload: any; target: string | undefined }[] = []
   const relay = new Relay({
     fetch: fetchImpl as typeof fetch,
     post: (event, payload, target) => posts.push({ event, payload, target }),
-    baseUrl: async () => BASE,
+    sources: async () => parseSources(setting),
     now
   })
   return { relay, posts }
@@ -50,19 +50,98 @@ test('board.get reaches only the documented GET endpoints with their documented 
   assert.equal(seen.length, 3, 'a refused request never reaches the network')
 })
 
-test('a baseUrl that is not loopback http is refused, never proxied', async () => {
+test('board addresses: loopback http on any port, or https with a host name; nothing else', () => {
+  const ok: [string, string][] = [
+    ['http://127.0.0.1:8510', 'http://127.0.0.1:8510'],
+    ['http://127.0.0.1:8511/', 'http://127.0.0.1:8511'],
+    ['http://localhost:9000', 'http://localhost:9000'],
+    ['http://[::1]:8510', 'http://[::1]:8510'],
+    ['  http://127.0.0.1:8519  ', 'http://127.0.0.1:8519'],
+    ['https://board.example.ts.net', 'https://board.example.ts.net'],
+    ['https://board.example.ts.net/', 'https://board.example.ts.net'],
+    ['https://Board.Example.ts.net:8443', 'https://board.example.ts.net:8443'],
+    ['https://board-proxy.internal.example', 'https://board-proxy.internal.example'],
+    ['https://localhost:8443', 'https://localhost:8443']
+  ]
+  for (const [input, origin] of ok) assert.equal(boardOrigin(input), origin, input)
+  for (const bad of [
+    'http://board.example.ts.net', // plain http beyond loopback
+    'http://10.0.0.5:8510',
+    'http://192.168.1.20:8510',
+    'http://127.0.0.1.example.com:8510',
+    'https://10.0.0.5', // an IP address, not a host name
+    'https://[fd7a:115c::1]:8443',
+    'https://100.101.102.103',
+    'https://board.example.ts.net/board', // a path
+    'https://board.example.ts.net/?x=1', // a query
+    'https://board.example.ts.net/#top',
+    'https://board.example.ts.net?',
+    'https://user:pw@board.example.ts.net', // credentials
+    'http://user@127.0.0.1:8510',
+    'https://under_score.example', // not a host name
+    'https://board .example',
+    'file:///etc/passwd',
+    'ftp://board.example.ts.net',
+    'ws://127.0.0.1:8510',
+    'javascript:alert(1)',
+    'board.example.ts.net',
+    '127.0.0.1:8510',
+    '',
+    5,
+    null
+  ]) {
+    assert.equal(boardOrigin(bad), null, String(bad))
+  }
+})
+
+test('the Board sources setting: label = address per line, refused entries kept with their reason', () => {
+  assert.deepEqual(parseSources(undefined), [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:8510' }])
+  assert.deepEqual(parseSources('   '), parseSources(undefined))
+  const list = parseSources([
+    'This desktop = http://127.0.0.1:8510',
+    '# a comment',
+    '',
+    'Build server = https://board.example.ts.net',
+    'https://other.example.ts.net:8443',
+    'Bad = http://10.0.0.5:8510',
+    'Build server = http://127.0.0.1:8511'
+  ].join('\n'))
+  assert.deepEqual(list.map((s) => [s.id, s.label, s.address]), [
+    ['s1', 'This desktop', 'http://127.0.0.1:8510'],
+    ['s2', 'Build server', 'https://board.example.ts.net'],
+    ['s3', 'other.example.ts.net:8443', 'https://other.example.ts.net:8443'],
+    ['s4', 'Bad', null],
+    ['s5', 'Build server (2)', 'http://127.0.0.1:8511']
+  ])
+  assert.match(list[3].error!, /not allowed: "http:\/\/10\.0\.0\.5:8510".*Settings → Plugins → Orca Board → Board sources/)
+  assert.deepEqual(parseSources('A = http://127.0.0.1:8519, B = http://127.0.0.1:8520').map((s) => s.label), ['A', 'B'])
+  assert.equal(parseSources(Array.from({ length: 12 }, (_, i) => `S${i} = http://127.0.0.1:${9000 + i}`).join('\n')).length, 8)
+})
+
+test('every request names its source; the .orcaboard baseUrl follows the same address rules', async () => {
+  const sources: BoardSource[] = parseSources('Desktop = http://127.0.0.1:8519\nRemote = https://board.example.ts.net\nBad = http://10.0.0.5')
+  assert.equal(resolveTarget({ source: 's2' }, sources).address, 'https://board.example.ts.net')
+  assert.equal(resolveTarget({}, sources).address, 'http://127.0.0.1:8519', 'no source: the first one')
+  assert.equal(resolveTarget({ baseUrl: 'https://pinned.example.ts.net' }, sources).address, 'https://pinned.example.ts.net')
+  assert.throws(() => resolveTarget({ source: 's3' }, sources), (e: any) => isRefusal(e) && /Bad: address not allowed/.test(e.message))
+  assert.throws(() => resolveTarget({ source: 's9' }, sources), isRefusal)
+  assert.throws(() => resolveTarget({ source: 7 }, sources), isRefusal)
+
   const seen: string[] = []
-  const { relay } = relayWith(async (url) => (seen.push(url), json({})))
-  for (const baseUrl of ['http://example.com:8510', 'https://127.0.0.1:8510', 'http://10.0.0.5:8510', 'file:///etc/passwd',
-    'http://user:pw@127.0.0.1:8510', 'http://127.0.0.1.example.com:8510', 'javascript:alert(1)', 5]) {
+  const { relay } = relayWith(async (url) => (seen.push(url), json({})), undefined, 'Desktop = http://127.0.0.1:8519\nRemote = https://board.example.ts.net')
+  await relay.get({ path: '/api/health', source: 's2' })
+  await relay.get({ path: '/api/snapshot', query: { run: 'run_a' }, source: 's1' })
+  await relay.get({ path: '/api/health', baseUrl: 'http://localhost:8520/' })
+  assert.deepEqual(seen, ['https://board.example.ts.net/api/health', 'http://127.0.0.1:8519/api/snapshot?run=run_a', 'http://localhost:8520/api/health'])
+  for (const baseUrl of ['http://example.com:8510', 'http://10.0.0.5:8510', 'file:///etc/passwd', 'https://user:pw@x.example', 'https://x.example/path', 5]) {
     await assert.rejects(relay.get({ path: '/api/health', baseUrl }), isRefusal, String(baseUrl))
     await assert.rejects(relay.open({ stream: 's1', baseUrl }, undefined), isRefusal, String(baseUrl))
   }
-  assert.deepEqual(seen, [])
-  await relay.get({ path: '/api/health', baseUrl: 'http://localhost:8520/ignored/path' })
-  assert.deepEqual(seen, ['http://localhost:8520/api/health'])
-  assert.equal(chooseBase(undefined, BASE), BASE)
-  assert.equal(chooseBase('http://[::1]:9000', BASE), 'http://[::1]:9000')
+  // the path allowlist is the same for every source
+  await assert.rejects(relay.get({ path: '/vendor/d3.min.js', source: 's2' }), isRefusal)
+  await assert.rejects(relay.get({ path: '/api/snapshot', query: { extra: '1' }, source: 's2' }), isRefusal)
+  assert.equal(seen.length, 3)
+  assert.deepEqual((await relay.list()).sources.map((s) => s.label), ['Desktop', 'Remote'])
   assert.throws(() => buildUrl(BASE, '/api/health', 'run=x', GET_ENDPOINTS), isRefusal)
 })
 
@@ -70,7 +149,10 @@ test('an unreachable server answers status 0 with the address, not an exception'
   const { relay } = relayWith(async () => { throw new TypeError('fetch failed') })
   const a = await relay.get({ path: '/api/health' })
   assert.equal(a.status, 0)
-  assert.match(a.error!, /not reachable at http:\/\/127\.0\.0\.1:8519/)
+  assert.match(a.error!, /not reachable at http:\/\/127\.0\.0\.1:8519 \(fetch failed\)/)
+  assert.match(a.error!, /Settings → Plugins → Orca Board → Board sources/, 'says where to change the address')
+  const pinned = await relay.get({ path: '/api/health', baseUrl: 'http://127.0.0.1:8520' })
+  assert.match(pinned.error!, /8520.*baseUrl in this \.orcaboard file/)
 })
 
 test('long answers come back in chunks that rebuild the exact text', async () => {
@@ -166,7 +248,7 @@ test('a server error and a refused connection both end the stream with an error 
   const down = relayWith(async () => { throw new TypeError('connect ECONNREFUSED') })
   await down.relay.open({ stream: 'es1' }, 'f')
   await tick(10)
-  assert.match(down.posts[0].payload.error, /ECONNREFUSED/)
+  assert.match(down.posts[0].payload.error, /not reachable at http:\/\/127\.0\.0\.1:8519 \(connect ECONNREFUSED\).*Board sources/)
 })
 
 test('closing or reopening a stream aborts its connection; streams nobody keeps are swept', async () => {
@@ -200,4 +282,33 @@ test('callerId reads the asking frame from a request context', () => {
   assert.equal(callerId({ panel: { id: 'p2', surface: 'editor', contributionId: 'board' } }), 'p2')
   assert.equal(callerId({}), undefined)
   assert.equal(callerId(undefined), undefined)
+})
+
+test('streams of two sources are independent: one failing leaves the other relaying', async () => {
+  const servers = new Map<string, ReturnType<typeof sseServer>>()
+  const ok = sseServer()
+  const fetchImpl = async (url: string, init?: RequestInit) => {
+    if (url.startsWith('https://down.example.ts.net')) throw new TypeError('getaddrinfo ENOTFOUND')
+    return ok.fetchImpl(url, init)
+  }
+  servers.set('ok', ok)
+  const { relay, posts } = relayWith(fetchImpl, undefined, 'Desktop = http://127.0.0.1:8519\nRemote = https://down.example.ts.net')
+  await relay.open({ stream: 'a', run: 'run_a', source: 's1' }, 'frame-1')
+  await relay.open({ stream: 'b', run: 'run_b', source: 's2' }, 'frame-2')
+  await tick(10)
+  const failed = posts.find((p) => p.payload.stream === 'b')!
+  assert.equal(failed.target, 'frame-2')
+  assert.match(failed.payload.error, /not reachable at https:\/\/down\.example\.ts\.net \(getaddrinfo ENOTFOUND\)/)
+  ok.write('event: task\ndata: {"id":"t1"}\n\n')
+  await tick(400)
+  const relayed = posts.filter((p) => p.payload.stream === 'a')
+  assert.equal(relayed.length, 1)
+  assert.equal(relayed[0].target, 'frame-1')
+  assert.equal(relay.keep({ stream: 'a' }).alive, true)
+  assert.equal(relay.keep({ stream: 'b' }).alive, false)
+  // A changed setting ends every stream with an error, so the frames start over.
+  relay.failAll('the Board sources setting changed')
+  assert.equal(posts[posts.length - 1].payload.error, 'the Board sources setting changed')
+  assert.equal(relay.streams.size, 0)
+  relay.stop()
 })

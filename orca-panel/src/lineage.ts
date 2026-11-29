@@ -1,6 +1,6 @@
 // Pure helpers for the panel: no JSX and no Orca imports, so plain Node can test them
 // (node --test src/lineage.test.ts) as well as `orca plugin test`.
-import type { BoardDispatch, BoardSnapshot, BoardTask } from './protocol'
+import type { BoardDispatch, BoardSnapshot, BoardSourceView, BoardTask } from './protocol'
 
 type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -121,4 +121,32 @@ export function collectKeys(items: TreeItem[]): string[] {
   }
   walk(items)
   return keys
+}
+
+/** Prefixes every key of a tree, so trees from several sources can share one Tree control. */
+export function prefixKeys(items: TreeItem[], prefix: string): TreeItem[] {
+  return items.map((i) => ({ ...i, key: `${prefix}/${i.key}`, ...(i.children ? { children: prefixKeys(i.children, prefix) } : {}) }))
+}
+
+/**
+ * The compact tree for several board sources: one top-level item per source (label, address, live or
+ * unreachable), each holding that source's lineage tree.
+ */
+export function sourceTree(sources: BoardSourceView[], live: Record<string, boolean>): TreeItem[] {
+  return sources.map((src) => {
+    const snap = src.snapshot
+    if (!snap.ok) {
+      return { key: `source:${src.id}`, label: src.label, description: `unreachable · ${src.address ?? 'address refused'}`, icon: 'error' }
+    }
+    const state = live[src.id] ? 'live' : 'idle'
+    const item: TreeItem = {
+      key: `source:${src.id}`,
+      label: src.label,
+      description: `${state} · ${src.address}${snap.run ? '' : ' · no runs yet'}`,
+      icon: 'database'
+    }
+    const kids = prefixKeys(lineage(snap), src.id)
+    if (kids.length) item.children = kids
+    return item
+  })
 }
