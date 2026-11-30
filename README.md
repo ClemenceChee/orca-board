@@ -10,7 +10,7 @@
 [![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](https://github.com/Contextum-AI/orca-board/blob/main/docs/explanation/architecture.md)
 [![CI](https://github.com/Contextum-AI/orca-board/actions/workflows/ci.yml/badge.svg)](https://github.com/Contextum-AI/orca-board/actions/workflows/ci.yml)
 
-![Orca Board on synthetic data: message particles fly between nodes, a task completes, another fails, the stats strip updates](https://raw.githubusercontent.com/Contextum-AI/orca-board/main/docs/demo.gif)
+![Podwatch on synthetic data: a live run with health flags and run times; Show done unfolds the finished tasks and folds them again](https://raw.githubusercontent.com/Contextum-AI/orca-board/main/docs/demo.gif)
 
 When an [Orca](https://github.com/stablyai/orca) coordinator fans work out to a dozen agents, the terminal tells you
 little about who is doing what. Orca Board shows the whole run at a glance: which task each worker holds, what they
