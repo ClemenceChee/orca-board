@@ -4,8 +4,8 @@
 // handles first for a run that is also on this desktop. Also the compact panel's request (src/lineage.ts).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { canJump, CLOSED, DESKTOP_ONLY, focusAgent, JumpError, NEEDS_ACCESS, NOT_FOUND, readFocusInput, sameTerminal, samePath, worktreePath, type FocusInput, type JumpHost } from '../src/jump.ts'
-import { handleFocus, localHandles, toSnapshot } from '../src/worker.ts'
+import { canJump, CLOSED, DESKTOP_ONLY, FINISHED, focusAgent, JumpError, NEEDS_ACCESS, NOT_FOUND, readFocusInput, rowMatch, sameTerminal, samePath, worktreePath, type FocusInput, type JumpHost } from '../src/jump.ts'
+import { focusLog, handleFocus, localHandles, toSnapshot } from '../src/worker.ts'
 import { focusFor, workerLive } from '../src/lineage.ts'
 import type { BoardSource } from '../src/relay.ts'
 
@@ -109,7 +109,9 @@ test('a run from another Orca prefers the ssh:/runtime: workspace; the local sou
 
 test('nothing found: a clear message (closed, not in this Orca, another Orca)', async () => {
   const host = fakeHost({ 'terminal.focus': err('action_failed'), 'workspace.list': { workspaces: [], truncated: false }, 'workspace.open': { opened: true } })
-  assert.deepEqual(await focusAgent(host, worker({ live: false })), { ok: false, shown: 'none', message: CLOSED })
+  assert.deepEqual(await focusAgent(host, worker({ live: false })), { ok: false, shown: 'none', message: FINISHED })
+  assert.equal((await focusAgent(host, worker({ live: false, remote: true }))).message, FINISHED)
+  assert.equal((await focusAgent(host, worker({ live: false, worktree: null }))).message, CLOSED)
   assert.equal((await focusAgent(host, worker({ live: true }))).message, NOT_FOUND)
   assert.equal((await focusAgent(host, worker({ live: true, remote: true }))).message, `${NOT_FOUND}: the agent runs on another Orca`)
   assert.equal(host.calls.some((c) => c.name === 'workspace.open'), false)
@@ -222,4 +224,88 @@ test('the compact snapshot carries the terminal handles and the worktree, and th
   assert.equal(focusFor(sources, 's1/gate:g1'), null)
   assert.equal(focusFor(sources, 'source:s1'), null)
   assert.equal(workerLive(snap.dispatches[0]), false)
+})
+
+// ---------------------------------------------------------------- matching rows and the diagnostic log
+
+test('rowMatch: the dispatch\'s worktree_id as the row id, the path in a "<repo>::<path>" id, slashes and drive letters', () => {
+  const wt = `cc226f47-8018-4e6b-bf38-aa9ecfc7c3a2::${PATH}`
+  assert.equal(rowMatch({ id: wt, path: 'something else' }, wt), 0)
+  assert.equal(rowMatch({ id: `other-repo::${PATH}/`, path: '' }, wt), 1)
+  assert.equal(rowMatch({ id: 'ws-1', path: PATH + '//' }, wt), 1)
+  assert.equal(rowMatch({ id: 'ws-1', path: `//gb10${PATH}` }, wt), 2) // a host prefix in front of the same path
+  assert.equal(rowMatch({ id: 'ws-1', path: PATH + '-2' }, wt), null)
+  assert.equal(rowMatch({ id: 'ws-1', path: '/catalogue-api' }, wt), null)
+  assert.equal(rowMatch({ id: 'ws-w', path: 'C:/Users/Dev/wt/a' }, 'repo::c:\\users\\dev\\wt\\a\\'), 1)
+  assert.equal(samePath('D:\\x', 'd:/x/'), true)
+})
+
+test('a row whose id is the worktree_id wins over a path match, and is opened', async () => {
+  const wt = `repo-1::${PATH}`
+  const host = fakeHost({
+    'terminal.focus': err('action_failed'),
+    'workspace.list': { workspaces: [
+      { id: 'ws-path', kind: 'worktree', name: 'w', path: PATH, branch: null, hostId: 'local' },
+      { id: wt, kind: 'worktree', name: 'w', path: '/mnt/elsewhere', branch: null, hostId: 'runtime:gb10' }
+    ], truncated: false },
+    'workspace.open': { opened: true }
+  })
+  await focusAgent(host, worker({ worktree: wt }))
+  assert.deepEqual(host.calls.at(-1), { name: 'workspace.open', params: { workspaceId: wt } })
+})
+
+test('the coordinator (no worktree): its terminal uuid is looked for in the workspaces, remote hosts first', async () => {
+  const C = 'term_46e635ea-2051-4a7e-82da-2cdc6f46a70b'
+  const desktopId = `runtime:gb10:${C}`
+  const host = fakeHost({
+    'terminal.focus': ({ terminalId }: any) => (terminalId === desktopId ? { focused: true } : err('action_failed')),
+    'workspace.list': { workspaces: [
+      { id: 'ws-local', kind: 'worktree', name: 'l', path: '/l', branch: null, hostId: 'local' },
+      { id: 'ws-gb10', kind: 'worktree', name: 'r', path: '/r', branch: null, hostId: 'runtime:gb10' }
+    ], truncated: false },
+    'terminal.list': ({ workspaceId }: any) => ({ terminals: workspaceId === 'ws-gb10' ? [{ id: desktopId, title: 'claude' }] : [{ id: 'term_x' }], truncated: false })
+  })
+  const a = await focusAgent(host, { kind: 'coordinator', handles: [C], worktree: null, title: null, remote: true, live: null })
+  assert.equal(a.message, 'Showing the coordinator in Orca')
+  assert.deepEqual(host.calls.filter((c) => c.name === 'terminal.list').map((c) => c.params.workspaceId), ['ws-gb10'])
+})
+
+test('one diagnostic line per call: handles and focus results, workspace.list counts, host ids, near rows, terminals', async () => {
+  const lines: string[] = []
+  const rows = [
+    { id: 'ws-a', kind: 'worktree', name: 'a', path: '/home/dev/a', branch: null, hostId: 'local' },
+    { id: 'ws-b', kind: 'worktree', name: 'b', path: '/srv/other/catalogue-api', branch: null, hostId: 'ssh:gb10' },
+    { id: 'ws-c', kind: 'worktree', name: 'c', path: PATH, branch: null, hostId: 'ssh:gb10' }
+  ]
+  const host = fakeHost({
+    'terminal.focus': ({ terminalId }: any) => (terminalId === H ? err('action_failed') : { focused: false }),
+    'workspace.list': { workspaces: rows, truncated: false },
+    'terminal.list': { terminals: [{ id: 'term_shell', title: 'bash' }], truncated: false },
+    'workspace.open': { opened: true }
+  })
+  const a = await focusAgent(host, worker({ remote: true }), (line) => lines.push(line))
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /^\[podwatch\] focusAgent \{/)
+  const d = JSON.parse(lines[0].slice('[podwatch] focusAgent '.length))
+  assert.deepEqual(d.handles, [H])
+  assert.deepEqual(d.focus, [{ id: H, result: 'error:action_failed' }])
+  assert.equal(d.workspaces.total, 3)
+  assert.deepEqual(d.workspaces.hostIds, ['local', 'ssh:gb10'])
+  assert.deepEqual(d.workspaces.near.map((w: any) => w.id), ['ws-b', 'ws-c'])
+  assert.deepEqual(d.matched, [{ id: 'ws-c', path: PATH, hostId: 'ssh:gb10' }])
+  assert.deepEqual(d.terminals, [{ workspace: 'ws-c', terminals: [{ id: 'term_shell', title: 'bash' }] }])
+  assert.equal(d.answer, a.message)
+})
+
+test('focusLog writes with console.log and with orca.log when Orca has it', () => {
+  const seen: string[] = []
+  const real = console.log
+  console.log = (line: string) => seen.push(`console ${line}`)
+  try {
+    focusLog({ log: (m: string) => seen.push(`orca ${m}`) }, '[podwatch] focusAgent {}')
+    focusLog({}, 'x')
+  } finally {
+    console.log = real
+  }
+  assert.deepEqual(seen, ['console [podwatch] focusAgent {}', 'orca [podwatch] focusAgent {}', 'console x'])
 })

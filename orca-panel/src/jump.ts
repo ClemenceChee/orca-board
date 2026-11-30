@@ -104,14 +104,40 @@ export function worktreePath(worktree: string | null): string | null {
   return path || null
 }
 
-/** A path as compared: forward slashes, no trailing slash, drive letters and Windows paths in lower case. */
+/**
+ * A path as compared: the part after "::" when it is a workspace id ("<repo id>::<abs path>"), forward slashes,
+ * no trailing slash, the drive letter in lower case, and a whole Windows path (drive letter or backslashes)
+ * in lower case.
+ */
+export function normPath(p: string): string {
+  let s = (worktreePath(p) ?? '').replace(/\\/g, '/').replace(/\/+$/, '')
+  if (/^[A-Za-z]:(\/|$)/.test(s) || p.includes('\\')) s = s.toLowerCase()
+  return s
+}
+
 export function samePath(a: string, b: string): boolean {
-  const norm = (p: string) => {
-    let s = p.replace(/\\/g, '/').replace(/\/+$/, '')
-    if (/^[A-Za-z]:\//.test(s) || p.includes('\\')) s = s.toLowerCase()
-    return s
-  }
-  return norm(a) === norm(b)
+  const x = normPath(a)
+  return !!x && x === normPath(b)
+}
+
+/** The last segment of a path ("catalogue-api" of "/w/catalogue-api/"). */
+export function lastSegment(p: string): string {
+  return normPath(p).split('/').filter(Boolean).pop() ?? ''
+}
+
+/**
+ * How well a workspace.list row matches the worker's worktree: 0 its id is the dispatch's `worktree_id`,
+ * 1 its path (or the path in its id) is the worktree path, 2 its path ends with the worktree's absolute path
+ * (a host prefix in front of it), or null for no match.
+ */
+export function rowMatch(row: { id: string; path: string }, worktree: string): 0 | 1 | 2 | null {
+  if (row.id === worktree) return 0
+  const want = normPath(worktree)
+  if (!want) return null
+  if (samePath(row.path, want) || (row.id.includes('::') && samePath(row.id, want))) return 1
+  const got = normPath(row.path)
+  if (want.startsWith('/') && want.split('/').length > 2 && got.length > want.length && got.endsWith(want)) return 2
+  return null
 }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
@@ -137,31 +163,56 @@ export const DESKTOP_ONLY = 'Only the Orca desktop app can show a terminal'
 export const CLOSED = "This agent's terminal is closed"
 export const NOT_FOUND = 'Not found in this Orca'
 
-/** Brings Orca to the agent. Never throws for what the host answers: the answer says what happened. */
-export async function focusAgent(host: JumpHost | null, input: FocusInput): Promise<FocusAnswer> {
+export const FINISHED = 'This agent has finished; its workspace and terminal are gone'
+/** Workspaces whose terminals are searched for the handle when the board knows no worktree (the coordinator). */
+export const SCAN_WORKSPACES = 30
+
+/**
+ * Brings Orca to the agent. Never throws for what the host answers: the answer says what happened. `log`
+ * gets one line per call, "[podwatch] focusAgent {json}", with what was tried and what the host answered
+ * (handles and their terminal.focus results, workspace.list counts, host ids and near matches, the
+ * matched workspaces' terminals): what the owner's plugin log shows to tell why a jump missed.
+ */
+export async function focusAgent(host: JumpHost | null, input: FocusInput, log?: (line: string) => void): Promise<FocusAnswer> {
+  const diag: Record<string, unknown> = {
+    kind: input.kind, remote: input.remote, live: input.live, handles: input.handles, worktree: input.worktree, focus: [] as unknown[]
+  }
+  const done = (shown: FocusAnswer['shown'], message: string): FocusAnswer => {
+    const answer = { ok: shown !== 'none', shown, message }
+    diag.answer = message
+    try {
+      log?.(`[podwatch] focusAgent ${JSON.stringify(diag)}`)
+    } catch {
+      /* a log that fails never stops the jump */
+    }
+    return answer
+  }
   const who = input.kind === 'coordinator' ? 'the coordinator' : 'this worker'
-  if (!canJump(host)) return { ok: false, shown: 'none', message: 'This Orca cannot show a terminal for a plugin; update Orca' }
+  if (!canJump(host)) return done('none', 'This Orca cannot show a terminal for a plugin; update Orca')
   const h = host as JumpHost
   let access = false
   let desktopOnly = false
   let movedNot = false
-  const call = async (name: string, params: unknown): Promise<any> => {
+  const call = async (name: string, params: unknown, note?: (r: string) => void): Promise<any> => {
     try {
       return await h.call(name, params)
     } catch (err) {
       const code = codeOf(err)
       if (ACCESS.has(code)) access = true
       else if (code === 'not_permitted') desktopOnly = true
+      note?.(`error:${code || 'unknown'}`)
       return null
     }
   }
   const focus = async (terminalId: string): Promise<boolean> => {
-    const r = await call('terminal.focus', { terminalId })
-    if (r && r.focused === true) return true
-    if (r && r.focused === false) movedNot = true
-    return false
+    let result = ''
+    const r = await call('terminal.focus', { terminalId }, (e) => (result = e))
+    if (r && r.focused === true) result = 'focused'
+    else if (r && r.focused === false) (result = 'not_focused'), (movedNot = true)
+    else if (!result) result = 'no_answer'
+    ;(diag.focus as unknown[]).push({ id: terminalId, result })
+    return result === 'focused'
   }
-  const done = (shown: FocusAnswer['shown'], message: string): FocusAnswer => ({ ok: shown !== 'none', shown, message })
 
   // 1. The handles as the board has them.
   for (const handle of input.handles) {
@@ -170,33 +221,72 @@ export async function focusAgent(host: JumpHost | null, input: FocusInput): Prom
   }
 
   // 2. The workspace of its worktree, and the terminal in it.
-  const path = worktreePath(input.worktree)
+  const worktree = input.worktree
+  let all: Workspace[] = []
   let matched: Workspace[] = []
-  if (path && offers(h, 'workspace.list')) {
-    const listed = await call('workspace.list', {})
-    const rows: Workspace[] = (Array.isArray(listed?.workspaces) ? listed.workspaces : [])
-      .filter((w: any) => w && typeof w.id === 'string' && typeof w.path === 'string' && samePath(w.path, path))
+  if (offers(h, 'workspace.list')) {
+    let listError = ''
+    const listed = await call('workspace.list', {}, (e) => (listError = e))
+    all = (Array.isArray(listed?.workspaces) ? listed.workspaces : [])
+      .filter((w: any) => w && typeof w.id === 'string' && typeof w.path === 'string')
       .map((w: any) => ({ id: w.id, path: w.path, hostId: typeof w.hostId === 'string' ? w.hostId : null }))
-    // A run from another Orca: its workspaces as this Orca reaches them (ssh:, runtime:) first.
-    const rank = (w: Workspace) => (isRemoteHost(w.hostId) === input.remote ? 0 : 1)
-    matched = rows.sort((a, b) => rank(a) - rank(b))
-  }
+    const tail = worktree ? lastSegment(worktree) : ''
+    diag.workspaces = {
+      ...(listError ? { error: listError } : {}),
+      total: all.length,
+      truncated: listed?.truncated === true,
+      hostIds: [...new Set(all.map((w) => w.hostId))],
+      near: tail ? all.filter((w) => lastSegment(w.path) === tail || lastSegment(w.id) === tail).slice(0, 5) : []
+    }
+    if (worktree) {
+      // A run from another Orca: its workspaces as this Orca reaches them (ssh:, runtime:) first.
+      const side = (w: Workspace) => (isRemoteHost(w.hostId) === input.remote ? 0 : 1)
+      matched = all
+        .map((w) => ({ w, m: rowMatch(w, worktree) }))
+        .filter((x) => x.m !== null)
+        .sort((a, b) => a.m! - b.m! || side(a.w) - side(b.w))
+        .map((x) => x.w)
+      diag.matched = matched.map((w) => ({ id: w.id, path: w.path, hostId: w.hostId }))
+    }
+  } else diag.workspaces = { offered: false }
   if (access) return done('none', NEEDS_ACCESS)
+
+  const want = (input.title ?? '').trim().toLowerCase()
+  const terminalsSeen: unknown[] = []
+  /** The terminal of the agent in one workspace, by handle (or its uuid), else by the task title. */
+  const findIn = async (ws: Workspace, byTitle: boolean): Promise<string | null> => {
+    const listed = await call('terminal.list', { workspaceId: ws.id })
+    const terms: { id: string; title?: string }[] = (Array.isArray(listed?.terminals) ? listed.terminals : [])
+      .filter((t: any) => t && typeof t.id === 'string')
+    if (terminalsSeen.length < 10) terminalsSeen.push({ workspace: ws.id, terminals: terms.slice(0, 10).map((t) => ({ id: t.id, title: t.title ?? null })) })
+    let hit = terms.find((t) => input.handles.some((handle) => sameTerminal(t.id, handle)))
+    if (!hit && byTitle && want.length >= 4) {
+      const titled = terms.filter((t) => typeof t.title === 'string' && t.title.toLowerCase().includes(want))
+      if (titled.length === 1) hit = titled[0]
+    }
+    return hit ? hit.id : null
+  }
   if (matched.length && offers(h, 'terminal.list')) {
-    const want = (input.title ?? '').trim().toLowerCase()
     for (const ws of matched) {
-      const listed = await call('terminal.list', { workspaceId: ws.id })
-      const terms: { id: string; title?: string }[] = (Array.isArray(listed?.terminals) ? listed.terminals : [])
-        .filter((t: any) => t && typeof t.id === 'string')
-      let hit = terms.find((t) => input.handles.some((handle) => sameTerminal(t.id, handle)))
-      if (!hit && want.length >= 4) {
-        const titled = terms.filter((t) => typeof t.title === 'string' && t.title.toLowerCase().includes(want))
-        if (titled.length === 1) hit = titled[0]
-      }
+      const id = await findIn(ws, true)
       // A handle already tried as it is would answer the same again.
-      if (hit && !input.handles.includes(hit.id) && (await focus(hit.id))) return done('terminal', `Showing ${who} in Orca`)
+      if (id && !input.handles.includes(id) && (await focus(id))) return (diag.terminals = terminalsSeen), done('terminal', `Showing ${who} in Orca`)
+    }
+  } else if (!worktree && input.handles.some((x) => uuidOf(x)) && all.length && offers(h, 'terminal.list')) {
+    // No worktree (the coordinator): look for its terminal uuid in the workspaces, this Orca's remote ones first.
+    const side = (w: Workspace) => (isRemoteHost(w.hostId) === input.remote ? 0 : 1)
+    const scan = [...all].sort((a, b) => side(a) - side(b)).slice(0, SCAN_WORKSPACES)
+    diag.scanned = scan.length
+    for (const ws of scan) {
+      const id = await findIn(ws, false)
+      if (id) {
+        matched = [ws]
+        if (!input.handles.includes(id) && (await focus(id))) return (diag.terminals = terminalsSeen), done('terminal', `Showing ${who} in Orca`)
+        break
+      }
     }
   }
+  if (terminalsSeen.length) diag.terminals = terminalsSeen
   if (access) return done('none', NEEDS_ACCESS)
 
   // 3. Its workspace, without the terminal.
@@ -211,6 +301,7 @@ export async function focusAgent(host: JumpHost | null, input: FocusInput): Prom
   // 4. Nothing to show.
   if (desktopOnly) return done('none', DESKTOP_ONLY)
   if (movedNot) return done('none', 'Orca did not move to the terminal; try again')
-  if (input.live === false) return done('none', CLOSED)
+  // Finished, and no workspace of its worktree is left: nothing of it remains to show, wherever it ran.
+  if (input.live === false) return done('none', worktree ? FINISHED : CLOSED)
   return done('none', input.remote ? `${NOT_FOUND}: the agent runs on another Orca` : input.live ? NOT_FOUND : `${NOT_FOUND}; its terminal may be closed`)
 }

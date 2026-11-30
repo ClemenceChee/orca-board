@@ -336,7 +336,17 @@ export async function handleFocus(orca: unknown, input: unknown, sources: BoardS
     const mine = await localHandles(fetchFn, sources, run, focus.kind, dispatch)
     focus.handles = [...new Set([...mine, ...focus.handles])].slice(0, 8)
   }
-  return focusAgent(jumpHost(orca), focus)
+  return focusAgent(jumpHost(orca), focus, (line) => focusLog(orca, line))
+}
+
+/**
+ * The diagnostic line of each Show in Orca click: console.log, and orca.log (which `orca plugin logs
+ * contextum-ai.board-panel` prints) when this Orca has it.
+ */
+export function focusLog(orca: unknown, line: string): void {
+  console.log(line)
+  const log = (orca as { log?: (message: string) => void } | null)?.log
+  if (typeof log === 'function') log.call(orca, line)
 }
 
 /** Runs a relay call, passing its RelayError code (invalid_params) through to the frame. */

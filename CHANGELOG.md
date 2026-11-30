@@ -17,6 +17,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   new SQL). For a run on a board server it tries SSH and remote-runtime workspaces first, and for a run this desktop
   also has, this desktop's own handle first. Shown only inside the Orca desktop app when Orca offers
   `terminal.focus`; never in a browser.
+- plugin: Show in Orca writes one diagnostic line per click to the plugin log (`orca plugin logs
+  contextum-ai.board-panel`): the terminal ids tried and Orca's answer to each, what `workspace.list` returned (count,
+  host ids, near rows), the matched workspaces and their terminals. A workspace matches the worker also by its id
+  (the dispatch's `worktree_id`), by the path inside a `<repo id>::<path>` id, or by a path that ends with the
+  worktree's behind a host prefix; the coordinator's terminal is looked for in up to 30 workspaces. A finished worker
+  with nothing left says "This agent has finished; its workspace and terminal are gone".
 - plugin: new access, asked for once on update: `workspace:read` and `workspace:write` ("Read your projects and
   workspaces …" and "Open and rename your workspaces, … focus their terminals …" in Orca's approval list). Podwatch
   uses them only for Show in Orca. See [the Orca guide](docs/guides/orca-panel.md#show-in-orca).
