@@ -238,13 +238,16 @@ Inside Orca, the board can take you to an agent: Orca shows the agent's workspac
 - **Compact panel**: click the coordinator (the run), a task or a worker in the tree.
 
 A short message says what happened: the terminal was shown; only its workspace was opened (the terminal is closed or
-not there any more); "This agent's terminal is closed"; or "Not found in this Orca" (for example a run from a board
-server whose terminals this desktop does not know).
+not there any more); "This agent has finished; its workspace and terminal are gone"; "This agent's terminal is
+closed"; or "Not found in this Orca" (for example a run from a board server whose terminals this desktop does not
+know).
 
 How it finds the agent, with what the board already knows (the terminal handles of the dispatch or the run's
 coordinator, the worker's worktree and its task title): first the terminal as the board names it; then the
-workspace whose path is the worker's worktree, and in it the terminal with that id (or the same terminal id behind a
-host prefix) or with the task's title; then that workspace without the terminal. For a run from a board server, its
+workspace of the worker's worktree (a workspace whose id is the dispatch's `worktree_id`, or whose path, or the path
+in its `<repo id>::<path>` id, is the worktree's, or ends with it behind a host prefix), and in it the terminal with
+that id (or the same terminal id behind a host prefix) or with the task's title; then that workspace without the
+terminal. For the coordinator, which has no worktree on the board, up to 30 workspaces are searched for its terminal. For a run from a board server, its
 workspaces on SSH and remote-runtime hosts are tried first; for a run this desktop also has (the same run id on
 both sources), the handle from this desktop's own copy goes first.
 
@@ -252,6 +255,22 @@ The action shows only where it can work: inside the Orca desktop app, on an Orca
 `terminal.focus` (host API 1.7, Orca 1.4.259 or newer). An older Orca, the browser client and the plain browser page
 show no button. It needs the workspace access above; an update from 0.4.4 asks for it once (`approval_required`
 from `orca plugin update`, or the approval prompt when you add the plugin again).
+
+When a jump misses, the plugin log has one line per click, so you can see what Orca answered:
+
+```sh
+orca plugin logs contextum-ai.board-panel
+```
+
+```text
+[podwatch] focusAgent {"kind":"worker","remote":true,"live":true,"handles":["term_…"],"worktree":"<repo id>::/path/to/worktree","focus":[{"id":"term_…","result":"error:action_failed"}],"workspaces":{"total":42,"truncated":false,"hostIds":["local","ssh:…"],"near":[{"id":"…","path":"…","hostId":"…"}]},"matched":[…],"terminals":[{"workspace":"…","terminals":[{"id":"…","title":"…"}]}],"answer":"…"}
+```
+
+`focus` lists each terminal id tried and Orca's answer (`focused`, `not_focused`, or `error:<code>`); `workspaces`
+counts what `workspace.list` returned, the host ids in it, and up to five rows whose path ends like the worktree's;
+`matched` is the workspaces taken as the worker's; `terminals` lists up to ten terminals of the workspaces searched
+(for the coordinator, which has no worktree on the board, `scanned` says how many workspaces were searched for its
+terminal). The line holds paths and terminal ids, never message text or secrets.
 
 ![The side panel of a running task with Show in Orca, after a click](../screenshots/show-in-orca-1440.png)
 
