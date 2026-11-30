@@ -51,7 +51,7 @@ class ResolveTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.home, True)
         self.bundled = os.path.join(self.home, ".orca", "cli", "bin", "orca")
 
-    def bundle(self, mode=0o755):
+    def bundle(self, mode=0o700):
         os.makedirs(os.path.dirname(self.bundled))
         with open(self.bundled, "w") as fh:
             fh.write("#!/bin/sh\n")
