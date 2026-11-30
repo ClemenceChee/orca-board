@@ -238,16 +238,30 @@ Inside Orca, the board can take you to an agent: Orca shows the agent's workspac
 - **Compact panel**: click the coordinator (the run), a task or a worker in the tree.
 
 A short message says what happened: the terminal was shown; only its workspace was opened (the terminal is closed or
-not there any more); "This agent has finished; its workspace and terminal are gone"; "This agent's terminal is
-closed"; or "Not found in this Orca" (for example a run from a board server whose terminals this desktop does not
-know).
+not there any more); "This agent has finished; its workspace and terminal are gone"; "This agent runs on an Orca
+this app isn't connected to" (a run from a board server whose workspaces this desktop does not reach); or "Not found
+in this Orca".
 
 How it finds the agent, with what the board already knows (the terminal handles of the dispatch or the run's
 coordinator, the worker's worktree and its task title): first the terminal as the board names it; then the
-workspace of the worker's worktree (a workspace whose id is the dispatch's `worktree_id`, or whose path, or the path
-in its `<repo id>::<path>` id, is the worktree's, or ends with it behind a host prefix), and in it the terminal with
-that id (or the same terminal id behind a host prefix) or with the task's title; then that workspace without the
-terminal. For the coordinator, which has no worktree on the board, up to 30 workspaces are searched for its terminal. For a run from a board server, its
+workspace of the worker's worktree, among all of Orca's workspaces (this machine's, `ssh:` and `runtime:` hosts): one
+whose id is the dispatch's `worktree_id`, or whose path, or the path in its `<repo id>::<path>` id, is the
+worktree's, or ends with it behind a host prefix. The kind of host that fits the run's source goes first (`local` for
+the built-in local source, `ssh:` and `runtime:` for a board server). In that workspace it takes the agent's terminal
+from the ids Orca itself lists there (`terminal.list`): the one carrying the board's terminal id, else the only one
+whose title names the task, else the only one whose title names the agent (claude, codex, …), else the only terminal
+in the worker's workspace. Then that workspace without the terminal. For the coordinator, which has no worktree on
+the board, up to 30 workspaces are searched for a terminal with its terminal id.
+
+What works where:
+
+| Setup | What happens |
+|---|---|
+| Orca desktop, this machine's workspaces (Board sources `local`) | The board's terminal handle is this Orca's own: the terminal is focused directly |
+| Orca desktop with SSH workspaces (`ssh:` hosts in Orca) | The handle usually works directly; if not, the `ssh:` workspace with the worktree's path, and its terminal from `terminal.list` |
+| Orca desktop attached to another machine's Orca runtime (`runtime:` host; the runs read from a board server there) | That runtime issued the handle, so this desktop answers `terminal_handle_stale`; the `runtime:` workspace with the worktree's path, then the agent's terminal by the desktop's own id from `terminal.list` (by task or agent title, or the only terminal there); else that workspace is opened. The coordinator is found only if its terminal id matches |
+| Orca web client or `orca serve` in a browser, or the plain board page | Plugins do not run there (or Orca offers no `terminal.focus`): no button |
+| A board server whose Orca this desktop is not connected to | Nothing matches: "This agent runs on an Orca this app isn't connected to", or for a finished agent "This agent has finished; its workspace and terminal are gone" | For a run from a board server, its
 workspaces on SSH and remote-runtime hosts are tried first; for a run this desktop also has (the same run id on
 both sources), the handle from this desktop's own copy goes first.
 
@@ -266,11 +280,12 @@ orca plugin logs contextum-ai.board-panel
 [podwatch] focusAgent {"kind":"worker","remote":true,"live":true,"handles":["term_…"],"worktree":"<repo id>::/path/to/worktree","focus":[{"id":"term_…","result":"error:action_failed"}],"workspaces":{"total":42,"truncated":false,"hostIds":["local","ssh:…"],"near":[{"id":"…","path":"…","hostId":"…"}]},"matched":[…],"terminals":[{"workspace":"…","terminals":[{"id":"…","title":"…"}]}],"answer":"…"}
 ```
 
-`focus` lists each terminal id tried and Orca's answer (`focused`, `not_focused`, or `error:<code>`); `workspaces`
+`focus` lists each terminal id tried and Orca's answer (`focused`, `not_focused`, or `error:<code>`, such as
+`error:terminal_handle_stale`; an error moves on to the next step); `workspaces`
 counts what `workspace.list` returned, the host ids in it, and up to five rows whose path ends like the worktree's;
 `matched` is the workspaces taken as the worker's; `terminals` lists up to ten terminals of the workspaces searched
-(for the coordinator, which has no worktree on the board, `scanned` says how many workspaces were searched for its
-terminal). The line holds paths and terminal ids, never message text or secrets.
+and `pick`, why one was taken (`handle`, `task title`, `agent title`, `only terminal`); for the coordinator, which has
+no worktree on the board, `scanned` says how many workspaces were searched for its terminal. The line holds paths and terminal ids, never message text or secrets.
 
 ![The side panel of a running task with Show in Orca, after a click](../screenshots/show-in-orca-1440.png)
 

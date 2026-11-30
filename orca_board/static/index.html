@@ -2497,7 +2497,7 @@ function workerWant(d) {
   const handles = strs([d.terminal_handle, d.assignee_handle]);
   if (!handles.length && !d.worktree_id) return null;
   const t = S.tasks.get(d.task_id);
-  return { kind: 'worker', handles, worktree: d.worktree_id || null, title: t ? taskTitle(t) : null, dispatch: d.id, live: isRunning(d) };
+  return { kind: 'worker', handles, worktree: d.worktree_id || null, title: t ? taskTitle(t) : null, agent: d.agent || null, dispatch: d.id, live: isRunning(d) };
 }
 // The task's current worker (running), else its latest.
 function taskWorker(taskId) {

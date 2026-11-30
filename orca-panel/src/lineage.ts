@@ -185,5 +185,5 @@ export function focusFor(sources: BoardSourceView[], key: string): FocusRequest 
   }
   if (!d || (!d.handles.length && !d.worktree)) return null
   const task = snap.tasks.find((t) => t.id === d!.taskId)
-  return { ...base, kind: 'worker', handles: d.handles, worktree: d.worktree, title: task?.title ?? null, dispatch: d.id, live: workerLive(d) }
+  return { ...base, kind: 'worker', handles: d.handles, worktree: d.worktree, title: task?.title ?? null, agent: d.agent, dispatch: d.id, live: workerLive(d) }
 }

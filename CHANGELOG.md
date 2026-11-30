@@ -21,8 +21,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   contextum-ai.board-panel`): the terminal ids tried and Orca's answer to each, what `workspace.list` returned (count,
   host ids, near rows), the matched workspaces and their terminals. A workspace matches the worker also by its id
   (the dispatch's `worktree_id`), by the path inside a `<repo id>::<path>` id, or by a path that ends with the
-  worktree's behind a host prefix; the coordinator's terminal is looked for in up to 30 workspaces. A finished worker
-  with nothing left says "This agent has finished; its workspace and terminal are gone".
+  worktree's behind a host prefix, across this machine's, `ssh:` and `runtime:` workspaces; the coordinator's terminal
+  is looked for in up to 30 workspaces. In the matched workspace the terminal comes from Orca's own `terminal.list`
+  ids (by the board's terminal id, else the task or agent title, else the only terminal), so a desktop attached to
+  another machine's Orca runtime, which answers `terminal_handle_stale` for that runtime's handles, still reaches the
+  agent (or opens its workspace). Messages: "This agent has finished; its workspace and terminal are gone" and "This
+  agent runs on an Orca this app isn't connected to". The guide has a table of what works in which setup.
 - plugin: new access, asked for once on update: `workspace:read` and `workspace:write` ("Read your projects and
   workspaces …" and "Open and rename your workspaces, … focus their terminals …" in Orca's approval list). Podwatch
   uses them only for Show in Orca. See [the Orca guide](docs/guides/orca-panel.md#show-in-orca).

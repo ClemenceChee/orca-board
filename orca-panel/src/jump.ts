@@ -50,6 +50,8 @@ export interface FocusInput {
   worktree: string | null
   /** The task's title, to recognise its terminal by title. */
   title: string | null
+  /** The worker's agent (claude, codex, …), to recognise its terminal by title when the task title does not. */
+  agent?: string | null
   /** The plugin source the run was read from; `remote` when it is a board server (another Orca). */
   remote: boolean
   /** Whether the board shows the agent as running; only changes the message when nothing is found. */
@@ -90,10 +92,11 @@ export function readFocusInput(input: unknown): FocusInput {
   }
   const worktree = text(i.worktree, MAX_PATH, 'worktree')
   const title = text(i.title, MAX_TITLE, 'title')
+  const agent = text(i.agent, 40, 'agent')
   if (i.remote !== undefined && typeof i.remote !== 'boolean') throw new JumpError('remote must be true or false')
   if (i.live !== undefined && i.live !== null && typeof i.live !== 'boolean') throw new JumpError('live must be true or false')
   if (!handles.length && !worktree) throw new JumpError('nothing to find: no terminal handle and no worktree')
-  return { kind: i.kind, handles, worktree, title, remote: i.remote === true, live: typeof i.live === 'boolean' ? i.live : null }
+  return { kind: i.kind, handles, worktree, title, agent, remote: i.remote === true, live: typeof i.live === 'boolean' ? i.live : null }
 }
 
 /** The path part of a `worktree_id` ("<repo id>::<path>"), or the value itself. */
@@ -162,6 +165,30 @@ export const NEEDS_ACCESS = 'Podwatch needs its new access for this: approve it 
 export const DESKTOP_ONLY = 'Only the Orca desktop app can show a terminal'
 export const CLOSED = "This agent's terminal is closed"
 export const NOT_FOUND = 'Not found in this Orca'
+export const NOT_CONNECTED = "This agent runs on an Orca this app isn't connected to"
+
+/**
+ * Which of a workspace's terminals (as `terminal.list` gives them) is the agent's: one whose id is a handle or
+ * carries the handle's terminal uuid; else, in the worker's own worktree, the only one whose title names the
+ * task, else the only one whose title names the agent (claude, codex, …), else the only terminal there.
+ */
+export function pickTerminal(terms: { id: string; title?: string }[], input: Pick<FocusInput, 'handles' | 'title' | 'agent' | 'kind'>, inWorktree: boolean): { id: string | null; pick: string } {
+  const byId = terms.find((t) => input.handles.some((handle) => sameTerminal(t.id, handle)))
+  if (byId) return { id: byId.id, pick: 'handle' }
+  if (!inWorktree) return { id: null, pick: '' }
+  const only = (needle: string) => {
+    const n = needle.trim().toLowerCase()
+    if (n.length < 3) return null
+    const hits = terms.filter((t) => typeof t.title === 'string' && t.title.toLowerCase().includes(n))
+    return hits.length === 1 ? hits[0].id : null
+  }
+  const byTitle = input.title ? only(input.title) : null
+  if (byTitle) return { id: byTitle, pick: 'task title' }
+  const byAgent = input.agent ? only(input.agent) : null
+  if (byAgent) return { id: byAgent, pick: 'agent title' }
+  if (input.kind === 'worker' && terms.length === 1) return { id: terms[0].id, pick: 'only terminal' }
+  return { id: null, pick: '' }
+}
 
 export const FINISHED = 'This agent has finished; its workspace and terminal are gone'
 /** Workspaces whose terminals are searched for the handle when the board knows no worktree (the coordinator). */
@@ -251,20 +278,20 @@ export async function focusAgent(host: JumpHost | null, input: FocusInput, log?:
   } else diag.workspaces = { offered: false }
   if (access) return done('none', NEEDS_ACCESS)
 
-  const want = (input.title ?? '').trim().toLowerCase()
   const terminalsSeen: unknown[] = []
-  /** The terminal of the agent in one workspace, by handle (or its uuid), else by the task title. */
-  const findIn = async (ws: Workspace, byTitle: boolean): Promise<string | null> => {
+  /**
+   * The agent's terminal in one workspace, from the ids Orca itself lists there (a desktop attached to another
+   * runtime knows that runtime's terminals by handles of its own): `pick` says why.
+   */
+  const findIn = async (ws: Workspace, inWorktree: boolean): Promise<string | null> => {
     const listed = await call('terminal.list', { workspaceId: ws.id })
     const terms: { id: string; title?: string }[] = (Array.isArray(listed?.terminals) ? listed.terminals : [])
       .filter((t: any) => t && typeof t.id === 'string')
-    if (terminalsSeen.length < 10) terminalsSeen.push({ workspace: ws.id, terminals: terms.slice(0, 10).map((t) => ({ id: t.id, title: t.title ?? null })) })
-    let hit = terms.find((t) => input.handles.some((handle) => sameTerminal(t.id, handle)))
-    if (!hit && byTitle && want.length >= 4) {
-      const titled = terms.filter((t) => typeof t.title === 'string' && t.title.toLowerCase().includes(want))
-      if (titled.length === 1) hit = titled[0]
-    }
-    return hit ? hit.id : null
+    const seen: Record<string, unknown> = { workspace: ws.id, terminals: terms.slice(0, 10).map((t) => ({ id: t.id, title: t.title ?? null })) }
+    if (terminalsSeen.length < 10) terminalsSeen.push(seen)
+    const { id, pick } = pickTerminal(terms, input, inWorktree)
+    if (id) seen.pick = pick
+    return id
   }
   if (matched.length && offers(h, 'terminal.list')) {
     for (const ws of matched) {
@@ -273,7 +300,8 @@ export async function focusAgent(host: JumpHost | null, input: FocusInput, log?:
       if (id && !input.handles.includes(id) && (await focus(id))) return (diag.terminals = terminalsSeen), done('terminal', `Showing ${who} in Orca`)
     }
   } else if (!worktree && input.handles.some((x) => uuidOf(x)) && all.length && offers(h, 'terminal.list')) {
-    // No worktree (the coordinator): look for its terminal uuid in the workspaces, this Orca's remote ones first.
+    // No worktree (the coordinator): look for its terminal uuid in the workspaces, the kind of host that fits
+    // the run's source first. Only by the uuid: a title or a single terminal says nothing outside its worktree.
     const side = (w: Workspace) => (isRemoteHost(w.hostId) === input.remote ? 0 : 1)
     const scan = [...all].sort((a, b) => side(a) - side(b)).slice(0, SCAN_WORKSPACES)
     diag.scanned = scan.length
@@ -301,7 +329,9 @@ export async function focusAgent(host: JumpHost | null, input: FocusInput, log?:
   // 4. Nothing to show.
   if (desktopOnly) return done('none', DESKTOP_ONLY)
   if (movedNot) return done('none', 'Orca did not move to the terminal; try again')
-  // Finished, and no workspace of its worktree is left: nothing of it remains to show, wherever it ran.
-  if (input.live === false) return done('none', worktree ? FINISHED : CLOSED)
-  return done('none', input.remote ? `${NOT_FOUND}: the agent runs on another Orca` : input.live ? NOT_FOUND : `${NOT_FOUND}; its terminal may be closed`)
+  // Finished, and nothing of it matched: its workspace and terminal are gone, wherever it ran.
+  if (input.live === false) return done('none', FINISHED)
+  // A run read from a board server whose Orca this app does not reach (no workspace or terminal of it here).
+  if (input.remote) return done('none', NOT_CONNECTED)
+  return done('none', input.live ? NOT_FOUND : `${NOT_FOUND}; its terminal may be closed`)
 }
