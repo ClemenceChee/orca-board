@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- docs: re-shot `docs/demo.gif`, nine screenshots in `docs/screenshots/` and `docs/assets/social-preview.png` from the
+  mock, same sizes, so they show the Podwatch header and the run rail grouped by state. The GIF presses Fit after
+  Show done so the unfolded tree stays in view. `show-in-orca-1440.png` already showed Podwatch.
 - plugin: **Show in Orca** jumps from the board to an agent's terminal. In the full board (sidebar panel and
   `.orcaboard` tabs) the side panel has a Show in Orca button for a task's current worker, for each of its workers and
   for the coordinator, and clicking a card's worker line (the coordinator card's run line) does the same; in the
