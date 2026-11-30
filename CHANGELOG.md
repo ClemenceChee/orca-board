@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-01
+
+Show in Orca: jump from the board to an agent's terminal. Updating asks once for the new workspace access. The compact panel stops showing finished workers as working. The run rail folds runs that are over into an Ended group.
+
 - board: a new folded **Ended** group in the run rail, between Stale 12h+ and Done, for runs that left tasks open
   but are over: their coordinator moved on to a newer run (a later run of the same source shares a coordinator
   handle, so waves 0 to 4 of one coordinator end when it starts wave 5), its terminals are all closed, or it is
@@ -285,7 +289,8 @@ First public release.
 - Hardened systemd user unit.
 - Documentation, licence (MIT) and community files.
 
-[Unreleased]: https://github.com/Contextum-AI/orca-board/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/Contextum-AI/orca-board/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/Contextum-AI/orca-board/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/Contextum-AI/orca-board/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/ClemenceChee/orca-board/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/ClemenceChee/orca-board/compare/v0.4.1...v0.4.2

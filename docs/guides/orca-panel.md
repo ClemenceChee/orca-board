@@ -59,7 +59,7 @@ names starting with "Orca" for its own plugins). It adds:
   ```
 
   The two workspace lines are Orca's wording for the `workspace:read` and `workspace:write` capabilities, which
-  [Show in Orca](#show-in-orca) needs (new in the release after 0.4.4). Podwatch uses them for that action only, and
+  [Show in Orca](#show-in-orca) needs (new in 0.4.5). Podwatch uses them for that action only, and
   only when you click it: it lists workspaces and their terminals to find the agent, focuses its terminal or shows its
   workspace. It never renames, hides, opens files or runs commands, though Orca's wording names everything those
   capabilities allow. Nothing else: no storage, agents, terminal input or output.
