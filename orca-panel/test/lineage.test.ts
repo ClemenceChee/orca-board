@@ -39,9 +39,39 @@ test('lineage nests subtasks, sub-workers and gates under the coordinator', () =
   assert.equal(root.key, 'run:run_a')
   assert.deepEqual(root.children!.map((c) => c.key), ['gate:g2', 'task:t1'])
   const t1 = root.children![1]
-  assert.deepEqual(t1.children!.map((c) => c.key), ['dispatch:c1', 'gate:g1', 'task:t2'])
-  assert.deepEqual(t1.children![0].children!.map((c) => c.key), ['dispatch:c2'])
-  assert.deepEqual(collectKeys([root]), ['run:run_a', 'task:t1', 'dispatch:c1'])
+  assert.deepEqual(t1.children!.map((c) => c.key), ['dispatch:c1', 'gate:g1', 'done:task:t1'])
+  assert.deepEqual(t1.children![2].children!.map((c) => c.key), ['task:t2'])
+  assert.deepEqual(t1.children![0].children!.map((c) => c.key), ['done:dispatch:c1'])
+  assert.deepEqual(t1.children![0].children![0].children!.map((c) => c.key), ['dispatch:c2'])
+  assert.deepEqual(collectKeys([root]), ['run:run_a', 'task:t1', 'dispatch:c1'], '"N done" items start folded')
+})
+
+test('a settled worker with Orca\'s leftover presence reads as finished and folds away', () => {
+  const s = toSnapshot('x', {
+    runs: [{ id: 'run_b', objective: 'Stale presence' }],
+    run: { id: 'run_b', objective: 'Stale presence' },
+    tasks: [
+      { id: 'done1', title: 'Finished', status: 'completed' },
+      { id: 'live1', title: 'Running', status: 'dispatched' },
+      { id: 'bad1', title: 'Broke', status: 'failed' }
+    ],
+    dispatches: [
+      { id: 'w1', task_id: 'done1', status: 'completed', state: 'succeeded', presence: 'working' },
+      { id: 'w2', task_id: 'live1', status: 'dispatched', state: 'ready', presence: 'working' },
+      { id: 'w3', task_id: 'live1', status: 'failed', state: 'stopped', presence: 'working' },
+      { id: 'w4', task_id: 'bad1', status: 'failed', state: 'failed', presence: 'working' }
+    ]
+  })
+  if (!s.ok) throw new Error('not ok')
+  const [root] = lineage(s)
+  assert.deepEqual(root.children!.map((c) => c.key), ['task:live1', 'task:bad1', 'done:run:run_b'])
+  const done = root.children![2]
+  assert.equal(done.label, '1 done')
+  assert.equal(done.children![0].children![0].children![0].description, 'completed', 'no "working" on a settled worker')
+  const live = root.children![0].children!
+  assert.equal(live[0].description, 'dispatched · working', 'a running worker keeps its presence')
+  assert.equal(live[1].description, 'failed', 'a failed worker stays in view, without the stale presence')
+  assert.deepEqual(collectKeys([root]), ['run:run_b', 'task:live1', 'task:bad1'])
 })
 
 test('lineage of a run-less snapshot is empty; tones map statuses', () => {

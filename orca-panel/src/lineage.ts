@@ -40,15 +40,34 @@ export interface TreeItem {
 
 function workerItem(d: BoardDispatch, children: Map<string, BoardDispatch[]>): TreeItem {
   const subs = children.get(d.id) ?? []
-  const live = d.presence ? ` · ${d.presence}` : ''
+  // Orca leaves worker_presence at 'working' after a dispatch settles: show presence only while the worker runs.
+  const live = workerLive(d) && d.presence ? ` · ${d.presence}` : ''
   const item: TreeItem = {
     key: `dispatch:${d.id}`,
     label: d.agent ? `${d.agent} worker` : 'worker',
     description: `${d.status}${live}${d.lastError ? ` · ${d.lastError}` : ''}`,
     icon: d.status === 'failed' ? 'error' : 'agent'
   }
-  if (subs.length) item.children = subs.map((s) => workerItem(s, children))
+  if (subs.length) item.children = foldDone(`dispatch:${d.id}`, subs.map((s) => [s, workerItem(s, children), workerDone(s, children)]))
   return item
+}
+
+/** A dispatch that finished cleanly and runs nothing below it: folded into its parent's "N done" item. */
+function workerDone(d: BoardDispatch, children: Map<string, BoardDispatch[]>): boolean {
+  return !workerLive(d) && (d.status === 'completed' || d.state === 'succeeded') && (children.get(d.id) ?? []).every((s) => workerDone(s, children))
+}
+
+const DONE_PREFIX = 'done:'
+
+/**
+ * Folds finished children into one collapsed "N done" item at the end, as the board folds finished
+ * work into "N done" chips. Live, failed and open children stay in place.
+ */
+function foldDone<T>(parentKey: string, kids: [T, TreeItem, boolean?][]): TreeItem[] {
+  const open = kids.filter(([, , done]) => !done).map(([, i]) => i)
+  const done = kids.filter(([, , done]) => done).map(([, i]) => i)
+  if (!done.length) return open
+  return [...open, { key: `${DONE_PREFIX}${parentKey}`, label: `${done.length} done`, icon: 'check', children: done }]
 }
 
 /** Builds the lineage tree: coordinator → tasks (by parent) → workers (by creator) and gates. */
@@ -82,12 +101,17 @@ export function lineage(snap: Extract<BoardSnapshot, { ok: true }>): TreeItem[] 
     description: g.resolution ? `${g.status} · ${g.resolution}` : g.status,
     icon: g.status === 'pending' ? 'warning' : 'flag'
   })
+  const taskDone = (t: BoardTask): boolean =>
+    t.status === 'completed' &&
+    (byTask.get(t.id) ?? []).every((d) => workerDone(d, byCreator)) &&
+    (gatesByTask.get(t.id) ?? []).every((g) => g.status !== 'pending') &&
+    (subtasks.get(t.id) ?? []).every(taskDone)
   const taskItem = (t: BoardTask): TreeItem => {
-    const kids = [
-      ...(byTask.get(t.id) ?? []).map((d) => workerItem(d, byCreator)),
-      ...(gatesByTask.get(t.id) ?? []).map(gateItem),
-      ...(subtasks.get(t.id) ?? []).map(taskItem)
-    ]
+    const kids = foldDone<unknown>(`task:${t.id}`, [
+      ...(byTask.get(t.id) ?? []).map((d): [unknown, TreeItem, boolean] => [d, workerItem(d, byCreator), workerDone(d, byCreator)]),
+      ...(gatesByTask.get(t.id) ?? []).map((g): [unknown, TreeItem, boolean] => [g, gateItem(g), false]),
+      ...(subtasks.get(t.id) ?? []).map((c): [unknown, TreeItem, boolean] => [c, taskItem(c), taskDone(c)])
+    ])
     const item: TreeItem = {
       key: `task:${t.id}`,
       label: t.title,
@@ -104,7 +128,7 @@ export function lineage(snap: Extract<BoardSnapshot, { ok: true }>): TreeItem[] 
       label: r.objective,
       description: `coordinator · ${r.id}`,
       icon: 'bot',
-      children: [...runGates.map(gateItem), ...roots.map(taskItem)]
+      children: [...runGates.map(gateItem), ...foldDone<BoardTask>(`run:${r.id}`, roots.map((t) => [t, taskItem(t), taskDone(t)]))]
     }
   ]
 }
@@ -113,7 +137,8 @@ export function collectKeys(items: TreeItem[]): string[] {
   const keys: string[] = []
   const walk = (list: TreeItem[]) => {
     for (const i of list) {
-      if (i.children?.length) {
+      // "N done" items start folded, like the board's done chips.
+      if (i.children?.length && !i.key.slice(i.key.indexOf('/') + 1).startsWith(DONE_PREFIX)) {
         keys.push(i.key)
         walk(i.children)
       }

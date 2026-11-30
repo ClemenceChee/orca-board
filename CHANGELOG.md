@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- plugin: the compact panel no longer shows finished workers as working. Orca leaves a worker's presence at
+  `working` after its dispatch settles; the panel now shows presence only while the worker runs (the board's own
+  rule), and folds finished tasks and workers into a collapsed "N done" item under their parent, as the board folds
+  them into "N done" chips. Failed workers, open tasks and pending gates stay in view.
 - docs: re-shot `docs/demo.gif`, nine screenshots in `docs/screenshots/` and `docs/assets/social-preview.png` from the
   mock, same sizes, so they show the Podwatch header and the run rail grouped by state. The GIF presses Fit after
   Show done so the unfolded tree stays in view. `show-in-orca-1440.png` already showed Podwatch.
