@@ -27,6 +27,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   another machine's Orca runtime, which answers `terminal_handle_stale` for that runtime's handles, still reaches the
   agent (or opens its workspace). Messages: "This agent has finished; its workspace and terminal are gone" and "This
   agent runs on an Orca this app isn't connected to". The guide has a table of what works in which setup.
+- plugin: Show in Orca works on the Orca desktop with this machine's workspaces, with SSH workspaces, and with
+  remote-host projects added to the desktop's own Orca. It does not work in a desktop window attached as a whole to a
+  remote Orca runtime: Orca's plugin API reaches only the desktop app's own runtime (a limit as of Orca 1.4.x), and
+  the message says so ("Orca can't show this agent from here: this window is attached to a remote Orca runtime, …").
+  Not in the browser or Orca's web client. The diagnostic line is written once per click (it was written twice).
 - plugin: new access, asked for once on update: `workspace:read` and `workspace:write` ("Read your projects and
   workspaces …" and "Open and rename your workspaces, … focus their terminals …" in Orca's approval list). Podwatch
   uses them only for Show in Orca. See [the Orca guide](docs/guides/orca-panel.md#show-in-orca).

@@ -239,8 +239,9 @@ Inside Orca, the board can take you to an agent: Orca shows the agent's workspac
 
 A short message says what happened: the terminal was shown; only its workspace was opened (the terminal is closed or
 not there any more); "This agent has finished; its workspace and terminal are gone"; "This agent runs on an Orca
-this app isn't connected to" (a run from a board server whose workspaces this desktop does not reach); or "Not found
-in this Orca".
+this app isn't connected to" (a run from a board server whose workspaces this desktop does not reach); "Orca can't
+show this agent from here: …" (a window attached to a remote Orca runtime, see the table below); or "Not found in
+this Orca".
 
 How it finds the agent, with what the board already knows (the terminal handles of the dispatch or the run's
 coordinator, the worker's worktree and its task title): first the terminal as the board names it; then the
@@ -253,17 +254,19 @@ whose title names the task, else the only one whose title names the agent (claud
 in the worker's workspace. Then that workspace without the terminal. For the coordinator, which has no worktree on
 the board, up to 30 workspaces are searched for a terminal with its terminal id.
 
+For a run this desktop also has (the same run id on both sources), the handle from this desktop's own copy goes
+first.
+
 What works where:
 
-| Setup | What happens |
+| Setup | Show in Orca |
 |---|---|
-| Orca desktop, this machine's workspaces (Board sources `local`) | The board's terminal handle is this Orca's own: the terminal is focused directly |
-| Orca desktop with SSH workspaces (`ssh:` hosts in Orca) | The handle usually works directly; if not, the `ssh:` workspace with the worktree's path, and its terminal from `terminal.list` |
-| Orca desktop attached to another machine's Orca runtime (`runtime:` host; the runs read from a board server there) | That runtime issued the handle, so this desktop answers `terminal_handle_stale`; the `runtime:` workspace with the worktree's path, then the agent's terminal by the desktop's own id from `terminal.list` (by task or agent title, or the only terminal there); else that workspace is opened. The coordinator is found only if its terminal id matches |
-| Orca web client or `orca serve` in a browser, or the plain board page | Plugins do not run there (or Orca offers no `terminal.focus`): no button |
-| A board server whose Orca this desktop is not connected to | Nothing matches: "This agent runs on an Orca this app isn't connected to", or for a finished agent "This agent has finished; its workspace and terminal are gone" | For a run from a board server, its
-workspaces on SSH and remote-runtime hosts are tried first; for a run this desktop also has (the same run id on
-both sources), the handle from this desktop's own copy goes first.
+| Orca desktop, this machine's workspaces (Board sources `local`) | Works: the board's terminal handle is this Orca's own, so the terminal is focused directly |
+| Orca desktop with SSH workspaces (`ssh:` hosts managed by the desktop's own Orca) | Works: the handle usually works directly; if not, the `ssh:` workspace with the worktree's path, and its terminal from `terminal.list` |
+| Projects on a remote host added to the desktop's own Orca (`runtime:` or `ssh:` rows in its workspace list) | Works: the workspace with the worktree's path, then the agent's terminal by the id Orca lists there (task or agent title, or the only terminal there); else that workspace is opened |
+| A desktop window attached as a whole to a remote Orca runtime | **Does not work** (an Orca plugin API limit, as of Orca 1.4.x): plugin calls reach only the desktop app's own runtime, which then has no workspaces, and the remote runtime's terminals are out of reach. The message says so: "Orca can't show this agent from here: this window is attached to a remote Orca runtime, and Orca doesn't let plugins reach that runtime's terminals yet" |
+| The browser, Orca's web client or `orca serve` in a browser | **Not available**: plugins do not run there, and the plain board page has no button |
+| A board server whose Orca this desktop is not connected to | Nothing matches: "This agent runs on an Orca this app isn't connected to", or for a finished agent "This agent has finished; its workspace and terminal are gone" |
 
 The action shows only where it can work: inside the Orca desktop app, on an Orca that offers plugins
 `terminal.focus` (host API 1.7, Orca 1.4.259 or newer). An older Orca, the browser client and the plain browser page

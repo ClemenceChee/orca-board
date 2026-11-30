@@ -4,7 +4,7 @@
 // handles first for a run that is also on this desktop. Also the compact panel's request (src/lineage.ts).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { canJump, DESKTOP_ONLY, FINISHED, NOT_CONNECTED, pickTerminal, focusAgent, JumpError, NEEDS_ACCESS, NOT_FOUND, readFocusInput, rowMatch, sameTerminal, samePath, worktreePath, type FocusInput, type JumpHost } from '../src/jump.ts'
+import { canJump, DESKTOP_ONLY, FINISHED, NOT_CONNECTED, pickTerminal, REMOTE_RUNTIME, focusAgent, JumpError, NEEDS_ACCESS, NOT_FOUND, readFocusInput, rowMatch, sameTerminal, samePath, worktreePath, type FocusInput, type JumpHost } from '../src/jump.ts'
 import { focusLog, handleFocus, localHandles, toSnapshot } from '../src/worker.ts'
 import { focusFor, workerLive } from '../src/lineage.ts'
 import type { BoardSource } from '../src/relay.ts'
@@ -113,7 +113,8 @@ test('nothing found: a clear message (closed, not in this Orca, another Orca)', 
   assert.equal((await focusAgent(host, worker({ live: false, remote: true }))).message, FINISHED)
   assert.equal((await focusAgent(host, worker({ live: false, worktree: null }))).message, FINISHED)
   assert.equal((await focusAgent(host, worker({ live: true }))).message, NOT_FOUND)
-  assert.equal((await focusAgent(host, worker({ live: true, remote: true }))).message, NOT_CONNECTED)
+  // No workspace at all in this Orca and the handle refused: the remote-runtime limit (see the test below).
+  assert.equal((await focusAgent(host, worker({ live: true, remote: true }))).message, REMOTE_RUNTIME)
   assert.equal(host.calls.some((c) => c.name === 'workspace.open'), false)
 })
 
@@ -299,7 +300,7 @@ test('one diagnostic line per call: handles and focus results, workspace.list co
   assert.equal(d.answer, a.message)
 })
 
-test('focusLog writes with console.log and with orca.log when Orca has it', () => {
+test('focusLog writes each line once: orca.log when Orca has it, else console.log', () => {
   const seen: string[] = []
   const real = console.log
   console.log = (line: string) => seen.push(`console ${line}`)
@@ -309,7 +310,8 @@ test('focusLog writes with console.log and with orca.log when Orca has it', () =
   } finally {
     console.log = real
   }
-  assert.deepEqual(seen, ['console [podwatch] focusAgent {}', 'orca [podwatch] focusAgent {}', 'console x'])
+  // Once per click: orca.log when Orca has it, console.log only without it.
+  assert.deepEqual(seen, ['orca [podwatch] focusAgent {}', 'console x'])
 })
 
 // ---------------------------------------------------------------- the setups, one by one
@@ -404,4 +406,29 @@ test('pickTerminal: ids only from the list; titles and the only terminal count i
   assert.deepEqual(pickTerminal([{ id: 'a', title: 'bash' }], base, false), { id: null, pick: '' })
   assert.deepEqual(pickTerminal([{ id: 'a', title: 'bash' }, { id: 'b', title: 'zsh' }], base, true), { id: null, pick: '' })
   assert.deepEqual(pickTerminal([{ id: 'a', title: 'bash' }], { ...base, kind: 'coordinator' }, true), { id: null, pick: '' })
+})
+
+test('a window attached to a remote Orca runtime: no workspaces and refused handles say so plainly', async () => {
+  // As the owner's desktop answered: the plugin reaches only the app's own runtime, which has no workspaces.
+  const host = fakeHost({
+    'terminal.focus': Object.assign(new Error('terminal_handle_stale'), { code: 'action_failed' }),
+    'workspace.list': { workspaces: [], truncated: false },
+    'terminal.list': { terminals: [], truncated: false },
+    'workspace.open': { opened: true }
+  })
+  assert.deepEqual(await focusAgent(host, worker({ remote: true, live: true })), { ok: false, shown: 'none', message: REMOTE_RUNTIME })
+  assert.equal((await focusAgent(host, { kind: 'coordinator', handles: [H], worktree: null, title: null, remote: true, live: null })).message, REMOTE_RUNTIME)
+  // Finished agents keep their own message; a local-source run is not about a remote runtime.
+  assert.equal((await focusAgent(host, worker({ remote: true, live: false }))).message, FINISHED)
+  assert.notEqual((await focusAgent(host, worker({ remote: false, live: true }))).message, REMOTE_RUNTIME)
+  // Workspaces listed, none of them the agent's: not connected, not the runtime limit.
+  const other = fakeHost({
+    'terminal.focus': STALE(),
+    'workspace.list': { workspaces: [{ id: 'identity:x', kind: 'worktree', name: 'x', path: '/elsewhere/x', branch: null, hostId: 'local' }], truncated: false },
+    'terminal.list': { terminals: [], truncated: false }
+  })
+  assert.equal((await focusAgent(other, worker({ remote: true, live: true }))).message, NOT_CONNECTED)
+  // workspace.list itself failing is not taken as an empty runtime.
+  const failing = fakeHost({ 'terminal.focus': STALE(), 'workspace.list': err('unavailable') })
+  assert.equal((await focusAgent(failing, worker({ remote: true, live: true }))).message, NOT_CONNECTED)
 })
