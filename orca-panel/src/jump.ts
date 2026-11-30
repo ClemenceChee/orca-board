@@ -166,6 +166,12 @@ export const DESKTOP_ONLY = 'Only the Orca desktop app can show a terminal'
 export const CLOSED = "This agent's terminal is closed"
 export const NOT_FOUND = 'Not found in this Orca'
 export const NOT_CONNECTED = "This agent runs on an Orca this app isn't connected to"
+/**
+ * Plugin host calls reach the desktop app's own runtime only. A window attached as a whole to a remote Orca
+ * runtime leaves that runtime with no workspaces (workspace.list is empty) and the board's handles unknown
+ * (terminal_handle_stale): Orca's plugin API cannot reach the remote runtime's terminals (as of Orca 1.4.x).
+ */
+export const REMOTE_RUNTIME = "Orca can't show this agent from here: this window is attached to a remote Orca runtime, and Orca doesn't let plugins reach that runtime's terminals yet"
 
 /**
  * Which of a workspace's terminals (as `terminal.list` gives them) is the agent's: one whose id is a handle or
@@ -251,9 +257,11 @@ export async function focusAgent(host: JumpHost | null, input: FocusInput, log?:
   const worktree = input.worktree
   let all: Workspace[] = []
   let matched: Workspace[] = []
+  let listedOk = false
   if (offers(h, 'workspace.list')) {
     let listError = ''
     const listed = await call('workspace.list', {}, (e) => (listError = e))
+    listedOk = Array.isArray(listed?.workspaces)
     all = (Array.isArray(listed?.workspaces) ? listed.workspaces : [])
       .filter((w: any) => w && typeof w.id === 'string' && typeof w.path === 'string')
       .map((w: any) => ({ id: w.id, path: w.path, hostId: typeof w.hostId === 'string' ? w.hostId : null }))
@@ -331,6 +339,10 @@ export async function focusAgent(host: JumpHost | null, input: FocusInput, log?:
   if (movedNot) return done('none', 'Orca did not move to the terminal; try again')
   // Finished, and nothing of it matched: its workspace and terminal are gone, wherever it ran.
   if (input.live === false) return done('none', FINISHED)
+  // A run from a board server, the board's handles refused, and no workspace at all in this Orca's own
+  // runtime: this window is attached to a remote runtime, which plugins cannot reach.
+  const refused = (diag.focus as { result: string }[]).some((f) => f.result.startsWith('error:'))
+  if (input.remote && refused && listedOk && all.length === 0) return done('none', REMOTE_RUNTIME)
   // A run read from a board server whose Orca this app does not reach (no workspace or terminal of it here).
   if (input.remote) return done('none', NOT_CONNECTED)
   return done('none', input.live ? NOT_FOUND : `${NOT_FOUND}; its terminal may be closed`)

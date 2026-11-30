@@ -340,13 +340,14 @@ export async function handleFocus(orca: unknown, input: unknown, sources: BoardS
 }
 
 /**
- * The diagnostic line of each Show in Orca click: console.log, and orca.log (which `orca plugin logs
- * contextum-ai.board-panel` prints) when this Orca has it.
+ * The diagnostic line of each Show in Orca click, written once: with orca.log (which `orca plugin logs
+ * contextum-ai.board-panel` prints) when this Orca has it, else console.log. Orca also captures a worker's
+ * console output in the same log, so writing to both showed every line twice.
  */
 export function focusLog(orca: unknown, line: string): void {
-  console.log(line)
   const log = (orca as { log?: (message: string) => void } | null)?.log
   if (typeof log === 'function') log.call(orca, line)
+  else console.log(line)
 }
 
 /** Runs a relay call, passing its RelayError code (invalid_params) through to the frame. */
