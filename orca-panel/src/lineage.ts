@@ -1,6 +1,6 @@
 // Pure helpers for the panel: no JSX and no Orca imports, so plain Node can test them
 // (node --test src/lineage.test.ts) as well as `orca plugin test`.
-import type { BoardDispatch, BoardSnapshot, BoardSourceView, BoardTask } from './protocol'
+import type { BoardDispatch, BoardSnapshot, BoardSourceView, BoardTask, FocusRequest } from './protocol'
 
 type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -149,4 +149,41 @@ export function sourceTree(sources: BoardSourceView[], live: Record<string, bool
     if (kids.length) item.children = kids
     return item
   })
+}
+
+const FINAL_STATES = ['succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown', 'done']
+
+/** Whether a worker is running, by the board page's own rule (index.html isRunning). */
+export function workerLive(d: BoardDispatch): boolean {
+  return d.state === 'starting' || d.state === 'ready' || (d.presence === 'working' && !FINAL_STATES.includes(d.state ?? ''))
+}
+
+/**
+ * "Show in Orca" for a compact tree item: the coordinator (the run item), a worker, or a task (its
+ * current worker, else its latest). Null for anything else (a source, a gate, a task never dispatched).
+ */
+export function focusFor(sources: BoardSourceView[], key: string): FocusRequest | null {
+  const slash = key.indexOf('/')
+  if (slash <= 0) return null
+  const src = sources.find((s) => s.id === key.slice(0, slash))
+  const snap = src?.snapshot
+  if (!src || !snap || !snap.ok || !snap.run) return null
+  const rest = key.slice(slash + 1)
+  const colon = rest.indexOf(':')
+  const kind = rest.slice(0, colon)
+  const id = rest.slice(colon + 1)
+  const base = { source: src.id, run: snap.run.id }
+  if (kind === 'run') {
+    if (!snap.run.coordinatorHandles.length) return null
+    return { ...base, kind: 'coordinator', handles: snap.run.coordinatorHandles, live: null }
+  }
+  let d: BoardDispatch | undefined
+  if (kind === 'dispatch') d = snap.dispatches.find((x) => x.id === id)
+  else if (kind === 'task') {
+    const mine = snap.dispatches.filter((x) => x.taskId === id)
+    d = mine.find(workerLive) ?? mine[mine.length - 1]
+  }
+  if (!d || (!d.handles.length && !d.worktree)) return null
+  const task = snap.tasks.find((t) => t.id === d!.taskId)
+  return { ...base, kind: 'worker', handles: d.handles, worktree: d.worktree, title: task?.title ?? null, dispatch: d.id, live: workerLive(d) }
 }

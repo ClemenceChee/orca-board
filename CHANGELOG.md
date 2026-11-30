@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- plugin: **Show in Orca** jumps from the board to an agent's terminal. In the full board (sidebar panel and
+  `.orcaboard` tabs) the side panel has a Show in Orca button for a task's current worker, for each of its workers and
+  for the coordinator, and clicking a card's worker line (the coordinator card's run line) does the same; in the
+  compact panel, click the coordinator, a task or a worker. Orca shows the agent's workspace and focuses its terminal,
+  or opens the workspace when the terminal is gone, or says the terminal is closed or the agent is not in this Orca.
+  The plugin's worker does it (`board.focusAgent`: `terminal.focus`, then `workspace.list` and `terminal.list` by the
+  worker's worktree path, then `workspace.open`), with the terminal handles and worktree the board already reads (no
+  new SQL). For a run on a board server it tries SSH and remote-runtime workspaces first, and for a run this desktop
+  also has, this desktop's own handle first. Shown only inside the Orca desktop app when Orca offers
+  `terminal.focus`; never in a browser.
+- plugin: new access, asked for once on update: `workspace:read` and `workspace:write` ("Read your projects and
+  workspaces …" and "Open and rename your workspaces, … focus their terminals …" in Orca's approval list). Podwatch
+  uses them only for Show in Orca. See [the Orca guide](docs/guides/orca-panel.md#show-in-orca).
+
 ## [0.4.4] - 2026-11-30
 
 The plugin is listed as Podwatch, and the repository moved to the Contextum-AI organization.

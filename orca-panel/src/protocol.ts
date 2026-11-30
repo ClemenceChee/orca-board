@@ -31,6 +31,10 @@ export interface BoardDispatch {
   agent: string | null
   creatorDispatchId: string | null
   lastError: string | null
+  /** The worker's terminal handles (`terminal_handle`, `assignee_handle`), for "Show in Orca". */
+  handles: string[]
+  /** `worktree_id` ("<repo id>::<path>"), for "Show in Orca". */
+  worktree: string | null
 }
 
 export interface BoardGate {
@@ -57,7 +61,7 @@ export type BoardSnapshot =
       baseUrl: string
       generatedAt: string
       runs: BoardRun[]
-      run: (BoardRun & { taskCounts: Record<string, number> }) | null
+      run: (BoardRun & { taskCounts: Record<string, number>; coordinatorHandles: string[] }) | null
       tasks: BoardTask[]
       dispatches: BoardDispatch[]
       gates: BoardGate[]
@@ -77,6 +81,26 @@ export interface BoardSourceView {
 /** The compact panel's data: every source, each on its own, so one failure never hides the others. */
 export interface BoardOverview {
   sources: BoardSourceView[]
+  /** Whether this Orca lets the plugin focus a terminal: "Show in Orca" is offered only then. */
+  jump?: boolean
+}
+
+/** What a view knows about the agent to show (src/jump.ts). */
+export interface FocusRequest {
+  kind: 'worker' | 'coordinator'
+  /** Terminal handles, the most likely first. */
+  handles: string[]
+  /** The worker's `worktree_id` or worktree path. */
+  worktree?: string | null
+  /** Its task's title. */
+  title?: string | null
+  /** The plugin source the run was read from, and the run's own (raw) id. */
+  source?: string | null
+  run?: string | null
+  /** The dispatch shown, to find the same worker in this desktop's own copy of the run. */
+  dispatch?: string | null
+  /** Whether the board shows it as running. */
+  live?: boolean | null
 }
 
 /** A source as the full board lists it (`board.sources`). */
@@ -100,6 +124,10 @@ declare module 'orca' {
     /** Full board: one GET of an allowlisted endpoint (src/relay.ts), relayed as the server sent it. */
     /** The sources from the "Board sources" setting, refused entries included with their error. */
     'board.sources': { input: Record<string, never> | undefined; output: { sources: BoardSourceInfo[]; localAvailable?: boolean } }
+    /** Whether this Orca lets the plugin focus a terminal: the views offer "Show in Orca" only then. */
+    'board.canJump': { input: Record<string, never> | undefined; output: { jump: boolean } }
+    /** "Show in Orca": focus the agent's terminal, or show its workspace, or say why not. */
+    'board.focusAgent': { input: FocusRequest; output: { ok: boolean; shown: 'terminal' | 'workspace' | 'none'; message: string } }
     'board.get': {
       input: { path: string; query?: Record<string, string>; source?: string; baseUrl?: string }
       output: { status: number; text: string; more?: { id: string; chunks: number }; error?: string }

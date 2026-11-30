@@ -37,9 +37,12 @@ from Orca's own worker process. That source **opens no port**: there is no HTTP 
 and e above do not arise for it; the page reaches it only through Orca's plugin messaging. It keeps the read-only
 layers (`node:sqlite` `readOnly`, `PRAGMA query_only`, the shared SELECT-only SQL, read transactions only) and the
 redaction of threat c, with the same `redact.json` patterns, always on. It reads the file Orca names in
-`ORCA_USER_DATA_PATH`, and the plugin asks for no capability beyond `settings:own` (a trusted-worker plugin runs as
-your user and can read your files; reading Orca's data folder is what this source does with that). Board servers in
-the same setting go through the relay's allowlist as before.
+`ORCA_USER_DATA_PATH`, and reading it needs no capability (a trusted-worker plugin runs as your user and can read
+your files; reading Orca's data folder is what this source does with that). Board servers in the same setting go
+through the relay's allowlist as before. Besides `settings:own` (Board sources), the plugin asks for `workspace:read`
+and `workspace:write`, used only by Show in Orca when someone clicks it: it lists workspaces and their terminals and
+focuses a terminal or shows a workspace (`orca-panel/src/jump.ts`). A view can only pass what the board shows
+(terminal handles, a worktree path, a task title), checked for shape; nothing reaches a terminal's input or output.
 
 ## Out of scope
 

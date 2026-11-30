@@ -279,6 +279,18 @@ header {
 .p-head { display: flex; gap: 8px; align-items: flex-start; }
 .p-head h2 { flex: 1; margin: 0; font-size: 15px; line-height: 1.3; }
 .p-close { padding: 0 8px; font-size: 16px; line-height: 22px; }
+/* "Show in Orca" (only inside Orca, when the plugin can focus a terminal there) and its result */
+.jump { padding: 0 8px; font-size: 11.5px; line-height: 20px; white-space: nowrap; }
+.card-p .jump { float: right; margin: -2px 0 4px 8px; }
+#toast {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: min(440px, 90%); z-index: 5;
+  background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--s-completed); border-radius: 8px;
+  padding: 6px 12px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+}
+#toast.bad { border-left-color: var(--m-amber); }
+#toast[hidden] { display: none; }
+.jumpable .node.task .badge, .jumpable .node.coord .badge { cursor: pointer; }
+.jumpable .node.task .badge:hover rect, .jumpable .node.coord .badge:hover rect { stroke: var(--accent); }
 .p-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 4px; color: var(--muted); font-size: 12px; }
 #panel h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 14px 0 5px; }
 #panel pre {
@@ -389,6 +401,7 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
     <div id="legend" aria-hidden="true"></div>
     <div id="empty">Loading…</div>
     <aside id="panel" hidden aria-label="Details"></aside>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
   </main>
 </div>
 <footer>
@@ -765,7 +778,7 @@ function boardTransport(win, relay) {
   const orcaPlugin = orca && typeof orca === 'object' ? orca.plugin : null;
   const inOrca = !!(orcaPlugin && typeof orcaPlugin.request === 'function' && typeof orcaPlugin.on === 'function');
   if (!inOrca && !relay) {
-    const plain = { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {}, firstRun: () => false, fallback: () => '', localHint: () => false };
+    const plain = { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {}, firstRun: () => false, fallback: () => '', localHint: () => false, canJump: () => false, focusAgent: null };
     // One look at /api/sources: an older server (404) or one without --source stays exactly as before.
     plain.ready = (async () => {
       let list = [];
@@ -794,7 +807,7 @@ function boardTransport(win, relay) {
   const cfg = { run: null, source: null, baseUrl: null };
   const sources = [];
   const listeners = [];
-  let lastError = '', current = null, localAvailable = false;
+  let lastError = '', current = null, localAvailable = false, jump = false;
   const notify = () => { for (const fn of listeners) { try { fn(); } catch (e) { console.warn(e); } } };
   const setStatus = (src, status, detail) => {
     if (src.status === status && src.detail === (detail || '')) return;
@@ -1069,6 +1082,11 @@ function boardTransport(win, relay) {
         if (typeof doc.onDidChange === 'function') doc.onDidChange((nd) => { if (JSON.stringify(readFile(nd)) !== key) win.location.reload(); });
       } catch (e) { console.warn('Orca Board: cannot read the .orcaboard file; using the defaults', e); }
     }
+    // "Show in Orca": the plugin's worker says whether this Orca lets it focus a terminal (an older
+    // plugin worker has no such request: no action).
+    if (inOrca) {
+      try { const j = await plugin.request('board.canJump', {}); jump = !!(j && j.jump === true); } catch (e) { jump = false; }
+    }
     let list = [];
     if (cfg.baseUrl) {
       let label = cfg.baseUrl;
@@ -1128,6 +1146,17 @@ function boardTransport(win, relay) {
       const s = sources[0];
       return !s.pinned && !s.fallback && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(String(s.address || ''))
         && !s.everUp && s.fails > 0;
+    },
+    // "Show in Orca": only inside Orca, and only when the plugin's worker can focus a terminal there.
+    canJump: () => jump,
+    // Asks the worker to bring Orca to an agent of the run `runId` (as the page names it). `want` is
+    // { kind, handles, worktree, title, dispatch, live }; the answer is { ok, shown, message }.
+    focusAgent: async (runId, want) => {
+      if (!jump) return { ok: false, shown: 'none', message: 'Not available here' };
+      const at = decompose(runId);
+      const input = Object.assign({}, want, at ? { source: at.src.pid, run: at.id } : {});
+      try { return await plugin.request('board.focusAgent', input); }
+      catch (e) { return { ok: false, shown: 'none', message: (e && e.message) || String(e) }; }
     },
   };
 }
@@ -1657,7 +1686,15 @@ function render(animate) {
     .attr('data-id', (d) => d.id).attr('tabindex', 0).attr('role', 'button')
     .attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`)
     .style('opacity', dur ? 0 : null)
-    .on('click', (e, d) => { e.stopPropagation(); activate(d); })
+    .on('click', (e, d) => {
+      e.stopPropagation();
+      // Inside Orca, the worker line of a card (the coordinator's run line) shows that agent in Orca.
+      if (net.canJump() && e.target && e.target.closest && e.target.closest('.badge')) {
+        const want = d.kind === 'coord' ? coordWant() : d.kind === 'task' ? workerWant(taskWorker(d.id)) : null;
+        if (want) { showInOrca(want); return; }
+      }
+      activate(d);
+    })
     .on('keydown', (e, d) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(d); } });
   en.append('title');
   const body = en.append('g').attr('class', 'body');
@@ -1730,6 +1767,7 @@ function render(animate) {
         + (w ? '\nworker: ' + [w.agent, w.model, w.worktree_id, w.state].filter(Boolean).join(' · ') : '')
         + (d.flags.length ? '\n' + d.flags.map((f) => '⚠ ' + f.label + ': ' + f.reason).join('\n') : '');
     }
+    if (net.canJump() && badge && (d.kind === 'coord' || d.disp)) tip += '\n\nClick the ' + (d.kind === 'coord' ? 'run' : 'worker') + ' line to show it in Orca';
     g.select(':scope > title').text(tip);
     fitText(g.select('.title').node(), title, d.w - 18 - (d.ndisp > 1 ? 34 : 0) - (d.gate ? 16 : 0));
     fitText(g.select('.meta').node(), meta, d.w - 18);
@@ -2443,6 +2481,56 @@ function select(id) {
 }
 function closePanel() { S.selected = null; render(false); renderPanel(); syncUrl(); }
 
+// ------------------------------------------------------------ show in Orca
+// show-in-orca:begin (tested by orca-panel/test/jump-page.test.ts)
+// Inside Orca, when the plugin's worker can focus a terminal there (net.canJump()), the coordinator and
+// every worker get a "Show in Orca" action: Orca shows the agent's workspace and focuses its terminal
+// (orca-panel/src/jump.ts). A task shows its current worker, else its latest. Never in a browser.
+const strs = (list) => [...new Set(list.filter((v) => typeof v === 'string' && v))];
+function coordWant() {
+  const r = S.run || {};
+  const handles = strs([r.coordinator_handle].concat(asArray(r.coordinator_handles).slice().reverse()));
+  return handles.length ? { kind: 'coordinator', handles, live: null } : null;
+}
+function workerWant(d) {
+  if (!d) return null;
+  const handles = strs([d.terminal_handle, d.assignee_handle]);
+  if (!handles.length && !d.worktree_id) return null;
+  const t = S.tasks.get(d.task_id);
+  return { kind: 'worker', handles, worktree: d.worktree_id || null, title: t ? taskTitle(t) : null, dispatch: d.id, live: isRunning(d) };
+}
+// The task's current worker (running), else its latest.
+function taskWorker(taskId) {
+  const ds = [...S.dispatches.values()].filter((d) => d.task_id === taskId)
+    .sort((a, b) => cmpT(b.created_at, a.created_at) || cmp(b.id, a.id));
+  return ds.find(isRunning) || ds[0] || null;
+}
+let toastTimer = null;
+function toast(text, bad) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.className = bad ? 'bad' : '';
+  t.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { t.hidden = true; }, bad ? 6000 : 3000);
+}
+async function showInOrca(want, button) {
+  if (!want || !net.canJump()) return;
+  if (button) button.disabled = true;
+  try {
+    const a = await net.focusAgent(S.run ? S.run.id : S.runId, want);
+    toast((a && a.message) || 'No answer from Orca', !(a && a.ok));
+  } finally { if (button) button.disabled = false; }
+}
+function jumpButton(want, what) {
+  if (!want || !net.canJump()) return null;
+  const b = el('button', 'jump', 'Show in Orca');
+  b.title = 'Show ' + what + ' in Orca: its workspace, with its terminal focused';
+  b.addEventListener('click', (e) => { e.stopPropagation(); showInOrca(want, b); });
+  return b;
+}
+// show-in-orca:end
+
 function kv(pairs) {
   const dl = el('dl', 'kv');
   for (const [k, v] of pairs) {
@@ -2522,7 +2610,10 @@ function renderPanel(resetScroll) {
 
   if (id === COORD) {
     const r = S.run || {};
-    head.append(el('h2', null, 'Coordinator'), close);
+    head.append(el('h2', null, 'Coordinator'));
+    const cj = jumpButton(coordWant(), 'the coordinator');
+    if (cj) head.append(cj);
+    head.append(close);
     p.append(head);
     const sub = el('div', 'p-sub');
     sub.append(el('code', null, r.raw_id || r.id || ''));
@@ -2544,7 +2635,10 @@ function renderPanel(resetScroll) {
   }
 
   const t = S.tasks.get(id);
-  head.append(el('h2', null, taskTitle(t)), close);
+  head.append(el('h2', null, taskTitle(t)));
+  const tj = jumpButton(workerWant(taskWorker(id)), 'its current worker');
+  if (tj) head.append(tj);
+  head.append(close);
   p.append(head);
   const sub = el('div', 'p-sub');
   sub.append(chipStatus(t.status), el('code', null, t.id));
@@ -2577,6 +2671,8 @@ function renderPanel(resetScroll) {
   if (!ds.length) p.append(el('div', 'none', 'Not dispatched.'));
   ds.forEach((d, i) => {
     const c = el('div', 'card-p' + (i === 0 ? ' cur' : ''));
+    const wj = jumpButton(workerWant(d), 'this worker');
+    if (wj) c.append(wj);
     const creator = d.creator_dispatch_id ? S.dispatches.get(d.creator_dispatch_id) : null;
     const st = el('span');
     st.append(el('span', 'chip ' + (isRunning(d) ? 'm-dispatch' : d.last_error ? 'st-failed' : 'm-neutral'), d.state || '?'));
@@ -2786,6 +2882,7 @@ function start() {
 }
 net.ready.then((cfg) => {
   if (cfg.run) S.runId = cfg.run;
+  if (net.canJump()) document.documentElement.classList.add('jumpable');
   net.onSources(() => { renderRail(); if (apiDown) showNoServer(); });
   renderRail(); start();
   // Quiet times and the idle-to-stale switch move with the clock, not only with new events.

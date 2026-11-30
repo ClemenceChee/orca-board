@@ -48,7 +48,8 @@ Pick the path that matches how you run Orca.
 In Orca, open **Settings → Plugins → Add plugin → From a Git URL…**, enter
 `https://github.com/Contextum-AI/orca-board` and approve it. Open **Podwatch** in the right sidebar: your runs are
 there. The plugin reads this desktop's Orca data itself, read-only, so there is no Python, no server and no port to
-set up. It also adds a compact panel and a `.orcaboard` file type that opens the board as a tab.
+set up. It also adds a compact panel and a `.orcaboard` file type that opens the board as a tab, and **Show in
+Orca** on workers and the coordinator takes you to that agent's terminal.
 [Orca plugin guide](https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md).
 
 ### 2. Browser or headless Orca: `uvx orca-board`
