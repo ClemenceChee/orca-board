@@ -98,7 +98,8 @@ Ready-made settings for all three paths (`.orcaboard` files, Board sources, thre
 ## How it works
 
 - Orca keeps its runs in a SQLite file, `orchestration.db`. The board opens it **read-only** (plus `PRAGMA query_only`)
-  and only runs `SELECT`s, so it cannot change Orca's state.
+  and only runs `SELECT`s, so it cannot change Orca's state. The server also runs Orca's read-only
+  `terminal list` command (cached, `ORCA_BOARD_ORCA_CLI`) to see whether a run's coordinator is still open.
 - The server polls the database about once a second and pushes changes to the page over Server-Sent Events. It uses
   the Python standard library only.
 - Inside Orca, the plugin's worker reads this desktop's database itself with the **same SQL files** and redaction

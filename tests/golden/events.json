@@ -183,7 +183,8 @@
         },
         "active_workers": 1,
         "pending_gates": 0,
-        "last_activity": "2026-01-05 10:00:00"
+        "last_activity": "2026-01-05 10:00:00",
+        "coordinator_open": null
       }
     },
     {

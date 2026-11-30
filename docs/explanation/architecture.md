@@ -97,9 +97,10 @@ The board must never change Orca's state. That is enforced in layers, so no sing
    writes on such a connection.
 2. **`PRAGMA query_only=ON`** on every connection: a second refusal inside SQLite.
 3. **SELECT-only SQL in one place.** The queries are the files in `orca_board/sql/`, run only by `board_sql.py`.
-   Tests fail on any write keyword or write statement in those files or in the Python sources, and on any SQL or
-   `subprocess` use in `server.py`.
-4. **No write endpoint.** The server handles `GET` and `HEAD` only and never runs Orca commands.
+   Tests fail on any write keyword or write statement in those files or in the Python sources, on any SQL in
+   `server.py`, and on any `subprocess` use outside `terminals.py`.
+4. **No write endpoint.** The server handles `GET` and `HEAD` only. The one Orca command it runs is the read-only
+   `terminal list --json` (`terminals.py`: an argument list, no shell, no stdin), for `coordinator_open`.
 5. **Tests.** A write attempted through the board's own connection must raise, even after turning `query_only` off.
    The optional live smoke test runs against a backup-API copy of your database, never the original.
 

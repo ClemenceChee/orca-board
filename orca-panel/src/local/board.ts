@@ -110,7 +110,9 @@ function shapeRun(r: Row): Json {
     task_counts: truthy(counts) ? counts : {},
     active_workers: r.active_workers,
     pending_gates: r.pending_gates,
-    last_activity: secs(r.last_activity)
+    last_activity: secs(r.last_activity),
+    // The Python server probes Orca's live terminals for this; the local reader cannot, so: unknown.
+    coordinator_open: null
   }
 }
 
