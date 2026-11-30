@@ -27,6 +27,8 @@ names starting with "Orca" for its own plugins). It adds:
 - **An editor for `.orcaboard` files**: open such a file and the full board fills a main-area tab.
 - **A setting, Board sources** (Settings → Plugins → Podwatch): where the board reads runs from. The default,
   `This desktop = local`, is this desktop's own Orca, read by the plugin itself. See [Board sources](#board-sources).
+- **Show in Orca**: jump from a worker or the coordinator on the board to its terminal in Orca. See
+  [Show in Orca](#show-in-orca).
 
 ## Requirements
 
@@ -47,14 +49,20 @@ names starting with "Orca" for its own plugins). It adds:
   reading the file needs no extra capability. Orca lists what the plugin asks for before you approve:
 
   ```text
-  Runs its own code in a separate Node.js process on the Orca host, with your user account's access to that machine.
+  Runs its own code in a separate Node.js process on the Orca host, with your user account’s access to that machine.
     - Read and change the plugin's own settings
+    - Read your projects and workspaces (names, branches, paths and agent status) and the terminals in them, and get notified when they change
+    - Open and rename your workspaces, hide projects from the sidebar or show them again, focus their terminals, open their files in Orca, and run its built-in commands
     adds panels: Podwatch
     adds panels: Podwatch (compact)
     adds customEditors: Podwatch
   ```
 
-  Nothing else: no storage, terminals, agents or workspace access.
+  The two workspace lines are Orca's wording for the `workspace:read` and `workspace:write` capabilities, which
+  [Show in Orca](#show-in-orca) needs (new in the release after 0.4.4). Podwatch uses them for that action only, and
+  only when you click it: it lists workspaces and their terminals to find the agent, focuses its terminal or shows its
+  workspace. It never renames, hides, opens files or runs commands, though Orca's wording names everything those
+  capabilities allow. Nothing else: no storage, agents, terminal input or output.
 
 ## Install
 
@@ -219,6 +227,33 @@ The file holds a small JSON config. An empty file means the defaults: every boar
 
 Edit and save the file and the tab restarts with the new settings. A file named only `.orcaboard` does not open in
 the editor; give it a name.
+
+### Show in Orca
+
+Inside Orca, the board can take you to an agent: Orca shows the agent's workspace and focuses its terminal.
+
+- **Full board** (the Podwatch panel and `.orcaboard` tabs): the side panel of a task has a **Show in Orca** button
+  for its current worker (else its latest), each worker card in it has one, and so does the coordinator's panel.
+  Clicking the worker line at the bottom of a task card, or the run line of the coordinator card, does the same.
+- **Compact panel**: click the coordinator (the run), a task or a worker in the tree.
+
+A short message says what happened: the terminal was shown; only its workspace was opened (the terminal is closed or
+not there any more); "This agent's terminal is closed"; or "Not found in this Orca" (for example a run from a board
+server whose terminals this desktop does not know).
+
+How it finds the agent, with what the board already knows (the terminal handles of the dispatch or the run's
+coordinator, the worker's worktree and its task title): first the terminal as the board names it; then the
+workspace whose path is the worker's worktree, and in it the terminal with that id (or the same terminal id behind a
+host prefix) or with the task's title; then that workspace without the terminal. For a run from a board server, its
+workspaces on SSH and remote-runtime hosts are tried first; for a run this desktop also has (the same run id on
+both sources), the handle from this desktop's own copy goes first.
+
+The action shows only where it can work: inside the Orca desktop app, on an Orca that offers plugins
+`terminal.focus` (host API 1.7, Orca 1.4.259 or newer). An older Orca, the browser client and the plain browser page
+show no button. It needs the workspace access above; an update from 0.4.4 asks for it once (`approval_required`
+from `orca plugin update`, or the approval prompt when you add the plugin again).
+
+![The side panel of a running task with Show in Orca, after a click](../screenshots/show-in-orca-1440.png)
 
 ## Desktop Orca with workspaces on an SSH host
 

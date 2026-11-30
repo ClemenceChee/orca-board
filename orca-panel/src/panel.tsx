@@ -24,7 +24,7 @@ import {
   update,
   type PanelContext
 } from 'orca'
-import { collectKeys, sourceTree, statusTone } from './lineage'
+import { collectKeys, focusFor, sourceTree, statusTone } from './lineage'
 import type { BoardOverview } from './protocol'
 
 const SETTINGS_PATH = 'Settings → Plugins → Podwatch → Board sources'
@@ -32,6 +32,24 @@ const SETTINGS_PATH = 'Settings → Plugins → Podwatch → Board sources'
 const runChoice = atom('run', 'active', { persist: 'plugin' })
 const overview = atom<BoardOverview | null>(null)
 const live = atom<Record<string, boolean>>({})
+/** The answer to the last "Show in Orca" (a tree click on the coordinator, a task or a worker). */
+const jumped = atom<{ ok: boolean; message: string } | null>(null)
+
+/** A Tree handler's value: the key itself, or `{ key }`. */
+const keyOf = (v: unknown): string => (typeof v === 'string' ? v : String((v as { key?: unknown } | null)?.key ?? ''))
+
+/** Clicking the coordinator, a task or a worker shows that agent in Orca, when this Orca allows it. */
+async function showInOrca(key: string): Promise<void> {
+  const data = read(overview)
+  if (!data?.jump) return
+  const want = focusFor(data.sources, key)
+  if (!want) return
+  try {
+    set(jumped, await plugin.request('board.focusAgent', want))
+  } catch (err) {
+    set(jumped, { ok: false, message: (err as Error)?.message || String(err) })
+  }
+}
 
 async function refresh(): Promise<void> {
   set(overview, await plugin.request('board.snapshot', { run: read(runChoice) }))
@@ -59,6 +77,7 @@ export default function Panel() {
   const data = read(overview)
   const choice = read(runChoice)
   const liveBy = read(live)
+  const jumpedNow = read(jumped)
   if (data === null) return <Spinner label="Loading Podwatch" />
   const reachable = data.sources.filter((s) => s.snapshot.ok)
   const failed = data.sources.filter((s) => !s.snapshot.ok)
@@ -104,7 +123,15 @@ export default function Panel() {
           </Row>
         ) : null
       )}
-      <Tree label="Lineage" items={items} defaultExpanded={collectKeys(items)} maxHeight="lg" />
+      <Tree
+        label="Lineage"
+        items={items}
+        defaultExpanded={collectKeys(items)}
+        maxHeight="lg"
+        onSelect={(v: unknown) => void showInOrca(keyOf(v))}
+        onAction={(v: unknown) => void showInOrca(keyOf(v))}
+      />
+      {data.jump ? <Text muted={!jumpedNow} size="xs" tone={jumpedNow && !jumpedNow.ok ? 'warning' : undefined}>{jumpedNow ? jumpedNow.message : 'Click the coordinator, a task or a worker to show it in Orca.'}</Text> : null}
       {messages.length ? (
         <List label="Latest messages">
           {messages.map((m) => (

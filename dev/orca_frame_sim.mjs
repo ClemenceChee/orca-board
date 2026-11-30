@@ -3,7 +3,7 @@
 //
 //   python3 dev/mock_api.py --name Desktop &              # board source 1 on 127.0.0.1:8519
 //   python3 dev/mock_api.py --port 8520 --name Remote &   # board source 2 on 127.0.0.1:8520
-//   node dev/orca_frame_sim.mjs             # http://127.0.0.1:8522/
+//   node dev/orca_frame_sim.mjs             # http://127.0.0.1:8522/ (--no-jump: an Orca without terminal.focus)
 //
 //   python3 tests/fixture_db.py /tmp/fx/orchestration.db  # the built-in local source over the fixture:
 //   ORCA_USER_DATA_PATH=/tmp/fx node dev/orca_frame_sim.mjs --sources 'This desktop = local, Remote = http://127.0.0.1:8520'
@@ -23,6 +23,7 @@ import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseSources, Relay, RelayError } from '../orca-panel/src/relay.ts'
 import { createLocal, routingFetch } from '../orca-panel/src/local/index.ts'
+import { handleFocus } from '../orca-panel/src/worker.ts'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
@@ -85,7 +86,23 @@ const relay = new Relay({
     else for (const res of pushes.values()) res.write(data)
   }
 })
+// "Show in Orca" over a stand-in orca.host that focuses any terminal and logs the call (no Orca here).
+// --no-jump: an Orca that does not offer terminal.focus, so the views hide the action.
+const JUMP = !args.includes('--no-jump')
+const simHost = {
+  has: (name) => JUMP && ['terminal.focus', 'terminal.list', 'workspace.list', 'workspace.open'].includes(name),
+  async call(name, params) {
+    console.log(`orca_frame_sim: host.call ${name} ${JSON.stringify(params)}`)
+    if (name === 'terminal.focus') return { focused: true }
+    if (name === 'workspace.list') return { workspaces: [], truncated: false }
+    if (name === 'terminal.list') return { terminals: [], truncated: false }
+    if (name === 'workspace.open') return { opened: true }
+    throw Object.assign(new Error(`unknown method ${name}`), { code: 'unknown_method' })
+  }
+}
 const handlers = {
+  'board.canJump': () => ({ jump: JUMP }),
+  'board.focusAgent': async (input) => handleFocus({ host: simHost }, input, await parseSources(SOURCES, { available: !!local.reader, reason: local.reason }), routingFetch(local.reader)),
   'board.sources': () => relay.list(),
   'board.get': (input) => relay.get(input),
   'board.get.chunk': (input) => relay.chunk(input),

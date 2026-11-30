@@ -17,8 +17,10 @@ User guide: [docs/guides/orca-panel.md](../docs/guides/orca-panel.md).
 | Setting **Board sources** (`sources`, multiline string) | | Where to read runs from, one `label = address` per line; default `This desktop = local` |
 
 Access requested: `trusted-worker` execution (the worker reads this desktop's `orchestration.db` read-only and makes
-HTTP requests to the board servers) and `settings:own` (it reads Board sources). Nothing else: reading Orca's own
-data folder needs no capability of its own.
+HTTP requests to the board servers), `settings:own` (it reads Board sources), and `workspace:read` plus
+`workspace:write` for Show in Orca only (`src/jump.ts`: `workspace.list`, `terminal.list`, `terminal.focus`,
+`workspace.open`, called when someone clicks the action). Nothing else: reading Orca's own data folder needs no
+capability of its own.
 
 ## How it is built
 
@@ -54,6 +56,10 @@ data folder needs no capability of its own.
   folder and mounts it into the editor frame.
 - **`src/panel.tsx`**, **`src/lineage.ts`** and **`src/protocol.ts`** are the compact panel, its tree and the typed
   request/event contract.
+- **`src/jump.ts`** is Show in Orca: `board.focusAgent` takes what a view knows about an agent (terminal handles,
+  worktree, task title) and tries `terminal.focus`, then the workspace with the worktree's path and its terminal,
+  then `workspace.open`; `board.canJump` tells the views whether to offer it (`orca.host.has('terminal.focus')`).
+  The worker and page tests are `test/jump.test.ts` and `test/jump-page.test.ts`.
 
 Board sources defaults to `This desktop = local`, the built-in local source (address `local`). The 0.3 default,
 `This desktop = http://127.0.0.1:8510`, is still read as it is from an existing setting, and a `local` entry falls

@@ -11,6 +11,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import type { BoardMessage, BoardOverview, BoardSnapshot, BoardSourceView } from './protocol'
 import { callerId, DEFAULT_BASE_URL, parseSources, Relay, RelayError, silenceWatch, silent, STREAM_SILENCE_MS, unreachable, type BoardSource, type LocalAvailability, type Target } from './relay.ts'
 import { createLocal, detectSqlite, routingFetch, type LocalReader, type LocalSupport } from './local/index.ts'
+import { canJump, focusAgent, JumpError, jumpHost, readFocusInput, type FocusAnswer } from './jump.ts'
 
 export { DEFAULT_BASE_URL }
 /** The setting that lists the board servers ("Board sources"): one `label = address` per line. */
@@ -48,6 +49,14 @@ function clip(text: unknown, max: number): string {
   return s.length > max ? s.slice(0, max - 1) + '…' : s
 }
 
+/** The distinct non-empty strings of a list, in order. */
+const strings = (list: unknown[]): string[] => [...new Set(list.filter((v): v is string => typeof v === 'string' && v !== ''))]
+
+/** A run's coordinator terminals, the current one (`coordinator_handle`) first, then the newest bound. */
+export function coordinatorHandles(r: Json): string[] {
+  return strings([r.coordinator_handle, ...(Array.isArray(r.coordinator_handles) ? [...r.coordinator_handles].reverse() : [])])
+}
+
 /** Shapes a /api/snapshot answer into what the panel draws. Message bodies are dropped here. */
 export function toSnapshot(base: string, data: Json): BoardSnapshot {
   const run = (r: Json) => ({
@@ -70,7 +79,7 @@ export function toSnapshot(base: string, data: Json): BoardSnapshot {
     baseUrl: base,
     generatedAt: String(data.generated_at ?? ''),
     runs: (data.runs ?? []).map(run),
-    run: data.run ? { ...run(data.run), taskCounts: data.run.task_counts ?? {} } : null,
+    run: data.run ? { ...run(data.run), taskCounts: data.run.task_counts ?? {}, coordinatorHandles: coordinatorHandles(data.run) } : null,
     tasks: (data.tasks ?? []).map((t: Json) => ({
       id: String(t.id),
       parentId: t.parent_id ?? null,
@@ -86,7 +95,9 @@ export function toSnapshot(base: string, data: Json): BoardSnapshot {
       presence: d.presence ?? null,
       agent: d.agent ?? null,
       creatorDispatchId: d.creator_dispatch_id ?? null,
-      lastError: d.last_error ? clip(d.last_error, 200) : null
+      lastError: d.last_error ? clip(d.last_error, 200) : null,
+      handles: strings([d.terminal_handle, d.assignee_handle]),
+      worktree: typeof d.worktree_id === 'string' ? d.worktree_id : null
     })),
     gates: (data.gates ?? []).map((g: Json) => ({
       id: String(g.id),
@@ -280,12 +291,60 @@ let watchers: Watchers | null = null
 let relay: Relay | null = null
 let local: LocalReader | null = null
 
+const ID = /^[A-Za-z0-9_.:-]{1,128}$/
+
+/**
+ * The handles of the same agent in this desktop's own copy of a run (the built-in local source), for a run
+ * drawn from a board server that this desktop also has: the local copy's terminal is the one this Orca knows.
+ * Empty when there is no local source, no such run or no such agent.
+ */
+export async function localHandles(fetchFn: typeof fetch, sources: BoardSource[], run: string, kind: string, dispatch: string | null): Promise<string[]> {
+  if (!sources.some((s) => s.kind === 'local' && s.address)) return []
+  try {
+    const res = await fetchFn(`local/api/snapshot?run=${encodeURIComponent(run)}&messages=0`, { headers: { accept: 'application/json' } })
+    if (!res.ok) return []
+    const j = (await res.json()) as Json
+    if (kind === 'coordinator') {
+      const r = j.run ?? {}
+      return String(r.id) === run ? coordinatorHandles(r) : []
+    }
+    const d = (Array.isArray(j.dispatches) ? j.dispatches : []).find((x: Json) => x && x.id === dispatch)
+    return d ? strings([d.terminal_handle, d.assignee_handle]) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * board.focusAgent: what a view knows about an agent in, Orca shown at that agent out (src/jump.ts). The view
+ * names the plugin source and the raw run id; for a board server source the local copy's handles go first.
+ */
+export async function handleFocus(orca: unknown, input: unknown, sources: BoardSource[], fetchFn: typeof fetch): Promise<FocusAnswer> {
+  const i = (input ?? {}) as Record<string, unknown>
+  const opt = (v: unknown, name: string): string | null => {
+    if (v == null || v === '') return null
+    if (typeof v !== 'string' || !ID.test(v)) throw new JumpError(`${name} has an unexpected shape`)
+    return v
+  }
+  const sourceId = opt(i.source, 'source')
+  const run = opt(i.run, 'run')
+  const dispatch = opt(i.dispatch, 'dispatch')
+  const source = sources.find((s) => s.id === sourceId)
+  const remote = !source || source.kind !== 'local'
+  const focus = readFocusInput({ ...i, remote })
+  if (remote && run) {
+    const mine = await localHandles(fetchFn, sources, run, focus.kind, dispatch)
+    focus.handles = [...new Set([...mine, ...focus.handles])].slice(0, 8)
+  }
+  return focusAgent(jumpHost(orca), focus)
+}
+
 /** Runs a relay call, passing its RelayError code (invalid_params) through to the frame. */
 async function guarded<T>(fn: () => T | Promise<T>): Promise<T> {
   try {
     return await fn()
   } catch (err) {
-    if (err instanceof RelayError) throw Object.assign(new Error(err.message), { code: err.code })
+    if (err instanceof RelayError || err instanceof JumpError) throw Object.assign(new Error(err.message), { code: err.code })
     throw err
   }
 }
@@ -305,7 +364,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   const sources = () => readSources(orca, availability)
   const fetchFn = routingFetch(local)
   const w = (watchers = new Watchers(orca, sources, fetchFn))
-  orca.panels.handle('board.snapshot', async ({ run }) => fetchOverview(await sources(), run, fetchFn))
+  // "Show in Orca" is offered only where this Orca lets the worker focus a terminal (src/jump.ts).
+  const jump = canJump(jumpHost(orca))
+  orca.panels.handle('board.snapshot', async ({ run }) => ({ ...(await fetchOverview(await sources(), run, fetchFn)), jump }))
   orca.panels.handle('board.watch', async ({ run }) => {
     await w.watch(run || 'active')
     return { watching: w.choice }
@@ -322,6 +383,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }))
   orca.panels.handle('board.sources', () => guarded(() => r.list()))
+  orca.panels.handle('board.canJump', () => ({ jump }))
+  orca.panels.handle('board.focusAgent', (input) => guarded(async () => handleFocus(orca, input, await sources(), fetchFn)))
   orca.panels.handle('board.get', (input) => guarded(() => r.get(input)))
   orca.panels.handle('board.get.chunk', (input) => guarded(() => r.chunk(input)))
   orca.panels.handle('board.stream.open', (input, ctx) => guarded(() => r.open(input, callerId(ctx))))
