@@ -70,7 +70,7 @@ class ResolveTests(unittest.TestCase):
     def test_bundled_cli_then_orca_ide(self):
         self.bundle()
         self.assertEqual(self.resolve(path=("orca-ide",)), self.bundled)
-        os.chmod(self.bundled, 0o644)
+        os.chmod(self.bundled, 0o600)
         self.assertEqual(self.resolve(path=("orca-ide",)), "/usr/bin/orca-ide", "not executable: skipped")
 
     def test_never_a_bare_orca_on_linux(self):
