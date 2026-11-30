@@ -94,6 +94,8 @@ export interface FocusRequest {
   worktree?: string | null
   /** Its task's title. */
   title?: string | null
+  /** The worker's agent (claude, codex, …). */
+  agent?: string | null
   /** The plugin source the run was read from, and the run's own (raw) id. */
   source?: string | null
   run?: string | null

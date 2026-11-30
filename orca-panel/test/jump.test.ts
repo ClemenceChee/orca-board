@@ -4,7 +4,7 @@
 // handles first for a run that is also on this desktop. Also the compact panel's request (src/lineage.ts).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { canJump, CLOSED, DESKTOP_ONLY, FINISHED, focusAgent, JumpError, NEEDS_ACCESS, NOT_FOUND, readFocusInput, rowMatch, sameTerminal, samePath, worktreePath, type FocusInput, type JumpHost } from '../src/jump.ts'
+import { canJump, DESKTOP_ONLY, FINISHED, NOT_CONNECTED, pickTerminal, focusAgent, JumpError, NEEDS_ACCESS, NOT_FOUND, readFocusInput, rowMatch, sameTerminal, samePath, worktreePath, type FocusInput, type JumpHost } from '../src/jump.ts'
 import { focusLog, handleFocus, localHandles, toSnapshot } from '../src/worker.ts'
 import { focusFor, workerLive } from '../src/lineage.ts'
 import type { BoardSource } from '../src/relay.ts'
@@ -111,9 +111,9 @@ test('nothing found: a clear message (closed, not in this Orca, another Orca)', 
   const host = fakeHost({ 'terminal.focus': err('action_failed'), 'workspace.list': { workspaces: [], truncated: false }, 'workspace.open': { opened: true } })
   assert.deepEqual(await focusAgent(host, worker({ live: false })), { ok: false, shown: 'none', message: FINISHED })
   assert.equal((await focusAgent(host, worker({ live: false, remote: true }))).message, FINISHED)
-  assert.equal((await focusAgent(host, worker({ live: false, worktree: null }))).message, CLOSED)
+  assert.equal((await focusAgent(host, worker({ live: false, worktree: null }))).message, FINISHED)
   assert.equal((await focusAgent(host, worker({ live: true }))).message, NOT_FOUND)
-  assert.equal((await focusAgent(host, worker({ live: true, remote: true }))).message, `${NOT_FOUND}: the agent runs on another Orca`)
+  assert.equal((await focusAgent(host, worker({ live: true, remote: true }))).message, NOT_CONNECTED)
   assert.equal(host.calls.some((c) => c.name === 'workspace.open'), false)
 })
 
@@ -165,7 +165,7 @@ test('readFocusInput refuses what is off the shape', () => {
   ]
   for (const input of bad) assert.throws(() => readFocusInput(input), JumpError, JSON.stringify(input))
   assert.deepEqual(readFocusInput({ kind: 'worker', handles: [H, H], worktree: 'r::/p' }),
-    { kind: 'worker', handles: [H], worktree: 'r::/p', title: null, remote: false, live: null })
+    { kind: 'worker', handles: [H], worktree: 'r::/p', title: null, agent: null, remote: false, live: null })
 })
 
 // ---------------------------------------------------------------- board.focusAgent in the worker
@@ -219,7 +219,7 @@ test('the compact snapshot carries the terminal handles and the worktree, and th
   assert.equal(snap.dispatches[1].worktree, 'r::/p1')
   const sources = [{ id: 's1', label: 'This desktop', address: 'local', snapshot: snap }]
   assert.deepEqual(focusFor(sources, 's1/run:run_a'), { source: 's1', run: 'run_a', kind: 'coordinator', handles: ['term_c2', 'term_c1'], live: null })
-  assert.deepEqual(focusFor(sources, 's1/task:task_1'), { source: 's1', run: 'run_a', kind: 'worker', handles: [H], worktree: 'r::/p1', title: 'Catalogue API', dispatch: 'ctx_1', live: true })
+  assert.deepEqual(focusFor(sources, 's1/task:task_1'), { source: 's1', run: 'run_a', kind: 'worker', handles: [H], worktree: 'r::/p1', title: 'Catalogue API', agent: null, dispatch: 'ctx_1', live: true })
   assert.equal(focusFor(sources, 's1/dispatch:ctx_0')!.live, false)
   assert.equal(focusFor(sources, 's1/gate:g1'), null)
   assert.equal(focusFor(sources, 'source:s1'), null)
@@ -288,12 +288,14 @@ test('one diagnostic line per call: handles and focus results, workspace.list co
   assert.match(lines[0], /^\[podwatch\] focusAgent \{/)
   const d = JSON.parse(lines[0].slice('[podwatch] focusAgent '.length))
   assert.deepEqual(d.handles, [H])
-  assert.deepEqual(d.focus, [{ id: H, result: 'error:action_failed' }])
+  assert.deepEqual(d.focus[0], { id: H, result: 'error:action_failed' })
   assert.equal(d.workspaces.total, 3)
   assert.deepEqual(d.workspaces.hostIds, ['local', 'ssh:gb10'])
   assert.deepEqual(d.workspaces.near.map((w: any) => w.id), ['ws-b', 'ws-c'])
   assert.deepEqual(d.matched, [{ id: 'ws-c', path: PATH, hostId: 'ssh:gb10' }])
-  assert.deepEqual(d.terminals, [{ workspace: 'ws-c', terminals: [{ id: 'term_shell', title: 'bash' }] }])
+  // The only terminal of the worker's own workspace is taken as its terminal (and here Orca did not move to it).
+  assert.deepEqual(d.terminals, [{ workspace: 'ws-c', terminals: [{ id: 'term_shell', title: 'bash' }], pick: 'only terminal' }])
+  assert.deepEqual(d.focus.at(-1), { id: 'term_shell', result: 'not_focused' })
   assert.equal(d.answer, a.message)
 })
 
@@ -308,4 +310,98 @@ test('focusLog writes with console.log and with orca.log when Orca has it', () =
     console.log = real
   }
   assert.deepEqual(seen, ['console [podwatch] focusAgent {}', 'orca [podwatch] focusAgent {}', 'console x'])
+})
+
+// ---------------------------------------------------------------- the setups, one by one
+
+const STALE = () => err('terminal_handle_stale')
+const ENV = 'runtime:162fd920-a8ec-4270-b0f5-fa7f49921343'
+
+test('setup 1, desktop only: the board\'s handle is the desktop\'s own and is focused directly', async () => {
+  const host = fakeHost({ 'terminal.focus': ({ terminalId }: any) => ({ focused: terminalId === H }), 'workspace.list': { workspaces: [] } })
+  const a = await focusAgent(host, worker({ remote: false }))
+  assert.equal(a.shown, 'terminal')
+  assert.deepEqual(host.calls.map((c) => c.name), ['terminal.focus'])
+})
+
+test('setup 2, desktop with SSH workspaces: the handle as it is, else the ssh: row by path and an id from terminal.list', async () => {
+  const direct = fakeHost({ 'terminal.focus': { focused: true } })
+  assert.equal((await focusAgent(direct, worker())).shown, 'terminal')
+  const sshId = 'pty-7'
+  const host = fakeHost({
+    'terminal.focus': ({ terminalId }: any) => (terminalId === sshId ? { focused: true } : STALE()),
+    'workspace.list': { workspaces: [{ id: 'identity:abc', kind: 'worktree', name: 'w', path: PATH, branch: 'b', hostId: 'ssh:build-box' }], truncated: false },
+    'terminal.list': { terminals: [{ id: 'pty-6', title: 'zsh' }, { id: sshId, title: 'claude · Catalogue API' }], truncated: false }
+  })
+  const a = await focusAgent(host, worker())
+  assert.equal(a.shown, 'terminal')
+  assert.deepEqual(host.calls.at(-1), { name: 'terminal.focus', params: { terminalId: sshId } })
+})
+
+test('setup 3, desktop attached to a remote runtime: a stale handle, then the runtime: row and the desktop\'s own handle', async () => {
+  const lines: string[] = []
+  const desktopHandle = 'h-runtime-41'
+  const wt = `cc226f47-8018-4e6b-bf38-aa9ecfc7c3a2::${PATH}`
+  const host = fakeHost({
+    'terminal.focus': ({ terminalId }: any) => (terminalId === desktopHandle ? { focused: true } : STALE()),
+    'workspace.list': { workspaces: [
+      { id: 'identity:local-1', kind: 'worktree', name: 'l', path: 'C:\\Users\\dev\\proj', branch: 'main', hostId: 'local' },
+      { id: 'identity:rt-1', kind: 'worktree', name: 'catalogue-api', path: PATH, branch: 'b', hostId: ENV }
+    ], truncated: false },
+    // Desktop-side handles carry no uuid of the host DB: the agent is recognised by its title.
+    'terminal.list': { terminals: [{ id: 'h-runtime-40', title: 'bash' }, { id: desktopHandle, title: '✳ Claude Code' }], truncated: false },
+    'workspace.open': { opened: true }
+  })
+  const a = await focusAgent(host, worker({ worktree: wt, remote: true, title: 'Catalogue API', agent: 'claude' }), (l) => lines.push(l))
+  assert.deepEqual(a, { ok: true, shown: 'terminal', message: 'Showing this worker in Orca' })
+  assert.deepEqual(host.calls.find((c) => c.name === 'terminal.list')!.params, { workspaceId: 'identity:rt-1' })
+  const d = JSON.parse(lines[0].slice('[podwatch] focusAgent '.length))
+  assert.deepEqual(d.focus[0], { id: H, result: 'error:terminal_handle_stale' })
+  assert.equal(d.terminals[0].pick, 'agent title')
+})
+
+test('setup 3, when focus with the desktop\'s handle still fails: workspace.open on the runtime: row', async () => {
+  const host = fakeHost({
+    'terminal.focus': STALE(),
+    'workspace.list': { workspaces: [{ id: 'identity:rt-1', kind: 'worktree', name: 'w', path: PATH, branch: 'b', hostId: ENV }], truncated: false },
+    'terminal.list': { terminals: [{ id: 'h-1', title: 'Claude Code' }], truncated: false },
+    'workspace.open': { opened: true }
+  })
+  const a = await focusAgent(host, worker({ remote: true }))
+  assert.equal(a.shown, 'workspace')
+  assert.match(a.message, /^Opened its workspace/)
+  assert.deepEqual(host.calls.at(-1), { name: 'workspace.open', params: { workspaceId: 'identity:rt-1' } })
+})
+
+test('setup 4, remote only (browser client, no terminal.focus offered): no action, no host calls', async () => {
+  const web = fakeHost({}) // has() answers false for everything there
+  assert.equal(canJump(web), false)
+  assert.equal((await focusAgent(web, worker())).ok, false)
+  assert.deepEqual(web.calls, [])
+})
+
+test('setup 5, a board source this desktop is not connected to: not connected, or finished', async () => {
+  const host = fakeHost({
+    'terminal.focus': STALE(),
+    'workspace.list': { workspaces: [{ id: 'identity:x', kind: 'worktree', name: 'x', path: '/elsewhere/x', branch: null, hostId: 'local' }], truncated: false },
+    'terminal.list': { terminals: [], truncated: false },
+    'workspace.open': { opened: true }
+  })
+  assert.equal((await focusAgent(host, worker({ remote: true, live: true }))).message, NOT_CONNECTED)
+  assert.equal((await focusAgent(host, worker({ remote: true, live: false }))).message, FINISHED)
+  assert.equal((await focusAgent(host, { kind: 'coordinator', handles: [H], worktree: null, title: null, remote: true, live: null })).message, NOT_CONNECTED)
+  // The local source never says "not connected": its agents are this Orca's own.
+  assert.notEqual((await focusAgent(host, worker({ remote: false, live: true }))).message, NOT_CONNECTED)
+  assert.equal(host.calls.some((c) => c.name === 'workspace.open'), false)
+})
+
+test('pickTerminal: ids only from the list; titles and the only terminal count inside the worker\'s own worktree', () => {
+  const base = { kind: 'worker' as const, handles: [H], title: 'Catalogue API', agent: 'codex' }
+  assert.deepEqual(pickTerminal([{ id: `x:${H}` }], base, false), { id: `x:${H}`, pick: 'handle' })
+  assert.deepEqual(pickTerminal([{ id: 'a', title: 'Catalogue API run' }, { id: 'b', title: 'bash' }], base, true), { id: 'a', pick: 'task title' })
+  assert.deepEqual(pickTerminal([{ id: 'a', title: 'Codex' }, { id: 'b', title: 'bash' }], base, true), { id: 'a', pick: 'agent title' })
+  assert.deepEqual(pickTerminal([{ id: 'a', title: 'bash' }], base, true), { id: 'a', pick: 'only terminal' })
+  assert.deepEqual(pickTerminal([{ id: 'a', title: 'bash' }], base, false), { id: null, pick: '' })
+  assert.deepEqual(pickTerminal([{ id: 'a', title: 'bash' }, { id: 'b', title: 'zsh' }], base, true), { id: null, pick: '' })
+  assert.deepEqual(pickTerminal([{ id: 'a', title: 'bash' }], { ...base, kind: 'coordinator' }, true), { id: null, pick: '' })
 })

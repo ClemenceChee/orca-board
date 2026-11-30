@@ -125,7 +125,7 @@ test('the side panel button: none without the action; with it, the current worke
   assert.equal(on.sent.length, 1)
   assert.equal(on.sent[0].runId, 's1~run_a')
   assert.deepEqual(JSON.parse(JSON.stringify(on.sent[0].want)),
-    { kind: 'worker', handles: ['term_w'], worktree: 'r::/p1', title: 'Catalogue API', dispatch: 'ctx_1', live: true })
+    { kind: 'worker', handles: ['term_w'], worktree: 'r::/p1', title: 'Catalogue API', agent: null, dispatch: 'ctx_1', live: true })
   assert.equal(on.toastEl.hidden, false)
   assert.equal(on.toastEl.textContent, 'Showing this worker in Orca')
   assert.deepEqual(JSON.parse(JSON.stringify(on.api.coordWant())), { kind: 'coordinator', handles: ['term_c2', 'term_c1'], live: null })
