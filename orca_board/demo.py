@@ -157,8 +157,9 @@ class DemoRun:
         stamps += [norm(t["created_at"]) for t in self.tasks.values() if t["run_id"] == rid]
         stamps += [norm(d["created_at"]) for d in self.dispatches.values() if d["run_id"] == rid]
         out = dict(r)
+        # The demo's coordinators never close: coordinator_open stays True, so the demo is deterministic.
         out.update(task_counts=counts, active_workers=active, pending_gates=pending,
-                   last_activity=max(stamps) if stamps else None)
+                   last_activity=max(stamps) if stamps else None, coordinator_open=True)
         return out
 
     def add_task(self, tid, rid, title, status, parent=None, deps=(), spec="", result=None,

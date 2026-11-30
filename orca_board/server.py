@@ -5,7 +5,8 @@ Runs on Linux, macOS and Windows; see orca_board/paths.py for where the database
 Implements docs/reference/api.md: /api/snapshot, /api/events (SSE), /api/history, /api/profiles,
 /api/health, /api/sources, plus static serving of index.html and /vendor/* from the package's static/ folder.
 Standard library only. All SQL lives in board_sql.py; this file has none. There is no endpoint that
-writes and no call to Orca. With --source, the same endpoints can also be answered by another board
+writes, and the only call to Orca is its read-only `terminal list` command, cached (terminals.py), for
+each run summary's `coordinator_open`. With --source, the same endpoints can also be answered by another board
 server (sources.py), on `source=<label>`. With --demo, they answer from a built-in synthetic run
 (demo.py) instead of a database.
 
@@ -36,7 +37,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from . import __version__, board_sql, demo, paths, redact, service, sources, thresholds, units
+from . import __version__, board_sql, demo, paths, redact, service, sources, terminals, thresholds, units
 
 # Static files are found relative to this package, never through the working directory.
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -93,15 +94,26 @@ def resolve_run(conn, value):
     return value
 
 
-def snapshot(conn, run_param="active", n_messages=DEFAULT_MESSAGES):
+def _live(probe):
+    """The live terminal handles from a terminals.Probe (cached), or None when unknown or no probe."""
+    return probe.handles() if probe is not None else None
+
+
+def with_open(run, live):
+    """A run summary with `coordinator_open` (terminals.coordinator_open); None passes through."""
+    return dict(run, coordinator_open=terminals.coordinator_open(run, live)) if run is not None else None
+
+
+def snapshot(conn, run_param="active", n_messages=DEFAULT_MESSAGES, probe=None):
     run_id = resolve_run(conn, run_param)
     resolver = board_sql.Resolver(conn)
     cur = board_sql.cursor(conn)
-    focused = board_sql.run(conn, run_id) if run_id else None
+    live = _live(probe)
+    focused = with_open(board_sql.run(conn, run_id), live) if run_id else None
     return {
         "generated_at": board_sql.now(conn),
         "cursor": api_cursor(cur),
-        "runs": board_sql.runs(conn),
+        "runs": [with_open(r, live) for r in board_sql.runs(conn)],
         "run": focused,
         "tasks": board_sql.tasks(conn, run_id) if run_id else [],
         "dispatches": board_sql.dispatches(conn, run_id) if run_id else [],
@@ -119,14 +131,14 @@ def _stats_sig(st):
     return _sig(dict(st, time={k: v for k, v in st["time"].items() if k != "idle_s"}))
 
 
-def history(conn, run_param):
+def history(conn, run_param, probe=None):
     if not run_param or run_param == "active":
         run_id = board_sql.active_run_id(conn)
         if run_id is None:
             raise NotFound("unknown run")
     else:
         run_id = resolve_run(conn, run_param)
-    return {"run": board_sql.run(conn, run_id), "events": board_sql.history(conn, run_id)}
+    return {"run": with_open(board_sql.run(conn, run_id), _live(probe)), "events": board_sql.history(conn, run_id)}
 
 
 def profiles(conn, run_param, window, configured):
@@ -177,11 +189,14 @@ class ChangeFeed:
     """Per-SSE-client change tracker. Cursors pick the candidate rows (timestamps at or past the
     cursor, so rows written in the same second are not lost); a per-row signature makes sure each
     change is sent once. Tasks of a changed dispatch are re-checked too, because a task's status can
-    move without its timestamps moving."""
+    move without its timestamps moving. Run summaries carry `coordinator_open` from `probe` (cached), so
+    a coordinator terminal that closes changes its run's signature and sends a `run` event."""
 
-    def __init__(self, conn, run_id=None, since=None):
+    def __init__(self, conn, run_id=None, since=None, probe=None):
         self.conn = conn
         self.run_id = run_id
+        self.probe = probe
+        self.live = _live(probe)
         cur = board_sql.cursor(conn)
         self.msg_seq = cur["message_seq"] if since is None else int(since)
         self.task_ts = cur["task_ts"]
@@ -191,7 +206,7 @@ class ChangeFeed:
         self.task_sig = {t["id"]: _sig(t) for t in board_sql.tasks(conn, run_id)}
         self.dispatch_sig = {d["id"]: _sig(d) for d in board_sql.dispatches(conn, run_id)}
         self.gate_sig = {g["id"]: _sig(g) for g in board_sql.gates(conn, run_id)}
-        self.run_sig = {r["id"]: _sig(r) for r in board_sql.runs(conn)}
+        self.run_sig = {r["id"]: _sig(with_open(r, self.live)) for r in board_sql.runs(conn)}
         self.stats_sig = _stats_sig(board_sql.stats(conn, run_id)) if run_id else None
 
     def cursor(self):
@@ -241,12 +256,15 @@ class ChangeFeed:
         events += [("dispatch", d) for d in changed_d]
         events += [("gate", g) for g in changed_g]
 
-        # Runs: a new run, a moved runs.updated_at, or changed counts. There are few runs, and their
-        # counts move with every task or dispatch change, so all summaries are compared.
+        # Runs: a new run, a moved runs.updated_at, changed counts, or a changed set of live terminals
+        # (coordinator_open). There are few runs, and their counts move with every task or dispatch
+        # change, so all summaries are compared.
         cur_run_ts = board_sql.cursor(conn)["run_ts"]
-        if events or cur_run_ts != self.run_ts:
-            self.run_ts = cur_run_ts
+        live = _live(self.probe)
+        if events or cur_run_ts != self.run_ts or live != self.live:
+            self.run_ts, self.live = cur_run_ts, live
             for r in board_sql.runs(conn):
+                r = with_open(r, live)
                 s = _sig(r)
                 if self.run_sig.get(r["id"]) != s:
                     self.run_sig[r["id"]] = s
@@ -566,12 +584,12 @@ class Handler(BaseHTTPRequestHandler):
                 if run_demo:
                     return self._json(200, run_demo.snapshot(q.get("run", "active"), n))
                 with self._conn() as conn:
-                    return self._json(200, snapshot(conn, q.get("run", "active"), n))
+                    return self._json(200, snapshot(conn, q.get("run", "active"), n, self.server.terminal_probe))
             if path == "/api/history":
                 if run_demo:
                     return self._json(200, run_demo.history(q.get("run")))
                 with self._conn() as conn:
-                    return self._json(200, history(conn, q.get("run")))
+                    return self._json(200, history(conn, q.get("run"), self.server.terminal_probe))
             if path == "/api/profiles":
                 return self._json(200, self._profiles(q))
             if path == "/api/events":
@@ -794,7 +812,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if conn is not None:
                 run_id = None if run_param == "all" else resolve_run(conn, run_param)
-                feed = ChangeFeed(conn, run_id, since)
+                feed = ChangeFeed(conn, run_id, since, self.server.terminal_probe)
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -857,8 +875,10 @@ class BoardServer(ThreadingHTTPServer):
     allow_reuse_address = False  # set per OS in server_bind()
 
     def __init__(self, addr, db, handler=Handler, allowed_hosts=(), redact=True,
-                 max_sse=MAX_SSE_CLIENTS, board_sources=None, health_thresholds=None, demo_run=None):
+                 max_sse=MAX_SSE_CLIENTS, board_sources=None, health_thresholds=None, demo_run=None,
+                 terminal_probe=None):
         self.db_path = db
+        self.terminal_probe = terminal_probe  # a terminals.Probe for coordinator_open; None: always null
         self.demo = demo_run  # a demo.DemoRun: the API answers from it, and `db` is never opened
         self.thresholds = dict(health_thresholds or {})
         self.profile_cache = {}
@@ -1020,7 +1040,7 @@ def print_once(conn, run_param, redacted=True):
 
 
 def serve(path, port, host=HOST, allowed_hosts=(), redacted=True, board_sources=None, health_thresholds=None,
-          demo_run=None):
+          demo_run=None, terminal_probe=None):
     """Serve the board until interrupted. Returns the exit status. With `demo_run`, `path` is not used."""
     if port_in_use(host, port):
         sys.stderr.write("orca-board: port %d on %s is already in use; use --port or set "
@@ -1028,7 +1048,8 @@ def serve(path, port, host=HOST, allowed_hosts=(), redacted=True, board_sources=
         return 2
     try:
         httpd = BoardServer((host, port), path, allowed_hosts=allowed_hosts, redact=redacted,
-                            board_sources=board_sources, health_thresholds=health_thresholds, demo_run=demo_run)
+                            board_sources=board_sources, health_thresholds=health_thresholds, demo_run=demo_run,
+                            terminal_probe=terminal_probe)
     except OSError as exc:
         codes = {exc.errno, getattr(exc, "winerror", None)}
         if codes & ADDR_IN_USE:
@@ -1216,7 +1237,8 @@ def main(argv=None):
     finally:
         conn.close()
     return serve(path, port, allowed_hosts=allowed, redacted=not args.no_redact,
-                 board_sources=sources.Sources(label, remotes), health_thresholds=limits)
+                 board_sources=sources.Sources(label, remotes), health_thresholds=limits,
+                 terminal_probe=terminals.Probe())
 
 
 if __name__ == "__main__":

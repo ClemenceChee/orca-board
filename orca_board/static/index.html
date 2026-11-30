@@ -93,8 +93,8 @@ header {
 .dot.gate { background: var(--gate); border-color: var(--gate); animation: blink 1.2s ease-in-out infinite; }
 .dot.attention { background: var(--s-failed); border-color: var(--s-failed); }
 .dot.done { border-color: var(--s-completed); }
-.dot.stale, .dot.abandoned { border-style: dashed; }
-.dot.abandoned { opacity: .6; }
+.dot.stale, .dot.abandoned, .dot.ended { border-style: dashed; }
+.dot.abandoned, .dot.ended { opacity: .6; }
 /* state groups in the run rail: a small heading per state; Done and Stale fold */
 #runs .grp-h { margin: 6px 0 2px; padding: 0 8px; font-size: 11px; color: var(--muted); }
 #runs .grp-h > * { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 0; margin: 0;
@@ -111,8 +111,8 @@ header {
 .st-tag.t-gate { color: var(--gate); }
 .st-tag.t-attention { color: var(--s-failed); }
 .st-tag.t-running { color: var(--s-completed); }
-.st-tag.t-idle, .st-tag.t-stale, .st-tag.t-abandoned, .st-tag.t-done { color: var(--muted); font-weight: 400; }
-#runs li.r-stale .run-obj, #runs li.r-abandoned .run-obj, #runs li.r-done .run-obj { font-weight: 500; color: var(--muted); }
+.st-tag.t-idle, .st-tag.t-stale, .st-tag.t-abandoned, .st-tag.t-ended, .st-tag.t-done { color: var(--muted); font-weight: 400; }
+#runs li.r-stale .run-obj, #runs li.r-abandoned .run-obj, #runs li.r-ended .run-obj, #runs li.r-done .run-obj { font-weight: 500; color: var(--muted); }
 .run-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 3px 0 0 15px; color: var(--muted); font-size: 11px; align-items: center; }
 .run-meta code { font-family: var(--mono); font-size: 11px; }
 .cnt { display: inline-flex; align-items: center; gap: 3px; }
@@ -732,29 +732,62 @@ function healthFlags(input) {
 //   idle      nothing runs, work is still open, and the run was active in the last STALE_AFTER_S
 //   stale     the same, but quiet for STALE_AFTER_S to ABANDONED_AFTER_S: worth a look or a restart
 //   abandoned quiet for longer than ABANDONED_AFTER_S: most likely left behind
+//   ended     tasks are left open, but the run is over: its coordinator moved on to a newer run
+//             (superseded, see supersededBy), its coordinator terminals are all closed (the server's
+//             coordinator_open is false), or it is Orca's legacy state (isLegacyRun)
 //   done      every task completed and nothing runs or waits
 // A failed run that stayed quiet past STALE_AFTER_S ages the same way, so old failures do not hold the top.
+// Gate, running and done win over ended; ended wins over attention and the time-based states.
+// `sup` is supersededBy() of the run list this run is shown in; without it nothing counts as superseded.
 const STALE_AFTER_S = 6 * 3600;
 const ABANDONED_AFTER_S = 12 * 3600;
-const RUN_STATES = ['gate', 'attention', 'running', 'idle', 'stale', 'abandoned', 'done'];
-function runState(r, now) {
+const RUN_STATES = ['gate', 'attention', 'running', 'idle', 'stale', 'abandoned', 'ended', 'done'];
+const RAIL_FOLDED = ['abandoned', 'ended', 'done'];
+// Orca's adopted pre-run state ("Legacy orchestration state (inspect only)"): never a live run.
+const LEGACY_RUN_ID = 'run_legacy_local';
+const isLegacyRun = (r) => !!r && String(r.raw_id != null ? r.raw_id : r.id) === LEGACY_RUN_ID;
+// Which runs a newer run superseded: run id -> the newest run created after it, from the same source
+// (source_id), that shares at least one coordinator handle with it (term_… or orca_session_id:…). One
+// coordinator terminal that ran waves 0 to 4 and now runs wave 5 supersedes waves 0 to 4 with wave 5.
+function supersededBy(runs) {
+  const rows = (Array.isArray(runs) ? runs : []).filter((r) => r && r.id != null).map((r) => ({ r, t: tMs(r.created_at),
+    h: new Set([r.coordinator_handle].concat(Array.isArray(r.coordinator_handles) ? r.coordinator_handles : [])
+      .filter((v) => typeof v === 'string' && v)) }));
+  const out = new Map();
+  for (const a of rows) {
+    if (a.t == null || !a.h.size) continue;
+    let by = null;
+    for (const b of rows) {
+      if (b === a || b.t == null || b.t <= a.t || b.r.source_id !== a.r.source_id) continue;
+      if ([...b.h].some((h) => a.h.has(h)) && (!by || b.t > by.t)) by = b;
+    }
+    if (by) out.set(a.r.id, by.r);
+  }
+  return out;
+}
+function runState(r, now, sup) {
   const counts = r && r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
   const n = (k) => Number(counts[k]) || 0;
   const total = Object.values(counts).reduce((a, v) => a + (Number(v) || 0), 0);
   const last = tMs(r && r.last_activity) ?? tMs(r && r.updated_at) ?? tMs(r && r.created_at);
   const quiet_s = last == null ? null : Math.max(0, (now - last) / 1000);
-  const out = (state) => ({ state, quiet_s, failed: n('failed'), blocked: n('blocked'), total });
+  const superseded_by = (r && sup && sup.get(r.id)) || null;
+  const closed = !!r && r.coordinator_open === false;
+  const out = (state) => Object.assign({ state, quiet_s, failed: n('failed'), blocked: n('blocked'), total },
+    state === 'ended' ? { open: total - n('completed'), superseded_by, closed, legacy: isLegacyRun(r) } : {});
   if ((Number(r && r.pending_gates) || 0) > 0) return out('gate');
   if ((Number(r && r.active_workers) || 0) > 0) return out('running');
   if (total > 0 && n('completed') === total) return out('done');
+  if (superseded_by || closed || isLegacyRun(r)) return out('ended');
   if (quiet_s == null || quiet_s > ABANDONED_AFTER_S) return out('abandoned');
   if (quiet_s > STALE_AFTER_S) return out('stale');
   if (n('failed') || n('blocked')) return out('attention');
   return out('idle');
 }
-// Rail order: by state, then the most recent activity first.
-function sortRuns(runs, now) {
-  return runs.map((r) => ({ r, s: runState(r, now) }))
+// Rail order: by state, then the most recent activity first. `sup` defaults to supersededBy(runs).
+function sortRuns(runs, now, sup) {
+  sup = sup || supersededBy(runs);
+  return runs.map((r) => ({ r, s: runState(r, now, sup) }))
     .sort((a, b) => RUN_STATES.indexOf(a.s.state) - RUN_STATES.indexOf(b.s.state)
       || (a.s.quiet_s ?? Infinity) - (b.s.quiet_s ?? Infinity)
       || (String(b.r.id) > String(a.r.id) ? 1 : String(b.r.id) < String(a.r.id) ? -1 : 0));
@@ -1351,15 +1384,14 @@ async function checkHealth() {
 }
 
 // ------------------------------------------------------------ left rail
-// The rail sorts runs by where they stand (runState) under a small heading per state. Done and abandoned
-// runs fold into their heading; a click opens it, and the choice is remembered per viewer. The run on
-// the board stays listed even inside a folded group.
+// The rail sorts runs by where they stand (runState) under a small heading per state. Abandoned, ended
+// and done runs fold into their heading (RAIL_FOLDED); a click opens it, and the choice is remembered per
+// viewer. The run on the board stays listed even inside a folded group.
 const RAIL_OPEN_KEY = 'orca-board.railOpen';
 const RUN_QUIET_NOTE_S = 15 * 60;
-const RAIL_FOLDED = ['abandoned', 'done'];
 const hrs = (sec) => Math.round(sec / 3600) + 'h';
 const RAIL_LABEL = { gate: 'Needs you', attention: 'Needs attention', running: 'Running', idle: 'Quiet',
-  stale: 'Stale ' + hrs(STALE_AFTER_S) + '+', abandoned: 'Stale ' + hrs(ABANDONED_AFTER_S) + '+', done: 'Done' };
+  stale: 'Stale ' + hrs(STALE_AFTER_S) + '+', abandoned: 'Stale ' + hrs(ABANDONED_AFTER_S) + '+', ended: 'Ended', done: 'Done' };
 const RAIL_HINT = {
   gate: 'A decision gate waits for your answer.',
   attention: 'Nothing runs and a task failed or is blocked.',
@@ -1367,6 +1399,7 @@ const RAIL_HINT = {
   idle: 'Nothing runs right now, but work is open and the run was active in the last ' + hrs(STALE_AFTER_S) + '.',
   stale: 'Work is open but nothing happened for ' + hrs(STALE_AFTER_S) + ' to ' + hrs(ABANDONED_AFTER_S) + ': worth a look.',
   abandoned: 'Work is open but nothing happened for over ' + hrs(ABANDONED_AFTER_S) + ': most likely left behind.',
+  ended: 'The coordinator closed or moved on to a newer run; tasks were left open.',
   done: 'Every task completed.',
 };
 const railOpen = (() => { try { return new Set(JSON.parse(window.localStorage.getItem(RAIL_OPEN_KEY) || '[]')); } catch (e) { return new Set(); } })();
@@ -1382,7 +1415,9 @@ function renderRail() {
   const curId = S.run ? S.run.id : null;
   const now = railNow();
   const sources = net.sources ? net.sources() : null;
-  if (!sources) { ul.replaceChildren(...railGroups([...S.runs.values()], curId, now)); return; }
+  // Superseded runs, from every run on the board at once: supersededBy() keeps each source to itself.
+  const sup = supersededBy([...S.runs.values()]);
+  if (!sources) { ul.replaceChildren(...railGroups([...S.runs.values()], curId, now, null, sup)); return; }
   // Several sources: a section per source (label, status, run count) with the runs only it has, then
   // the runs several sources have, listed once with a badge per source.
   const g = groupRuns([...S.runs.values()], sources);
@@ -1397,7 +1432,7 @@ function renderRail() {
     items.push(h);
     if (net.firstRun && net.firstRun()) items.push(el('li', 'src-err setup', 'no board server yet; see the setup steps'));
     else if (src.status === 'unreachable' && src.detail) items.push(el('li', 'src-err', src.detail));
-    items.push(...railGroups(g.perSource.get(src.id), curId, now));
+    items.push(...railGroups(g.perSource.get(src.id), curId, now, null, sup));
   }
   if (g.shared.length) {
     const h = el('li', 'src-h shared');
@@ -1410,14 +1445,14 @@ function renderRail() {
       const mine = m.copies.find((r) => r.id === curId);
       return [mine || m.run, (li) => li.append(sourceBadges(m.copies, mine ? mine.id : m.run.id, label))];
     }));
-    items.push(...railGroups([...shown.keys()], curId, now, (r, li) => shown.get(r)(li)));
+    items.push(...railGroups([...shown.keys()], curId, now, (r, li) => shown.get(r)(li), sup));
   }
   ul.replaceChildren(...items);
 }
-// One list of runs as state groups: a heading (label, count; Done and Stale fold) and its runs.
-function railGroups(runs, curId, now, decorate) {
+// One list of runs as state groups: a heading (label, count; RAIL_FOLDED groups fold) and its runs.
+function railGroups(runs, curId, now, decorate, sup) {
   const items = [];
-  const sorted = sortRuns(runs, now);
+  const sorted = sortRuns(runs, now, sup);
   for (const state of RUN_STATES) {
     const group = sorted.filter((x) => x.s.state === state);
     if (!group.length) continue;
@@ -1468,6 +1503,12 @@ function stateText(r, st) {
     case 'attention': return [st.failed && st.failed + ' failed', st.blocked && st.blocked + ' blocked']
       .filter(Boolean).join(' · ') + (ago ? ' · ' + ago + ' ago' : '');
     case 'done': return ago ? 'done ' + ago + ' ago' : 'done';
+    // Why it ended: the newer run its coordinator moved on to, a closed coordinator, or legacy state.
+    case 'ended': {
+      const by = st.superseded_by && String(st.superseded_by.objective || shortId(st.superseded_by.raw_id || st.superseded_by.id));
+      return st.open + ' open · ' + (by ? 'superseded by ' + (by.length > 40 ? by.slice(0, 39) + '…' : by)
+        : st.closed ? 'coordinator closed' : 'legacy state');
+    }
     default: return ago ? 'quiet ' + ago : 'no activity';
   }
 }

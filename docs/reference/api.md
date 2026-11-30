@@ -51,7 +51,8 @@ When `message_dispatch_provenance` has a row for the message, its `dispatch_id` 
 ```jsonc
 Run      { "id", "objective", "coordinator_handle", "coordinator_handles": [str], "created_at", "updated_at",
            "task_counts": { "<status>": int }, "active_workers": int,   // worker_dispatches.state in (starting, ready, stopping)
-           "pending_gates": int, "last_activity": str|null }             // max created_at over the run's messages/tasks/dispatches
+           "pending_gates": int, "last_activity": str|null,              // max created_at over the run's messages/tasks/dispatches
+           "coordinator_open": bool|null }  // a term_* coordinator handle is in Orca's live terminal list; null: unknown
 Task     { "id", "run_id", "parent_id": str|null, "title": str|null, "display_name": str|null, "status",
            "deps": [task_id], "spec", "result": str|null, "created_at", "completed_at": str|null }
 Dispatch { "id", "run_id", "task_id", "status",                  // dispatch_contexts.status

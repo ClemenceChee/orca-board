@@ -13,6 +13,8 @@ does:
   `PRAGMA`, and no SQL anywhere else.
 - **Connections stay `mode=ro` with `PRAGMA query_only=ON`.** Do not open the database any other way.
 - **`server.py` contains no SQL and never runs Orca or any other process** (`subprocess`, `os.system` and the like).
+  The one exception is `orca_board/terminals.py`, which runs Orca's read-only `terminal list --json` (argument list,
+  no shell, no stdin, cached); do not add another.
 - **The server answers `GET` and `HEAD` only.** No endpoint changes state.
 - **Tests never touch your real database.** Anything that needs real data works on a sqlite backup-API copy in a temp
   directory.

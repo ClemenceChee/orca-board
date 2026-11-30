@@ -6,7 +6,9 @@ vulnerability: [SECURITY.md](../../SECURITY.md).
 ## What the board is
 
 A read-only HTTP server on `127.0.0.1` with **no authentication**. It reads Orca's database (opened `mode=ro`, with
-`PRAGMA query_only`), serves one page and five JSON/SSE endpoints, and never writes anything or runs commands. With
+`PRAGMA query_only`), serves one page and five JSON/SSE endpoints, and never writes anything. The one command it
+runs is Orca's read-only `terminal list --json` (an argument list, no shell, 3 s timeout, cached for 30 s), to tell
+whether a run's coordinator terminal is still open; `ORCA_BOARD_ORCA_CLI=` turns it off. With
 `--source` it also reads other board servers, with GET requests only.
 Anyone who can reach the port can read every run, so the protections below are about who *can* reach it, and what
 they get when they do.

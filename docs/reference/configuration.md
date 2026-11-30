@@ -43,6 +43,7 @@ The three printers only print: they write no file and register nothing. Only one
 | `ORCA_BOARD_ALLOWED_HOSTS` | unset | Comma-separated extra hosts, as for `--allow-host`; both are combined. Example: `ORCA_BOARD_ALLOWED_HOSTS=board.example,localhost:8511`. |
 | `ORCA_BOARD_SOURCES` | unset | `LABEL=URL` entries separated by commas or new lines, as for `--source`; both are combined. Example: `ORCA_BOARD_SOURCES=Remote=https://board.example.ts.net`. |
 | `ORCA_BOARD_LABEL` | `This machine` | As `--label`; the flag wins. |
+| `ORCA_BOARD_ORCA_CLI` | see right | The Orca CLI the server runs, read-only, as `<cli> terminal list --json` (3 s timeout, cached for 30 s) to fill each run's `coordinator_open`: whether a coordinator terminal is still open. The run rail puts a run whose coordinator terminals are all closed under **Ended**. Unset: `~/.orca/cli/bin/orca` when it is executable, else `orca-ide` on `PATH`, else, on macOS and Windows only, `orca` on `PATH` (on Linux a bare `orca` can be the GNOME screen reader, so it is never run). Set it empty (`ORCA_BOARD_ORCA_CLI=`) to run nothing; `coordinator_open` is then `null`. A failure gives `null` and one line on stderr. |
 | `ORCA_BOARD_THRESHOLDS` | unset | `NAME=VALUE` entries separated by commas, as for `--threshold`; a flag wins over the same name here. Example: `ORCA_BOARD_THRESHOLDS=stalled=10m,gate_wait=30m`. For a service, set it in the unit's environment. |
 
 ## Bind address

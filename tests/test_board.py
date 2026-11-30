@@ -58,7 +58,7 @@ SKIP_SYSTEMD = unittest.skipIf(sys.platform == "win32", "systemd units are Linux
 TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
 
 RUN_KEYS = {"id", "objective", "coordinator_handle", "coordinator_handles", "created_at", "updated_at",
-            "task_counts", "active_workers", "pending_gates", "last_activity"}
+            "task_counts", "active_workers", "pending_gates", "last_activity", "coordinator_open"}
 TASK_KEYS = {"id", "run_id", "parent_id", "title", "display_name", "status", "deps", "spec", "result",
              "created_at", "completed_at"}
 DISPATCH_KEYS = {"id", "run_id", "task_id", "status", "state", "stage", "last_error", "worktree_id",
@@ -161,6 +161,7 @@ def check_shape(tc, snap):
         tc.assertIsInstance(r["task_counts"], dict)
         tc.assertIsInstance(r["active_workers"], int)
         tc.assertIsInstance(r["pending_gates"], int)
+        tc.assertIn(r["coordinator_open"], (True, False, None))
     if snap["run"] is None:
         tc.assertIsNone(snap["stats"])
         return
@@ -445,7 +446,10 @@ class ReadOnlyTests(unittest.TestCase):
         for name in SOURCES:
             with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
                 src = fh.read()
-            self.assertNotRegex(src, r"\bimport subprocess\b|\bos\.system\(|\bPopen\(", name)
+            self.assertNotRegex(src, r"\bos\.system\(|\bPopen\(|shell\s*=\s*True", name)
+            # The one child process: Orca's read-only `terminal list` (terminals.py), an argument list, no shell.
+            if name != "orca_board/terminals.py":
+                self.assertNotRegex(src, r"\bimport subprocess\b", name)
             if name != "orca_board/board_sql.py":  # all SQL lives in board_sql.py
                 self.assertNotRegex(src, r"\.execute\(", name)
 

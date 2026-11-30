@@ -10,7 +10,7 @@ const block = /\/\/ board-logic:begin\n([\s\S]*?)\/\/ board-logic:end/.exec(html
 if (!block) throw new Error('board-logic markers not found in index.html')
 const NAMES = ['COORD', 'isRunning', 'parseT', 'fmtDur', 'fmtShort', 'liveSeconds', 'effectiveParents', 'isDone', 'focusPlan',
   'titlePattern', 'percentile', 'workerSpan', 'taskSpan', 'healthFlags', 'healthConfig', 'DEFAULT_THRESHOLDS',
-  'runState', 'sortRuns', 'RUN_STATES', 'STALE_AFTER_S', 'ABANDONED_AFTER_S']
+  'runState', 'sortRuns', 'RUN_STATES', 'STALE_AFTER_S', 'ABANDONED_AFTER_S', 'supersededBy', 'isLegacyRun', 'RAIL_FOLDED']
 const ctx = vm.createContext({ Map, Set, Math, Date, JSON, String, Object, Array, Number, isFinite, isNaN })
 vm.runInContext(block[1] + '\nthis.L = {' + NAMES.join(', ') + '};', ctx)
 const L = (ctx as any).L
@@ -317,4 +317,81 @@ test('sortRuns: state order first, most recent activity next', () => {
     run('stale', { task_counts: { pending: 1 }, last_activity: at(-L.STALE_AFTER_S) }),
   ]
   assert.deepEqual(L.sortRuns(rows, t).map((x: any) => x.r.id), ['gate', 'live', 'idle-new', 'idle-old', 'stale', 'old', 'done'])
+})
+
+// ------------------------------------------------------------ run rail: ended runs
+const wave = (id: string, created: number, handles: string[], o: Record<string, unknown> = {}) =>
+  run(id, { objective: 'shellOS ' + id, coordinator_handles: handles, created_at: at(created), last_activity: at(created + 60),
+    task_counts: { completed: 2, ready: 1, failed: 1 }, ...o })
+const TERM = 'term_0a0b0c0d-0000-4000-8000-000000000001'
+
+test('supersededBy: a later run with a shared term_ handle supersedes the earlier ones, newest named', () => {
+  const rows = [wave('w0', 0, [TERM]), wave('w1', 100, [TERM]), wave('w5', 500, ['term_other', TERM]), wave('x', 50, ['term_x'])]
+  const sup = L.supersededBy(rows)
+  assert.deepEqual([...sup.keys()].sort(), ['w0', 'w1'])
+  assert.equal(sup.get('w0').id, 'w5')
+  assert.equal(sup.get('w1').id, 'w5')
+  const st = L.runState(rows[0], now(600), sup)
+  assert.deepEqual([st.state, st.open, st.superseded_by.id, st.closed], ['ended', 2, 'w5', false])
+  assert.equal(L.runState(rows[2], now(600), sup).state, 'attention', 'the newest run is not superseded')
+})
+
+test('supersededBy: a shared orca_session_id: handle counts too; no shared handle, no superseding', () => {
+  const rows = [wave('a', 0, ['orca_session_id:s1', 'term_a']), wave('b', 100, ['term_b', 'orca_session_id:s1']),
+    wave('c', 200, ['term_c'])]
+  assert.deepEqual([...L.supersededBy(rows).keys()], ['a'])
+  assert.equal(L.supersededBy([wave('a', 0, []), wave('b', 100, [])]).size, 0, 'no handles: nothing shared')
+  assert.equal(L.supersededBy([wave('a', 0, [TERM]), wave('b', 0, [TERM])]).size, 0, 'same created_at: neither is later')
+})
+
+test('supersededBy: only within one source', () => {
+  const rows = [wave('A~w0', 0, [TERM], { source_id: 'A' }), wave('B~w1', 100, [TERM], { source_id: 'B' }),
+    wave('A~w2', 200, [TERM], { source_id: 'A' })]
+  const sup = L.supersededBy(rows)
+  assert.deepEqual([...sup.keys()], ['A~w0'])
+  assert.equal(sup.get('A~w0').id, 'A~w2')
+})
+
+test('runState ended: superseded but all completed stays done; live workers or a gate still win', () => {
+  const rows = [wave('old', 0, [TERM], { task_counts: { completed: 3 } }), wave('live', 10, [TERM], { active_workers: 1 }),
+    wave('gated', 20, [TERM], { pending_gates: 1 }), wave('new', 100, [TERM])]
+  const sup = L.supersededBy(rows)
+  assert.equal(sup.size, 3)
+  assert.deepEqual(rows.map((r) => L.runState(r, now(200), sup).state), ['done', 'running', 'gate', 'attention'])
+  assert.equal(L.runState(rows[0], now(200)).state, 'done', 'without sup: nothing is superseded')
+})
+
+test('runState ended: coordinator_open false ends a run; null or absent leaves it to the clock', () => {
+  const open = { task_counts: { completed: 1, pending: 2 }, last_activity: at(0) }
+  const st = L.runState(run('c', { ...open, coordinator_open: false }), now(60))
+  assert.deepEqual([st.state, st.open, st.closed, st.superseded_by], ['ended', 2, true, null])
+  assert.equal(L.runState(run('c', { ...open, coordinator_open: false, task_counts: { failed: 1 } }), now(60)).state, 'ended',
+    'ended comes before attention')
+  assert.equal(L.runState(run('n', { ...open, coordinator_open: null }), now(60)).state, 'idle')
+  assert.equal(L.runState(run('n', { ...open, coordinator_open: null }), now(L.ABANDONED_AFTER_S + 1)).state, 'abandoned')
+  assert.equal(L.runState(run('t', { ...open, coordinator_open: true }), now(L.STALE_AFTER_S + 1)).state, 'stale')
+  assert.equal(L.runState(run('c', { ...open, coordinator_open: false, active_workers: 1 }), now(60)).state, 'running')
+})
+
+test('runState ended: Orca\'s legacy run, also under a source prefix', () => {
+  const legacy = { objective: 'Legacy orchestration state (inspect only)', created_at: at(0) }
+  assert.equal(L.isLegacyRun(run('run_legacy_local', legacy)), true)
+  assert.equal(L.isLegacyRun(run('A~run_legacy_local', { ...legacy, raw_id: 'run_legacy_local' })), true)
+  assert.equal(L.isLegacyRun(run('run_other', legacy)), false)
+  const st = L.runState(run('run_legacy_local', legacy), now(60))
+  assert.deepEqual([st.state, st.legacy, st.open], ['ended', true, 0])
+})
+
+test('rail groups: ended sits between abandoned and done, and folds like them', () => {
+  assert.deepEqual(plain(L.RUN_STATES), ['gate', 'attention', 'running', 'idle', 'stale', 'abandoned', 'ended', 'done'])
+  assert.deepEqual(plain(L.RAIL_FOLDED), ['abandoned', 'ended', 'done'])
+  const t = now(1000)
+  const rows = [
+    run('done', { task_counts: { completed: 1 }, last_activity: at(999) }),
+    run('closed', { task_counts: { pending: 1 }, coordinator_open: false, last_activity: at(990) }),
+    run('old', { task_counts: { pending: 1 }, last_activity: at(-L.ABANDONED_AFTER_S) }),
+    wave('w0', 0, [TERM]), wave('w5', 500, [TERM], { active_workers: 1 }),
+  ]
+  assert.deepEqual(L.sortRuns(rows, t).map((x: any) => [x.r.id, x.s.state]),
+    [['w5', 'running'], ['old', 'abandoned'], ['closed', 'ended'], ['w0', 'ended'], ['done', 'done']])
 })

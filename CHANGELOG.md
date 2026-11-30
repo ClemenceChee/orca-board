@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- board: a new folded **Ended** group in the run rail, between Stale 12h+ and Done, for runs that left tasks open
+  but are over: their coordinator moved on to a newer run (a later run of the same source shares a coordinator
+  handle, so waves 0 to 4 of one coordinator end when it starts wave 5), its terminals are all closed, or it is
+  Orca's legacy state (`run_legacy_local`). The rail says why: "3 open · superseded by …" or "3 open · coordinator
+  closed". Runs with every task completed stay Done; a gate or a live worker still wins. Run summaries from the
+  Python server carry `coordinator_open` (true, false, or null when unknown), from Orca's read-only
+  `terminal list --json`, cached for 30 s (`ORCA_BOARD_ORCA_CLI`; never a bare `orca` on Linux). The plugin's local
+  reader sends null.
 - plugin: the compact panel no longer shows finished workers as working. Orca leaves a worker's presence at
   `working` after its dispatch settles; the panel now shows presence only while the worker runs (the board's own
   rule), and folds finished tasks and workers into a collapsed "N done" item under their parent, as the board folds
