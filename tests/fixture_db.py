@@ -2,7 +2,8 @@
 
 Everything here is made up. The tables carry exactly the columns board_sql.py reads (REQUIRED_COLUMNS),
 written by hand for these tests; this is not Orca's own schema. The data covers every code path of the
-board: three runs (active, finished, empty), coordinator handles (one terminal shared by two runs), a task
+board: four runs (active, finished, empty, and one started from inside a worker of the active run), coordinator
+handles (one terminal shared by two runs, one a worker's terminal), a task
 tree three levels deep with deps, a spawned worker, a retried worker, both timestamp formats, a stale
 'working' presence on a settled dispatch, a pending and a resolved gate, every message type with
 term_* / run:* / dispatch:* handles plus provenance rows, and HTML/script payloads for the escaping path.
@@ -22,6 +23,7 @@ import sys
 RUN_ACTIVE = "run_a1a1a1a1a1a1"
 RUN_DONE = "run_f0f0f0f0f0f0"
 RUN_EMPTY = "run_e0e0e0e0e0e0"
+RUN_CHILD = "run_c1c1c1c1c1c1"  # started by worker D3 (task T_UI of RUN_ACTIVE): its coordinator is TERM_W3
 
 TERM_COORD_A = "term_00000000-0000-4000-8000-0000000000a1"
 TERM_COORD_A2 = "term_00000000-0000-4000-8000-0000000000a2"
@@ -92,6 +94,7 @@ RUNS = [
     (RUN_ACTIVE, "Synthetic: build a widget catalogue", TERM_COORD_A, "2025-06-01 09:00:00",
      "2025-06-01 10:00:00"),
     (RUN_EMPTY, "Synthetic: empty run", TERM_COORD_F, "2025-06-02 12:00:00", "2025-06-02 12:00:00"),
+    (RUN_CHILD, "Synthetic: theme the catalogue UI", TERM_W3, "2025-06-01 09:45:00", "2025-06-01 09:45:00"),
 ]
 
 COORD_HANDLES = [
@@ -99,6 +102,7 @@ COORD_HANDLES = [
     (RUN_ACTIVE, TERM_COORD_A, "2025-06-01 09:00:00"),
     (RUN_DONE, TERM_COORD_F, "2025-05-20 08:00:00"),
     (RUN_EMPTY, TERM_COORD_F, "2025-06-02 12:00:00"),
+    (RUN_CHILD, TERM_W3, "2025-06-01 09:45:00"),
 ]
 
 TASKS = [

@@ -51,7 +51,7 @@ REQUIRED_COLUMNS = {
 
 SQL_NAMES = (
     "now", "norm_ts", "table_columns", "run_summary", "tasks", "dispatches", "gates", "messages", "cursor",
-    "resolver_terminals", "resolver_assignees", "resolver_coordinators",
+    "resolver_terminals", "resolver_assignees", "resolver_coordinators", "run_starters", "run_starters_sessions",
     "stats_task_status", "stats_task_durations", "stats_workers", "stats_message_types", "stats_gates",
     "stats_time", "seconds_between", "run_exists",
     "profile_window", "profile_window_runs", "profile_dispatch_rows", "profile_group_stats", "profile_fanout",
@@ -151,7 +151,7 @@ def _run_filter(run_id, alias):
 
 # --------------------------------------------------------------------------------------------- runs
 
-def _run(row):
+def _run(row, found=None):
     return {
         "id": row["id"],
         "objective": row["objective"],
@@ -163,18 +163,49 @@ def _run(row):
         "active_workers": row["active_workers"],
         "pending_gates": row["pending_gates"],
         "last_activity": _secs(row["last_activity"]),
+        "started_by": started_by(row, found) if found is not None else None,
     }
+
+
+# Optional column: Orca versions without structured sessions lack it, and their runs have no session handles.
+SESSION_COLUMN = ("dispatch_contexts", "assignee_orca_session_id")
+
+
+def starters(conn):
+    """Worker handle -> [(dispatch_id, run_id, task_id), ...] oldest first: who could have started a run."""
+    out = {}
+    names = ["run_starters"]
+    table, column = SESSION_COLUMN
+    if any(r["name"] == column for r in conn.execute(SQL["table_columns"], (table,))):
+        names.append("run_starters_sessions")
+    for name in names:
+        for r in conn.execute(SQL[name]):
+            out.setdefault(r["handle"], []).append((r["dispatch_id"], r["run_id"], r["task_id"]))
+    return out
+
+
+def started_by(row, found):
+    """The worker in another run whose terminal (or session) started this run: its first coordinator
+    handle that is a worker's, and the newest dispatch with that handle. None for a run started by hand."""
+    handles = _json(row["coordinator_handles"]) or []
+    for handle in list(handles) + [row["coordinator_handle"]]:
+        rows = [s for s in found.get(handle, ()) if s[1] != row["id"]] if handle else []
+        if rows:
+            dispatch_id, run_id, task_id = rows[-1]
+            return {"run_id": run_id, "dispatch_id": dispatch_id, "task_id": task_id}
+    return None
 
 
 def runs(conn):
     """Every run, newest created_at first."""
-    rows = conn.execute(SQL["run_summary"] + ORDER_RUNS)
-    return [_run(r) for r in rows]
+    rows = conn.execute(SQL["run_summary"] + ORDER_RUNS).fetchall()
+    found = starters(conn)
+    return [_run(r, found) for r in rows]
 
 
 def run(conn, run_id):
     row = conn.execute(SQL["run_summary"] + " WHERE r.id = ?", (run_id,)).fetchone()
-    return _run(row) if row else None
+    return _run(row, starters(conn)) if row else None
 
 
 def active_run_id(conn):
@@ -343,6 +374,11 @@ class Resolver:
         if handle and handle.startswith("dispatch:"):
             return {"kind": "dispatch", "id": handle[9:]}
         if handle and handle.startswith("term_"):
+            owners = self.term_runs.get(handle)
+            # A run started from inside a worker has that worker's terminal as its coordinator: within its
+            # own run, the terminal is the coordinator, not the other run's worker.
+            if owners and run_id in owners:
+                return {"kind": "coordinator", "id": run_id}
             if handle in self.term_dispatch:
                 return {"kind": "dispatch", "id": self.term_dispatch[handle]}
             if handle in self.assignee_dispatch:

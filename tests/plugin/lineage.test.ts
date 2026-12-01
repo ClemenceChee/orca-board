@@ -1,7 +1,7 @@
 // Plain Node tests for the parts that need no Orca runtime: node --test test/
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { collectKeys, lineage, sourceTree, statusTone } from '../../orca-panel/src/lineage.ts'
+import { collectKeys, focusFor, lineage, sourceTree, statusTone } from '../../orca-panel/src/lineage.ts'
 import { fetchOverview, readSources, splitRun, sseEventNames, toSnapshot } from '../../orca-panel/src/worker.ts'
 import { parseSources } from '../../orca-panel/src/relay.ts'
 
@@ -137,4 +137,28 @@ test('the compact overview fetches each source on its own; a failing source only
   } finally {
     globalThis.fetch = realFetch
   }
+})
+
+test('a run started from inside a worker hangs under that worker; the started run names where it came from', () => {
+  const runs = [
+    { id: 'run_p', objective: 'Parent run' },
+    { id: 'run_c', objective: 'Theme pass', active_workers: 1, started_by: { run_id: 'run_p', dispatch_id: 'w1', task_id: 't1' } }
+  ]
+  const parent = toSnapshot('x', {
+    runs, run: { id: 'run_p', objective: 'Parent run' },
+    tasks: [{ id: 't1', title: 'Frontend', status: 'completed' }],
+    dispatches: [{ id: 'w1', task_id: 't1', status: 'completed', state: 'succeeded', terminal_handle: 'term_w1' }]
+  })
+  if (!parent.ok) throw new Error('not ok')
+  const [root] = lineage(parent)
+  assert.deepEqual(root.children!.map((c) => c.key), ['task:t1'], 'a finished task whose worker started a run does not fold')
+  const w1 = root.children![0].children![0]
+  assert.deepEqual(w1.children!.map((c) => [c.key, c.label]), [['subrun:run_c', 'run: Theme pass']])
+  assert.deepEqual(focusFor([{ id: 's', label: 'S', address: 'x', snapshot: parent }], 's/subrun:run_c')?.handles, ['term_w1'])
+
+  const child = toSnapshot('x', { runs, run: runs[1], tasks: [], dispatches: [] })
+  if (!child.ok) throw new Error('not ok')
+  assert.deepEqual(child.run!.startedBy, { run: 'run_p', dispatch: 'w1', task: 't1' })
+  const [croot] = lineage(child)
+  assert.deepEqual(croot.children!.map((c) => [c.key, c.label]), [['from:run_p', 'started from: Parent run']])
 })

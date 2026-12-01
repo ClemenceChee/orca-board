@@ -196,6 +196,17 @@ header {
 /* svg */
 .link { fill: none; stroke: var(--edge); stroke-width: 1.5; }
 .link.spawn { stroke-dasharray: 2 4; stroke-width: 2; }
+.link.run { stroke: var(--accent); stroke-dasharray: 7 4; stroke-width: 1.75; }
+.node.subrun .card, .node.parentrun .card { fill: var(--surface); stroke: var(--accent); stroke-dasharray: 6 3; }
+.node.subrun .stripe, .node.parentrun .stripe { fill: var(--accent); }
+.node.subrun .title, .node.parentrun .title { fill: var(--accent); font-weight: 600; }
+.node.subrun .retry, .node.subrun .gate, .node.parentrun .retry, .node.parentrun .gate { display: none; }
+#runs .run-up { color: var(--accent); font-weight: 700; margin-right: 2px; }
+#runs .run-kids { color: var(--accent); }
+.runlink { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; margin: 4px 0; }
+.runlink .rl-obj { color: var(--accent); font-weight: 600; }
+.runlink .rl-note { color: var(--muted); font-size: 11px; }
+.p-note { color: var(--muted); font-size: 12px; margin: 6px 0 2px; }
 .dep { fill: none; stroke: var(--dep); stroke-width: 1.3; stroke-dasharray: 6 4; opacity: .85; }
 .dep.met { opacity: .45; }
 .node.dim .stripe { fill: var(--s-pending); }
@@ -457,6 +468,9 @@ const taskTitle = (t) => t ? (t.title || t.display_name || t.id) : '';
 // so live view and replay (the state at the scrubber position) behave the same. The board only shows what
 // they find; it never acts. Node tests load this block on its own (tests/plugin/logic.test.ts).
 const COORD = '__coord';
+// Lineage between runs: a run started from inside a worker of another run (its started_by, from the readers)
+// is drawn under that worker's task, and the run it came from is drawn left of the coordinator.
+const SUBRUN = 'subrun:', PARENTRUN = '__parentrun';
 const FINAL_STATES = ['succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown', 'done'];
 // Orca leaves worker_presence at 'working' after a dispatch settles, so presence only counts while the state is live.
 const isRunning = (d) => !!d && (d.state === 'starting' || d.state === 'ready' || (d.presence === 'working' && !FINAL_STATES.includes(d.state)));
@@ -855,8 +869,11 @@ function boardTransport(win, relay) {
     const src = i > 0 ? byId(s.slice(0, i)) : null;
     return src ? { src, id: s.slice(i + 1) } : null;
   };
+  // started_by names a run of the same source, so its run id is composed the same way.
   const tagRun = (src, r) => (r && typeof r === 'object' && r.id != null
-    ? Object.assign({}, r, { id: compose(src, r.id), raw_id: r.id, source_id: src.id, source_label: src.label }) : r);
+    ? Object.assign({}, r, { id: compose(src, r.id), raw_id: r.id, source_id: src.id, source_label: src.label },
+      r.started_by && r.started_by.run_id != null ? { started_by: Object.assign({}, r.started_by, { run_id: compose(src, r.started_by.run_id) }) } : {})
+    : r);
   const tagRow = (src, o) => { if (o && typeof o === 'object' && o.run_id != null) o.run_id = compose(src, o.run_id); return o; };
   const split = (input) => {
     const u = new URL(String(input), 'http://board.invalid');
@@ -1512,6 +1529,27 @@ function stateText(r, st) {
     default: return ago ? 'quiet ' + ago : 'no activity';
   }
 }
+// The run whose worker started run `r` (ids are composed per source, so the same source), or null.
+function parentOfRun(r) {
+  const sb = r && r.started_by;
+  return sb && sb.run_id != null ? S.runs.get(sb.run_id) || null : null;
+}
+// Runs started from inside a worker of run `runId`, oldest first; with `now`, only those started by then.
+function childRunsOf(runId, now) {
+  return [...S.runs.values()].filter((c) => c.started_by && c.started_by.run_id === runId
+    && (now == null || tMs(c.created_at) == null || tMs(c.created_at) <= now))
+    .sort((a, b) => cmpT(a.created_at, b.created_at) || cmp(a.id, b.id));
+}
+const runTitle = (r) => (r && r.objective) || (r ? 'run …' + shortId(r.raw_id || r.id) : '');
+// A button that opens another run (the side panel's Lineage lists).
+function runButton(r, note) {
+  const b = el('button', 'runlink');
+  b.append(el('span', 'rl-obj', trunc(runTitle(r), 60)));
+  if (note) b.append(el('span', 'rl-note', note));
+  b.title = 'Open run ' + (r.raw_id || r.id);
+  b.addEventListener('click', (e) => { e.stopPropagation(); focusRun(r.id); });
+  return b;
+}
 function railRun(r, curId, st) {
   st = st || runState(r, railNow());
   const li = el('li', 'r-' + st.state);
@@ -1521,7 +1559,15 @@ function railRun(r, curId, st) {
     + (r.last_activity ? '\nLast activity ' + fmtDT(r.last_activity) : '');
   const top = el('div', 'run-top');
   const dot = el('span', 'dot ' + st.state);
-  top.append(dot, el('span', 'run-obj', r.objective || '(no objective)'));
+  top.append(dot);
+  if (r.started_by) {
+    const up = parentOfRun(r);
+    const m = el('span', 'run-up', '↳');
+    m.title = 'Started from inside a worker of ' + (up ? '"' + runTitle(up) + '"' : 'run …' + shortId(String(r.started_by.run_id)));
+    top.append(m);
+    b.title += '\n' + m.title;
+  }
+  top.append(el('span', 'run-obj', r.objective || '(no objective)'));
   const meta = el('div', 'run-meta');
   meta.append(el('span', 'st-tag t-' + st.state, stateText(r, st)), el('code', null, '…' + shortId(r.raw_id || r.id)));
   const counts = r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
@@ -1533,6 +1579,12 @@ function railRun(r, curId, st) {
     c.style.setProperty('--c', 'var(--s-' + (TASK_STATUSES.includes(k) ? k : 'other') + ')');
     c.title = k;
     meta.append(c);
+  }
+  const kids = [...S.runs.values()].filter((c) => c.started_by && c.started_by.run_id === r.id).length;
+  if (kids) {
+    const k = el('span', 'run-kids', '+' + kids + (kids === 1 ? ' sub-run' : ' sub-runs'));
+    k.title = kids + (kids === 1 ? ' run was' : ' runs were') + ' started from inside its workers';
+    meta.append(k);
   }
   b.append(top, meta);
   b.addEventListener('click', () => focusRun(r.id));
@@ -1594,20 +1646,37 @@ function buildLayout() {
     chips.set(c.id, c);
     rows.push({ id: c.id, parentId: c.parent, created_at: '', chip: true });
   }
+  // Runs started from inside a worker of this run: a card under that worker's task (a folded task: its chip,
+  // else its nearest shown ancestor). In replay, only the runs started by the scrubber's time.
+  const sup = supersededBy([...S.runs.values()]);
+  const subruns = new Map();
+  if (S.run) {
+    for (const c of childRunsOf(S.run.id, S.mode === 'replay' ? now : null)) {
+      let at = c.started_by.task_id && S.tasks.has(c.started_by.task_id) ? c.started_by.task_id : null;
+      const chip = at && plan.hidden.has(at) ? plan.memberOf.get(at) : null;
+      if (chip && chips.has(chip)) at = chip;
+      else while (at && plan.hidden.has(at)) at = parentOf.get(at) || null;
+      subruns.set(SUBRUN + c.id, c);
+      rows.push({ id: SUBRUN + c.id, parentId: at || COORD, created_at: c.created_at || '', subrun: true });
+    }
+  }
   const root = d3.stratify().id((d) => d.id).parentId((d) => d.parentId)(rows);
-  // A chip goes after its siblings, so the active work stays on top.
-  root.sort((a, b) => (a.data.chip ? 1 : 0) - (b.data.chip ? 1 : 0) || cmpT(a.data.created_at, b.data.created_at) || cmp(a.id, b.id));
+  // Started runs go after their sibling tasks and a chip last, so the active work stays on top.
+  const rank = (d) => (d.chip ? 2 : d.subrun ? 1 : 0);
+  root.sort((a, b) => rank(a.data) - rank(b.data) || cmpT(a.data.created_at, b.data.created_at) || cmp(a.id, b.id));
   // d3.tree's x is the breadth axis (rows here); depth picks the column.
   d3.tree().nodeSize([TH + GAP_ROW, TW + GAP_COL]).separation((a, b) => a.parent === b.parent ? 1 : 1.25)(root);
 
   const nodes = [], pos = new Map(), links = [];
   root.each((n) => {
-    const isC = n.id === COORD, chip = chips.get(n.id);
+    const isC = n.id === COORD, chip = chips.get(n.id), sr = subruns.get(n.id);
     const w = isC ? CW : TW, h = isC ? CH : chip ? CHIP_H : TH;
     // Node convention used everywhere below: x = horizontal centre, y = top edge.
     const cx = isC ? CW / 2 : CW + GAP_COL + (n.depth - 1) * (TW + GAP_COL) + TW / 2;
-    const node = { id: n.id, kind: isC ? 'coord' : chip ? 'chip' : 'task', x: cx, y: n.x - h / 2, w, h, flags: chip ? [] : flagsBy.get(n.id) || [] };
+    const node = { id: n.id, kind: isC ? 'coord' : chip ? 'chip' : sr ? 'subrun' : 'task', x: cx, y: n.x - h / 2, w, h,
+      flags: chip || sr ? [] : flagsBy.get(n.id) || [] };
     if (chip) node.chip = chip;
+    else if (sr) { node.run = sr; node.st = runState(sr, now, sup); }
     else if (!isC) {
       node.task = S.tasks.get(n.id);
       const ds = dispByTask.get(n.id) || [];
@@ -1617,15 +1686,25 @@ function buildLayout() {
       node.dim = plan.dim.has(n.id);
       node.span = spans.get(n.id);
     }
-    const gs = chip ? [] : gatesByTask.get(n.id) || [];
+    const gs = chip || sr ? [] : gatesByTask.get(n.id) || [];
     node.gate = pickGate(gs); node.ngates = gs.length;
     nodes.push(node); pos.set(n.id, node);
   });
   root.each((n) => {
     if (!n.parent) return;
     const t = pos.get(n.id);
-    links.push({ id: n.id, source: pos.get(n.parent.id), target: t, spawn: spawned.has(n.id), faint: !!t.dim || t.kind === 'chip' });
+    links.push({ id: n.id, source: pos.get(n.parent.id), target: t, spawn: spawned.has(n.id), run: t.kind === 'subrun',
+      faint: !!t.dim || t.kind === 'chip' });
   });
+  // The run this one was started from: a card left of the coordinator, linked to it.
+  if (S.run && S.run.started_by) {
+    const c = pos.get(COORD);
+    const up = { id: PARENTRUN, kind: 'parentrun', x: c.x - c.w / 2 - GAP_COL - TW / 2, y: c.y + (c.h - TH) / 2, w: TW, h: TH,
+      flags: [], from: S.run.started_by, run: parentOfRun(S.run) };
+    if (up.run) up.st = runState(up.run, now, sup);
+    nodes.push(up); pos.set(PARENTRUN, up);
+    links.push({ id: PARENTRUN, source: up, target: c, run: true, faint: false });
+  }
   // Lines go with what is folded away: a dependency on a folded task is not drawn.
   const deps = [];
   for (const t of S.tasks.values()) {
@@ -1712,7 +1791,7 @@ function render(animate) {
 
   const lk = d3.select('#links').selectAll('path').data(L.links, (d) => d.id)
     .join((en) => en.append('path').attr('d', linkPath).style('opacity', dur ? 0 : null), back, gone);
-  lk.attr('class', (d) => 'link' + (d.spawn ? ' spawn' : '') + (d.source.id === COORD ? ' root' : ''));
+  lk.attr('class', (d) => 'link' + (d.spawn ? ' spawn' : '') + (d.run ? ' run' : '') + (d.source.id === COORD ? ' root' : ''));
   T(lk).attr('d', linkPath).style('opacity', (d) => d.faint ? 0.25 : 1);
 
   const dp = d3.select('#deps').selectAll('path').data(L.deps, (d) => d.id)
@@ -1773,6 +1852,8 @@ function render(animate) {
     if (d.id === S.selected) c.push('selected');
     return c.join(' ');
   }).attr('aria-label', (d) => d.kind === 'coord' ? 'Coordinator'
+    : d.kind === 'subrun' ? 'Run started here: ' + runTitle(d.run) + ', ' + RAIL_LABEL[d.st.state] + '; activate to open it'
+    : d.kind === 'parentrun' ? 'Started from inside a worker of run ' + (d.run ? runTitle(d.run) + '; activate to open it' : String(d.from.run_id))
     : d.kind === 'chip' ? d.chip.members.length + ' done, ' + (d.chip.expanded ? 'shown; activate to fold them' : 'folded; activate to show them')
     : 'Task ' + taskTitle(d.task) + ', ' + d.task.status + (d.flags.length ? ', health: ' + d.flags.map((f) => f.label).join(', ') : ''))
     .attr('aria-expanded', (d) => d.kind === 'chip' ? String(d.chip.expanded) : null);
@@ -1791,6 +1872,22 @@ function render(animate) {
       meta = r.objective || '';
       badge = 'run …' + shortId(r.raw_id || r.id) + ' · ' + (r.active_workers || 0) + ' active';
       tip = 'Coordinator of ' + (r.raw_id || r.id || '?') + (r.source_label ? ' (' + r.source_label + ')' : '') + '\n' + (r.objective || '');
+    } else if (d.kind === 'subrun') {
+      const r = d.run, w = S.dispatches.get(r.started_by.dispatch_id);
+      const counts = r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
+      const total = Object.values(counts).reduce((a, v) => a + (Number(v) || 0), 0);
+      title = '↳ ' + runTitle(r);
+      meta = 'run · ' + stateText(r, d.st);
+      badge = total + (total === 1 ? ' task' : ' tasks') + ' · ' + (Number(counts.completed) || 0) + ' done · …' + shortId(r.raw_id || r.id);
+      tip = 'Run started from inside ' + (w ? [w.agent, 'worker …' + shortId(w.id)].filter(Boolean).join(' ') : 'a worker') + ' of this task\n'
+        + runTitle(r) + '\n' + (r.raw_id || r.id) + ' · ' + RAIL_LABEL[d.st.state] + '\n\nClick to open this run';
+    } else if (d.kind === 'parentrun') {
+      const r = d.run;
+      title = '↰ ' + (r ? runTitle(r) : 'run …' + shortId(String(d.from.run_id)));
+      meta = 'started this run' + (r ? ' · ' + RAIL_LABEL[d.st.state].toLowerCase() : '');
+      badge = 'from worker …' + shortId(String(d.from.dispatch_id));
+      tip = 'This run was started from inside a worker of\n' + (r ? runTitle(r) + '\n' + (r.raw_id || r.id) : String(d.from.run_id))
+        + '\nworker ' + d.from.dispatch_id + (d.from.task_id ? ' · task ' + d.from.task_id : '') + (r ? '\n\nClick to open that run' : '');
     } else if (d.kind === 'chip') {
       const n = d.chip.members.length;
       title = (d.chip.expanded ? '▾ ' : '▸ ') + n + ' done';
@@ -1860,6 +1957,7 @@ function spanTip(sp) {
 }
 // Clicking a card selects it; clicking a chip shows or folds its finished tasks.
 function activate(d) {
+  if (d.kind === 'subrun' || d.kind === 'parentrun') { if (d.run) focusRun(d.run.id); return; }
   if (d.kind === 'chip') {
     if (S.expanded.has(d.id)) S.expanded.delete(d.id); else S.expanded.add(d.id);
     render(true);
@@ -2666,6 +2764,22 @@ function renderPanel(resetScroll) {
       ['handles', asArray(r.coordinator_handles).join(', ')], ['tasks', counts],
       ['active workers', r.active_workers], ['pending gates', r.pending_gates],
       ['created', fmtDT(r.created_at)], ['updated', fmtDT(r.updated_at)], ['last activity', fmtDT(r.last_activity)]]));
+    const up = parentOfRun(r), kids = r.id ? childRunsOf(r.id) : [];
+    if (r.started_by || kids.length) {
+      section(p, 'Lineage');
+      const sup = supersededBy([...S.runs.values()]), state = (x) => RAIL_LABEL[runState(x, boardNow(), sup).state];
+      if (r.started_by) {
+        p.append(el('div', 'p-note', 'Started from inside worker …' + shortId(String(r.started_by.dispatch_id)) + ' of'));
+        p.append(up ? runButton(up, state(up)) : el('code', null, String(r.started_by.run_id)));
+      }
+      if (kids.length) {
+        p.append(el('div', 'p-note', kids.length + (kids.length === 1 ? ' run' : ' runs') + ' started from inside its workers'));
+        kids.forEach((c) => {
+          const t = S.tasks.get(c.started_by.task_id);
+          p.append(runButton(c, state(c) + (t ? ' · from ' + trunc(taskTitle(t), 40) : '')));
+        });
+      }
+    }
     const cf = flagsFor(COORD);
     if (cf.length) { section(p, 'Health (' + cf.length + ')'); cf.forEach((f) => p.append(flagCard(f, false))); }
     const gs = [...S.gates.values()].filter((g) => !g.task_id || !S.tasks.has(g.task_id));
@@ -2690,6 +2804,11 @@ function renderPanel(resetScroll) {
     ['created', fmtDT(t.created_at)], ['completed', t.completed_at ? fmtDT(t.completed_at) : null]]));
   const tf = flagsFor(id);
   if (tf.length) { section(p, 'Health (' + tf.length + ')'); tf.forEach((f) => p.append(flagCard(f, false))); }
+  const started = S.run ? childRunsOf(S.run.id).filter((c) => c.started_by.task_id === id) : [];
+  if (started.length) {
+    section(p, 'Runs started by its workers (' + started.length + ')');
+    started.forEach((c) => p.append(runButton(c, 'from worker …' + shortId(String(c.started_by.dispatch_id)))));
+  }
   const now = boardNow();
   const sp = taskSpan(t, [...S.dispatches.values()].filter((d) => d.task_id === id), [...S.gates.values()].filter((g) => g.task_id === id), now);
   section(p, 'Run time');

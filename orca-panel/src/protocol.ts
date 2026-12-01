@@ -12,6 +12,8 @@ export interface BoardRun {
   activeWorkers: number
   pendingGates: number
   lastActivity: string | null
+  /** The worker in another run of the same source that started this run (docs/reference/api.md), or null. */
+  startedBy: { run: string; dispatch: string; task: string | null } | null
 }
 
 export interface BoardTask {

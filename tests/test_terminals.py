@@ -187,7 +187,7 @@ class SummaryTests(unittest.TestCase):
         p = self.probe([F.TERM_COORD_A2, "term_unrelated"])
         snap = server.snapshot(self.conn, F.RUN_ACTIVE, 0, probe=p)
         self.assertEqual(self.opened(snap["runs"]),
-                         {F.RUN_ACTIVE: True, F.RUN_DONE: False, F.RUN_EMPTY: False})
+                         {F.RUN_ACTIVE: True, F.RUN_DONE: False, F.RUN_EMPTY: False, F.RUN_CHILD: False})
         self.assertIs(snap["run"]["coordinator_open"], True)
         self.assertIs(server.history(self.conn, F.RUN_DONE, probe=p)["run"]["coordinator_open"], False)
         self.assertEqual(len(self.fake.calls), 1, "one probe for every run, then the cache")

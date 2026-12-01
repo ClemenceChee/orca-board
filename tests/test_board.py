@@ -58,7 +58,7 @@ SKIP_SYSTEMD = unittest.skipIf(sys.platform == "win32", "systemd units are Linux
 TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
 
 RUN_KEYS = {"id", "objective", "coordinator_handle", "coordinator_handles", "created_at", "updated_at",
-            "task_counts", "active_workers", "pending_gates", "last_activity", "coordinator_open"}
+            "task_counts", "active_workers", "pending_gates", "last_activity", "started_by", "coordinator_open"}
 TASK_KEYS = {"id", "run_id", "parent_id", "title", "display_name", "status", "deps", "spec", "result",
              "created_at", "completed_at"}
 DISPATCH_KEYS = {"id", "run_id", "task_id", "status", "state", "stage", "last_error", "worktree_id",
@@ -196,7 +196,11 @@ class SnapshotTests(unittest.TestCase):
         self.assertTrue((ctype or "").startswith("application/json"))
         check_shape(self, snap)
         # Every run, newest created_at first; the empty run is the newest but has no activity.
-        self.assertEqual([r["id"] for r in snap["runs"]], [F.RUN_EMPTY, F.RUN_ACTIVE, F.RUN_DONE])
+        self.assertEqual([r["id"] for r in snap["runs"]], [F.RUN_EMPTY, F.RUN_CHILD, F.RUN_ACTIVE, F.RUN_DONE])
+        # A run started from inside a worker names that worker; the others were started by hand.
+        started = {r["id"]: r["started_by"] for r in snap["runs"]}
+        self.assertEqual(started[F.RUN_CHILD], {"run_id": F.RUN_ACTIVE, "dispatch_id": F.D3, "task_id": F.T_UI})
+        self.assertEqual([started[i] for i in (F.RUN_EMPTY, F.RUN_ACTIVE, F.RUN_DONE)], [None, None, None])
         # The focused run is the one with the newest last_activity, not the newest created_at.
         self.assertEqual(snap["run"]["id"], F.RUN_ACTIVE)
         self.assertEqual(snap["run"]["objective"], "Synthetic: build a widget catalogue")

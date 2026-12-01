@@ -246,6 +246,26 @@ The file holds a small JSON config. An empty file means the defaults: every boar
 Edit and save the file and the tab restarts with the new settings. A file named only `.orcaboard` does not open in
 the editor; give it a name.
 
+### Runs started from a worker
+
+A worker can start a run of its own: an orchestrator running inside a worker's terminal, or a bot that orchestrates
+from there. Orca records that terminal (or, for a structured session, its session) as the new run's coordinator,
+and the board uses that to show the whole lineage:
+
+- **In the run that started it**, the new run is a dashed card under the task of the worker that started it, with
+  its state, task count and short id. Click it to open that run.
+- **In the started run**, the run it came from is a dashed card left of the coordinator. Click it to go back. The
+  coordinator's side panel has a **Lineage** section with both directions, and a task's side panel lists the runs
+  its workers started.
+- **In the run rail**, a started run has a ↳ before its objective, and the run that started runs shows
+  "+N sub-runs".
+- **In the compact panel**, the started run is an item under the worker, and a started run's tree begins with
+  "started from: …". Clicking a started run shows its coordinator, which is the worker's own terminal.
+
+The link is drawn within one source. Terminal and session ids are unique only inside one Orca, so a run on the
+remote host is never linked to a worker on the desktop. Add every Orca your agents run on as a Board source
+(next sections) to see each one's lineage.
+
 ### Show in Orca
 
 Inside Orca, the board can take you to an agent: Orca shows the agent's workspace and focuses its terminal.

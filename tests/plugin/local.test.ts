@@ -16,7 +16,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { createLocal, detectSqlite, LocalReader, routingFetch } from '../../orca-panel/src/local/index.ts'
 import { SQL_NAMES } from '../../orca-panel/src/local/data.ts'
 import { candidates, locateDb } from '../../orca-panel/src/local/paths.ts'
-import { pyRound, titlePattern } from '../../orca-panel/src/local/board.ts'
+import { pyRound, Resolver, titlePattern } from '../../orca-panel/src/local/board.ts'
+import { loadSql } from '../../orca-panel/src/local/data.ts'
 import { parseSse, Relay, parseSources, STREAM_SILENCE_MS } from '../../orca-panel/src/relay.ts'
 
 const ROOT = new URL('../../', import.meta.url)
@@ -433,4 +434,31 @@ test('the worker: an existing http default setting is kept; without node:sqlite 
     worker.deps.support = saved
     globalThis.fetch = realFetch
   }
+})
+
+test('a run started from inside a session worker names that worker (tests/test_lineage.py, the same case)', async () => {
+  const path = fixture()
+  const db = new DatabaseSync(path)
+  db.exec("ALTER TABLE dispatch_contexts ADD COLUMN assignee_orca_session_id TEXT")
+  db.exec("UPDATE dispatch_contexts SET assignee_orca_session_id = 'sess-docs' WHERE id = 'ctx_a00000000005'")
+  db.exec("INSERT INTO runs (id, objective, coordinator_handle, created_at, updated_at) VALUES ('run_5e5510000001', " +
+    "'Synthetic: session run', NULL, '2025-06-01 10:30:00', '2025-06-01 10:30:00')")
+  db.exec("INSERT INTO run_coordinator_handles VALUES ('run_5e5510000001', 'orca_session_id:sess-docs', '2025-06-01 10:30:00')")
+  db.close()
+  const r = reader(path)
+  const { body } = await ask(routingFetch(r, async () => assert.fail('a local request went to the network')), '/api/snapshot?run=active&messages=0')
+  const started = Object.fromEntries(body.runs.map((r: any) => [r.id, r.started_by]))
+  assert.deepEqual(started.run_5e5510000001, { run_id: 'run_a1a1a1a1a1a1', dispatch_id: 'ctx_a00000000005', task_id: 'task_a00000000005' })
+  assert.deepEqual(started.run_c1c1c1c1c1c1, { run_id: 'run_a1a1a1a1a1a1', dispatch_id: 'ctx_a00000000003', task_id: 'task_a00000000003' })
+  assert.equal(started.run_a1a1a1a1a1a1, null)
+})
+
+test('a worker terminal is the coordinator in the run it started, the worker elsewhere (board_sql.Resolver)', () => {
+  const db = new DatabaseSync(fixture(), { readOnly: true })
+  const res = new Resolver({ db, sql: loadSql() })
+  const W3 = 'term_00000000-0000-4000-8000-000000000003'
+  assert.deepEqual(res.resolve(W3, 'run_c1c1c1c1c1c1'), { kind: 'coordinator', id: 'run_c1c1c1c1c1c1' })
+  assert.deepEqual(res.resolve(W3, 'run_a1a1a1a1a1a1'), { kind: 'dispatch', id: 'ctx_a00000000003' })
+  assert.deepEqual(res.resolve(W3), { kind: 'dispatch', id: 'ctx_a00000000003' })
+  db.close()
 })

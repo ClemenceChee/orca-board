@@ -97,7 +97,41 @@ export const now = (c: Conn): string => first(one(c, c.sql.now))
 
 // ------------------------------------------------------------------------------------------- runs
 
-function shapeRun(r: Row): Json {
+/** Worker handle -> [dispatch id, run id, task id][] oldest first (board_sql.starters). */
+export type Starters = Map<string, [string, string, string | null][]>
+
+/** Optional column (board_sql.SESSION_COLUMN): Orca versions without structured sessions lack it. */
+const SESSION_COLUMN = ['dispatch_contexts', 'assignee_orca_session_id'] as const
+
+export function starters(c: Conn): Starters {
+  const out: Starters = new Map()
+  const names: SqlName[] = ['run_starters']
+  const [table, column] = SESSION_COLUMN
+  if (all(c, c.sql.table_columns, [table]).some((r) => r.name === column)) names.push('run_starters_sessions')
+  for (const name of names) {
+    for (const r of all(c, c.sql[name])) {
+      const list = out.get(r.handle) ?? []
+      list.push([r.dispatch_id, r.run_id, r.task_id])
+      out.set(r.handle, list)
+    }
+  }
+  return out
+}
+
+/** The worker in another run that started this run (board_sql.started_by), or null. */
+export function startedBy(r: Row, found: Starters): Json | null {
+  const handles = parseJson(r.coordinator_handles)
+  for (const handle of [...(truthy(handles) ? handles : []), r.coordinator_handle]) {
+    const rows = handle ? (found.get(handle) ?? []).filter((s) => s[1] !== r.id) : []
+    if (rows.length) {
+      const [dispatchId, runId, taskId] = rows[rows.length - 1]
+      return { run_id: runId, dispatch_id: dispatchId, task_id: taskId }
+    }
+  }
+  return null
+}
+
+function shapeRun(r: Row, found: Starters | null = null): Json {
   const handles = parseJson(r.coordinator_handles)
   const counts = parseJson(r.task_counts)
   return {
@@ -111,18 +145,21 @@ function shapeRun(r: Row): Json {
     active_workers: r.active_workers,
     pending_gates: r.pending_gates,
     last_activity: secs(r.last_activity),
+    started_by: found ? startedBy(r, found) : null,
     // The Python server probes Orca's live terminals for this; the local reader cannot, so: unknown.
     coordinator_open: null
   }
 }
 
 export function runs(c: Conn): Json[] {
-  return all(c, c.sql.run_summary + ORDER_RUNS).map(shapeRun)
+  const rows = all(c, c.sql.run_summary + ORDER_RUNS)
+  const found = starters(c)
+  return rows.map((r) => shapeRun(r, found))
 }
 
 export function run(c: Conn, runId: string): Json | null {
   const r = one(c, c.sql.run_summary + ' WHERE r.id = ?', [runId])
-  return r ? shapeRun(r) : null
+  return r ? shapeRun(r, starters(c)) : null
 }
 
 /** The run with the newest last_activity (then newest created_at); the first such run in runs() order. */
@@ -287,6 +324,10 @@ export class Resolver {
     if (handle && handle.startsWith('run:')) return { kind: 'coordinator', id: handle.slice(4) }
     if (handle && handle.startsWith('dispatch:')) return { kind: 'dispatch', id: handle.slice(9) }
     if (handle && handle.startsWith('term_')) {
+      const own = this.termRuns.get(handle)
+      // A run started from inside a worker has that worker's terminal as its coordinator: within its own run,
+      // the terminal is the coordinator, not the other run's worker (board_sql.Resolver).
+      if (own && runId !== null && own.has(runId)) return { kind: 'coordinator', id: runId }
       if (this.termDispatch.has(handle)) return { kind: 'dispatch', id: this.termDispatch.get(handle)! }
       if (this.assigneeDispatch.has(handle)) return { kind: 'dispatch', id: this.assigneeDispatch.get(handle)! }
       const owners = this.termRuns.get(handle)
