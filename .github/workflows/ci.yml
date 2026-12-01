@@ -165,3 +165,11 @@ jobs:
         run: node --test 'tests/plugin/**/*.test.ts'
         env:
           PYTHON: python
+      # vendor/d3.js is built, not hand-written: rebuild it from the pinned modules and fail if the committed file
+      # differs. --ignore-scripts: esbuild's binary comes from its platform package, no install script needed.
+      - name: d3 bundle matches its build
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cd dev/d3 && npm ci --ignore-scripts --no-audit --no-fund && node build.mjs && cd ../..
+          git diff --exit-code -- orca_board/static/vendor/
+          python dev/sync_plugin.py --check

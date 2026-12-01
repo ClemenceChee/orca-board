@@ -1,0 +1,16 @@
+{
+  "name": "orca-board-d3",
+  "private": true,
+  "description": "Builds orca_board/static/vendor/d3.js: the d3 modules the board page uses, readable (not minified). Run: npm ci && node build.mjs",
+  "type": "module",
+  "devDependencies": {
+    "d3-array": "3.2.5",
+    "d3-ease": "3.0.2",
+    "d3-hierarchy": "3.1.3",
+    "d3-selection": "3.0.1",
+    "d3-shape": "3.2.1",
+    "d3-transition": "3.0.2",
+    "d3-zoom": "3.0.1",
+    "esbuild": "0.28.2"
+  }
+}

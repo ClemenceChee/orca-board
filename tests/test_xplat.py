@@ -271,7 +271,7 @@ class PrinterTests(unittest.TestCase):
 
 class LineEndingTests(unittest.TestCase):
     """A Windows checkout with core.autocrlf=true used to get CRLF copies of the static files; the CSP
-    hashes then did not match the served page and d3.min.js did not match VENDOR.json."""
+    hashes then did not match the served page and d3.js did not match VENDOR.json."""
 
     def test_page_csp_hashes_the_served_bytes_even_with_crlf(self):
         with open(os.path.join(ROOT, "orca_board", "static", "index.html"), "rb") as fh:

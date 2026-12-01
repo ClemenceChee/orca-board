@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.4.5] - 2026-12-01
 
-Show in Orca: jump from the board to an agent's terminal. Updating asks once for the new workspace access. The compact panel stops showing finished workers as working. The run rail folds runs that are over into an Ended group. The plugin is now the `orca-panel/` folder (62 files, 1.1 MB, was the whole repository: 160 files, 5.8 MB), so it installs from a catalog, no longer from the Git URL.
+Show in Orca: jump from the board to an agent's terminal. Updating asks once for the new workspace access. The compact panel stops showing finished workers as working. The run rail folds runs that are over into an Ended group. The plugin is now the `orca-panel/` folder (62 files, 1.0 MB, was the whole repository: 160 files, 5.8 MB), so it installs from a catalog, no longer from the Git URL.
 
 - plugin: the plugin folder is `orca-panel/`, no longer the repository root. Orca's plugin directory held 0.4.4 for a
   maintainer's review for size, with the whole repository counted as the plugin: the Python server, tests, docs, the
@@ -19,6 +19,12 @@ Show in Orca: jump from the board to an agent's terminal. Updating asks once for
   with the server are byte-for-byte copies in `orca-panel/shared/`, written by `dev/sync_plugin.py`;
   `tests/test_plugin_folder.py` fails when a copy is stale, when the manifest names a file the folder lacks, when
   its version is not the package's, or when the folder passes 1.5 MB or 80 files.
+- board: d3 is a readable bundle of the seven d3 v7 modules the page uses (`vendor/d3.js`, 162 KB), in place of
+  the minified d3 7.9.0 build (`vendor/d3.min.js`, 280 KB on one line, with colour tables the board never used).
+  Orca's plugin directory holds code that looks minified or packed for a person to read; this is the one file in
+  the plugin that did. `dev/d3/build.mjs` builds it with esbuild from exact module versions (`dev/d3/package.json`
+  and its lock file) and records its sha256 in `VENDOR.json`; a test checks the hash and that no line passes 2,000
+  characters. The server now serves `/vendor/d3.js`; `/vendor/d3.min.js` is a 404.
 - plugin: install from a catalog. Orca installs a plugin in a subfolder only from a catalog, so a Git URL install
   (**Add plugin → From a Git URL…**, `orca plugin install Contextum-AI/orca-board`) stops at 0.4.4. Install Podwatch
   from Orca's plugin directory once it is listed, or add this repository as a catalog (**Settings → Plugins → ⋯ →

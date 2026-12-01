@@ -33,7 +33,7 @@ flowchart LR
 - **`demo.py`** (only with `--demo`, and for `dev/mock_api.py`) holds a synthetic run in memory and moves it once a
   second. `server.py` answers the same endpoints from it instead of a database, through the same HTTP, SSE, Host
   check, CSP and redaction code.
-- **`index.html`** is the whole front end in one file: HTML, CSS and JavaScript, with d3 7.9.0 vendored in `vendor/`.
+- **`index.html`** is the whole front end in one file: HTML, CSS and JavaScript, with the d3 v7 modules it uses vendored in `vendor/d3.js` (a readable bundle built by `dev/d3/build.mjs`).
   No build step, no CDN.
 - **`orca-panel/`** is the Orca plugin ([guide](../guides/orca-panel.md)) and the only folder Orca installs; its
   manifest is `orca-panel/orca-plugin.json`. The board page, d3, the SQL and the redaction patterns are byte-for-byte

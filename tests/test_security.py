@@ -129,7 +129,7 @@ class HostTests(Base):
         for host in ("evil.example", "evil.example:%d" % self.port, "127.0.0.1", "localhost",
                      "127.0.0.1:1", "localhost.evil.example:%d" % self.port, "127.0.0.1:%d@evil" % self.port):
             for path in ("/api/snapshot", "/api/history?run=" + F.RUN_ACTIVE, "/api/health", "/",
-                         "/vendor/d3.min.js", "/api/events"):
+                         "/vendor/d3.js", "/api/events"):
                 status, headers, body = request(self.port, path, host=host)
                 self.assertEqual(status, 421, (host, path))
                 self.assertTrue(headers["content-type"].startswith("text/plain"))
@@ -274,7 +274,7 @@ class HeaderTests(Base):
         self.assertFalse([h for h in headers if h.startswith("access-control-")], what)
 
     def test_headers_on_every_response(self):
-        for path, host in (("/", True), ("/vendor/d3.min.js", True), ("/api/snapshot", True),
+        for path, host in (("/", True), ("/vendor/d3.js", True), ("/api/snapshot", True),
                            ("/api/health", True), ("/nope", True), ("/vendor/../x", True),
                            ("/api/snapshot", "evil.example")):
             status, headers, _ = request(self.port, path, host=host)
@@ -317,15 +317,15 @@ class HeaderTests(Base):
         scripts = re.findall(r"<script([^>]*)>", html)
         # Relative, so the same page also loads d3 inside the Orca plugin, where it is served from the
         # plugin folder (orca_board/static/) instead of from this server's root.
-        self.assertEqual(scripts, [' src="vendor/d3.min.js"', ""])
+        self.assertEqual(scripts, [' src="vendor/d3.js"', ""])
 
     def test_relative_d3_resolves_to_the_served_file(self):
-        """Both page addresses the server answers resolve vendor/d3.min.js to /vendor/d3.min.js."""
+        """Both page addresses the server answers resolve vendor/d3.js to /vendor/d3.js."""
         from urllib.parse import urljoin
         for page in ("/", "/index.html", "/?run=x"):
-            path = urljoin("http://127.0.0.1:%d%s" % (self.port, page), "vendor/d3.min.js")
-            self.assertTrue(path.endswith(":%d/vendor/d3.min.js" % self.port), path)
-        status, headers, body = request(self.port, "/vendor/d3.min.js")
+            path = urljoin("http://127.0.0.1:%d%s" % (self.port, page), "vendor/d3.js")
+            self.assertTrue(path.endswith(":%d/vendor/d3.js" % self.port), path)
+        status, headers, body = request(self.port, "/vendor/d3.js")
         self.assertEqual(status, 200)
         self.assertGreater(len(body), 100000)
 
@@ -335,20 +335,20 @@ class HeaderTests(Base):
 class StaticTests(Base):
 
     def test_allowlisted_files(self):
-        for path in ("/", "/index.html", "/vendor/d3.min.js"):
+        for path in ("/", "/index.html", "/vendor/d3.js"):
             self.assertEqual(request(self.port, path)[0], 200, path)
 
     def test_files_outside_allowlist_not_served(self):
         # Exist on disk but are not on the list.
         for path in ("/vendor/LICENSE-d3", "/vendor/VENDOR.json", "/vendor/", "/vendor", "/static/index.html",
-                     "/server.py", "/__init__.py", "/index.htm", "/vendor/d3.min.js/"):
+                     "/server.py", "/__init__.py", "/index.htm", "/vendor/d3.js/"):
             self.assertEqual(request(self.port, path)[0], 404, path)
 
     def test_traversal_and_odd_paths_refused(self):
         bad = ["/vendor/../server.py", "/vendor/../../board_sql.py", "/../../etc/passwd",
                "/vendor/%2e%2e/server.py", "/vendor/%2E%2E%2Fserver.py", "/%2e%2e/%2e%2e/etc/passwd",
                "/vendor/..%2fserver.py", "/vendor/%252e%252e/server.py", "/vendor\\..\\server.py",
-               "/vendor/d3.min.js%00", "/vendor/./../server.py",
+               "/vendor/d3.js%00", "/vendor/./../server.py",
                "/index.html%3f", "/%69ndex.html", "/vendor/..", "/.."]
         for path in bad:
             status, _, body = request(self.port, path)
@@ -642,12 +642,15 @@ class VendorTests(unittest.TestCase):
         vendor = os.path.join(STATIC, "vendor")
         with open(os.path.join(vendor, "VENDOR.json"), encoding="utf-8") as fh:
             meta = json.load(fh)
-        self.assertEqual(set(meta), {"d3.min.js"})
-        d3 = meta["d3.min.js"]
-        with open(os.path.join(vendor, "d3.min.js"), "rb") as fh:
+        self.assertEqual(set(meta), {"d3.js"})
+        d3 = meta["d3.js"]
+        with open(os.path.join(vendor, "d3.js"), "rb") as fh:
             data = fh.read()
         self.assertEqual(hashlib.sha256(data).hexdigest(), d3["sha256"])
-        self.assertIn(("v" + d3["version"]).encode(), data[:200])
+        self.assertIn(("d3 v" + d3["version"]).encode(), data[:200])
+        # Readable, not packed: Orca's plugin directory holds minified or escaped code for review.
+        self.assertLess(max(len(line) for line in data.splitlines()), 2000)
+        self.assertNotIn(b"\\x", data)
         self.assertTrue(os.path.exists(os.path.join(vendor, d3["license_file"])))
 
 

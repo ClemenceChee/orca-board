@@ -159,6 +159,6 @@ node --test 'tests/plugin/**/*.test.ts'    # the Orca plugin (Node 24)
 ## License
 
 [MIT](https://github.com/Contextum-AI/orca-board/blob/main/LICENSE) © 2026 Contextum AI & Data Solutions GmbH. Includes
-[d3](https://d3js.org) 7.9.0 (ISC, [orca_board/static/vendor/LICENSE-d3](https://github.com/Contextum-AI/orca-board/blob/main/orca_board/static/vendor/LICENSE-d3)).
+[d3](https://d3js.org) v7, the seven modules the board uses, bundled readable by `dev/d3/build.mjs` (ISC, [orca_board/static/vendor/LICENSE-d3](https://github.com/Contextum-AI/orca-board/blob/main/orca_board/static/vendor/LICENSE-d3)).
 
 Orca Board is an independent project. It is not affiliated with or endorsed by the Orca project.

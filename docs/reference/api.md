@@ -8,7 +8,7 @@ changes this file in the same commit, and both readers.
 
 All endpoints are `GET` and return JSON (`application/json; charset=utf-8`), except `/api/events`, which returns SSE.
 The server binds `127.0.0.1:${ORCA_BOARD_PORT:-8510}`. The database path is `${ORCA_BOARD_DB:-~/.orca/orchestration.db}`,
-opened as `file:<path>?mode=ro` with `uri=True`. `/` (and `/index.html`) serves the page and `/vendor/d3.min.js` the
+opened as `file:<path>?mode=ro` with `uri=True`. `/` (and `/index.html`) serves the page and `/vendor/d3.js` the
 vendored d3; no other file is served. Text fields are redacted (secrets replaced by markers such as
 `[redacted:github-token]`) unless the server runs with `--no-redact`; see [configuration](configuration.md#redaction).
 Timestamps are passed through exactly as SQLite stores them (`YYYY-MM-DD HH:MM:SS` UTC text). Every JSON-text column
