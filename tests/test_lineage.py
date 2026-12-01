@@ -6,6 +6,7 @@ run on a schema without that column, and a run whose coordinator handle is one o
 tests/plugin/local.test.ts asks the plugin's local reader the session case too.
 """
 
+import contextlib
 import os
 import shutil
 import sqlite3
@@ -32,7 +33,8 @@ class StartedByTests(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def write(self, *statements):
-        with sqlite3.connect(self.path) as conn:
+        # closing(): `with sqlite3.connect()` only commits, and Python 3.13+ warns about an unclosed connection.
+        with contextlib.closing(sqlite3.connect(self.path)) as conn, conn:
             for sql, args in statements:
                 conn.execute(sql, args)
 
