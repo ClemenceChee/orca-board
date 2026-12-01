@@ -33,7 +33,7 @@ capability of its own.
   setting changes it ends the open streams and posts `board.sources.changed`, and the views start over.
 - **`src/local/`** is the built-in local source: `paths.ts` finds `orchestration.db` (`ORCA_USER_DATA_PATH`, which
   Orca sets for every worker, else the `orca_board/paths.py` order), `data.ts` loads the shared SQL
-  (`orca_board/sql/*.sql`) and redaction patterns (`orca_board/redact.json`) from the plugin folder, `board.ts` ports
+  and redaction patterns from `shared/` (copies of `orca_board/sql/*.sql` and `orca_board/redact.json`), `board.ts` ports
   `orca_board/board_sql.py` row for row, and `reader.ts` answers the API endpoints and the event stream (a port of the
   server's change feed: 1 s polls in one read transaction each, `: ping` every 15 s) as a `fetch` for `local/api/...`
   URLs. `index.ts` feature-detects `node:sqlite` (`process.getBuiltinModule`) and builds the routing `fetch` the

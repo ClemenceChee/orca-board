@@ -22,9 +22,13 @@ SHARED = os.path.join(PLUGIN, "shared")
 def copies():
     """Map each copy's path in the plugin folder to its original, both relative to the repository."""
     out = {"orca-panel/LICENSE": "LICENSE"}
-    out["orca-panel/shared/static/index.html"] = "orca_board/static/index.html"
-    for name in ("d3.min.js", "LICENSE-d3", "VENDOR.json"):
-        out["orca-panel/shared/static/vendor/" + name] = "orca_board/static/vendor/" + name
+    # Every file of the board page, so a new asset beside index.html is copied too.
+    static = os.path.join(ROOT, "orca_board", "static")
+    for path in sorted(glob.glob(os.path.join(static, "**", "*"), recursive=True)):
+        name = os.path.basename(path)
+        if os.path.isfile(path) and not name.startswith("."):
+            rel = os.path.relpath(path, static).replace(os.sep, "/")
+            out["orca-panel/shared/static/" + rel] = "orca_board/static/" + rel
     out["orca-panel/shared/redact.json"] = "orca_board/redact.json"
     for path in sorted(glob.glob(os.path.join(ROOT, "orca_board", "sql", "*.sql"))):
         name = os.path.basename(path)
@@ -37,6 +41,14 @@ def _read(rel):
         return fh.read()
 
 
+def _shared_files():
+    """Files in orca-panel/shared/, relative to the repository; dotfiles (.DS_Store) are not ours."""
+    for dirpath, _dirs, files in os.walk(SHARED):
+        for name in files:
+            if not name.startswith("."):
+                yield os.path.relpath(os.path.join(dirpath, name), ROOT).replace(os.sep, "/")
+
+
 def problems():
     """What --check reports: copies missing or different, and files in shared/ with no original."""
     found = []
@@ -46,11 +58,9 @@ def problems():
             found.append(copy + ": missing (copy of " + original + ")")
         elif _read(copy) != _read(original):
             found.append(copy + ": differs from " + original)
-    for dirpath, _dirs, files in os.walk(SHARED):
-        for name in files:
-            rel = os.path.relpath(os.path.join(dirpath, name), ROOT).replace(os.sep, "/")
-            if rel not in want:
-                found.append(rel + ": no original in orca_board/")
+    for rel in _shared_files():
+        if rel not in want:
+            found.append(rel + ": no original in orca_board/")
     return sorted(found)
 
 
@@ -65,13 +75,10 @@ def sync():
         with open(dest, "wb") as fh:
             fh.write(data)
         print("copied " + original + " -> " + copy)
-    for dirpath, _dirs, files in os.walk(SHARED):
-        for name in files:
-            path = os.path.join(dirpath, name)
-            rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
-            if rel not in want:
-                os.remove(path)
-                print("removed " + rel)
+    for rel in list(_shared_files()):
+        if rel not in want:
+            os.remove(os.path.join(ROOT, rel))
+            print("removed " + rel)
 
 
 def main(argv=None):

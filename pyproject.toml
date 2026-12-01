@@ -59,3 +59,5 @@ include = [
     "/LICENSE",
     "/CHANGELOG.md",
 ]
+# The plain-Node plugin tests import orca-panel/, which the sdist leaves out.
+exclude = ["/tests/plugin"]
