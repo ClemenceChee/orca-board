@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-01
+
 Runs started from inside a worker are drawn under that worker, and link back to the run they came from.
 
 - board: lineage across runs. A worker can start a run of its own (an orchestrator or a bot in its terminal, or a
@@ -326,7 +328,8 @@ First public release.
 - Hardened systemd user unit.
 - Documentation, licence (MIT) and community files.
 
-[Unreleased]: https://github.com/Contextum-AI/orca-board/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/Contextum-AI/orca-board/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/Contextum-AI/orca-board/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/Contextum-AI/orca-board/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/Contextum-AI/orca-board/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/ClemenceChee/orca-board/compare/v0.4.2...v0.4.3
