@@ -21,8 +21,8 @@
       "releases": [
         {
           "version": "0.4.5",
-          "commit": "8e81d44fcc4fcb0f6a1ff676b393a53b573891ac",
-          "contentHash": "4911b869698a548587746937f60842b1b6b52cd4f598cb60284b380be5da33ce",
+          "commit": "08b86e193c15368165bf8c3aa348b08c34b97a82",
+          "contentHash": "6dcc31cbf20aaf32fab8408aebbfc6f60d806a426eea0f3c3de8552f63c0d067",
           "execution": "trusted-worker",
           "minimumOrca": "1.4.248",
           "name": "Podwatch",
@@ -101,7 +101,7 @@
           "license": "MIT",
           "repository": "https://github.com/Contextum-AI/orca-board",
           "updatedAt": "2026-12-01",
-          "changelog": "Show in Orca: jump from the board to an agent's terminal. Updating asks once for the new workspace access. The compact panel stops showing finished workers as working. The run rail folds runs that are over into an Ended group. The plugin is now the orca-panel/ folder (62 files, 1.1 MB, was the whole repository), so it installs from this catalog; Git URL installs stop at 0.4.4."
+          "changelog": "Show in Orca: jump from the board to an agent's terminal. Updating asks once for the new workspace access. The compact panel stops showing finished workers as working. The run rail folds runs that are over into an Ended group. The plugin is now the orca-panel/ folder (62 files, 1.0 MB, was the whole repository), so it installs from this catalog; Git URL installs stop at 0.4.4. d3 is a readable bundle of the modules the board uses instead of the minified build."
         }
       ]
     }
