@@ -40,7 +40,8 @@ no-store`. The checks run in this order:
 - `run:<run_id>`: the coordinator of that run.
 - `dispatch:<dispatch_id>`: one worker (`dispatch_contexts.id` = `worker_dispatches.dispatch_id`, `ctx_…`).
 - `term_<uuid>`: a terminal. The server resolves it in this order: a coordinator handle of the message's own run
-  (`run_coordinator_handles.terminal_handle` or `runs.coordinator_handle`) → that run's coordinator;
+  (`run_coordinator_handles.terminal_handle` or `runs.coordinator_handle`) whose worker, if any, is in another run →
+  that run's coordinator;
   `worker_dispatches.agent_terminal_handle`, then `dispatch_contexts.assignee_handle` → that dispatch; a coordinator
   handle of any other run → that coordinator. The first rule matters for a run started from inside a worker: its
   coordinator is that worker's terminal, which is the coordinator in its own run and the worker everywhere else.
@@ -56,7 +57,8 @@ then records that terminal (`term_…`) or `orca_session_id:<id>` as the new run
 names that worker: the first of the run's coordinator handles (in `first_bound_at` order, then
 `runs.coordinator_handle`) that is a worker's in another run, matched against `worker_dispatches.agent_terminal_handle`,
 `dispatch_contexts.assignee_handle` and, when the column exists (newer Orca), `'orca_session_id:' ||
-dispatch_contexts.assignee_orca_session_id`; the newest such dispatch wins. A run started by hand has `null`.
+dispatch_contexts.assignee_orca_session_id`; the newest such dispatch created no later than the run wins (a terminal
+reused for a later dispatch did not start it). A run started by hand has `null`.
 Both readers run the same SQL (`run_starters.sql`, `run_starters_sessions.sql`). The link is within one database:
 terminal and session ids are only unique inside one Orca, so a run on one Orca is never linked to a worker on another.
 

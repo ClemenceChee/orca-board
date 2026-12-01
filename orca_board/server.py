@@ -109,11 +109,12 @@ def snapshot(conn, run_param="active", n_messages=DEFAULT_MESSAGES, probe=None):
     resolver = board_sql.Resolver(conn)
     cur = board_sql.cursor(conn)
     live = _live(probe)
-    focused = with_open(board_sql.run(conn, run_id), live) if run_id else None
+    found = board_sql.starters(conn)
+    focused = with_open(board_sql.run(conn, run_id, found), live) if run_id else None
     return {
         "generated_at": board_sql.now(conn),
         "cursor": api_cursor(cur),
-        "runs": [with_open(r, live) for r in board_sql.runs(conn)],
+        "runs": [with_open(r, live) for r in board_sql.runs(conn, found)],
         "run": focused,
         "tasks": board_sql.tasks(conn, run_id) if run_id else [],
         "dispatches": board_sql.dispatches(conn, run_id) if run_id else [],

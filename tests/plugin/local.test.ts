@@ -462,3 +462,21 @@ test('a worker terminal is the coordinator in the run it started, the worker els
   assert.deepEqual(res.resolve(W3), { kind: 'dispatch', id: 'ctx_a00000000003' })
   db.close()
 })
+
+test('a worker bound as its own run\'s coordinator stays the worker; a terminal reused later did not start a run', async () => {
+  const path = fixture()
+  const db = new DatabaseSync(path)
+  db.exec("INSERT INTO run_coordinator_handles VALUES ('run_a1a1a1a1a1a1', 'term_00000000-0000-4000-8000-000000000001', '2025-06-01 09:59:00')")
+  db.exec("INSERT INTO dispatch_contexts (id, run_id, task_id, status, assignee_handle, created_at) VALUES ('ctx_later0000001', " +
+    "'run_e0e0e0e0e0e0', NULL, 'dispatched', 'term_00000000-0000-4000-8000-000000000003', '2025-06-03 09:00:00')")
+  db.close()
+  const ro = new DatabaseSync(path, { readOnly: true })
+  assert.deepEqual(new Resolver({ db: ro, sql: loadSql() }).resolve('term_00000000-0000-4000-8000-000000000001', 'run_a1a1a1a1a1a1'),
+    { kind: 'dispatch', id: 'ctx_a00000000001' })
+  ro.close()
+  const r = reader(path)
+  const { body } = await ask(routingFetch(r, async () => assert.fail('a local request went to the network')), '/api/snapshot?run=active&messages=0')
+  const child = body.runs.find((x: any) => x.id === 'run_c1c1c1c1c1c1')
+  assert.deepEqual(child.started_by, { run_id: 'run_a1a1a1a1a1a1', dispatch_id: 'ctx_a00000000003', task_id: 'task_a00000000003' })
+  assert.equal(body.runs.find((x: any) => x.id === 'run_a1a1a1a1a1a1').started_by, null, 'not started by its own worker')
+})

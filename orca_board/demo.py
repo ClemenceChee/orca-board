@@ -173,7 +173,8 @@ class DemoRun:
         """board_sql.started_by over the demo's dispatches: the worker whose terminal started run `r`."""
         for handle in list(r.get("coordinator_handles") or []) + [r.get("coordinator_handle")]:
             found = [d for d in self.dispatches.values()
-                     if handle and d["run_id"] != r["id"] and handle in (d["terminal_handle"], d["assignee_handle"])]
+                     if handle and d["run_id"] != r["id"] and handle in (d["terminal_handle"], d["assignee_handle"])
+                     and d["created_at"] <= r["created_at"]]
             if found:
                 d = max(found, key=lambda x: (x["created_at"], x["id"]))
                 return {"run_id": d["run_id"], "dispatch_id": d["id"], "task_id": d["task_id"]}

@@ -172,7 +172,7 @@ SESSION_COLUMN = ("dispatch_contexts", "assignee_orca_session_id")
 
 
 def starters(conn):
-    """Worker handle -> [(dispatch_id, run_id, task_id), ...] oldest first: who could have started a run."""
+    """Worker handle -> [(dispatch_id, run_id, task_id, at), ...] oldest first: who could have started a run."""
     out = {}
     names = ["run_starters"]
     table, column = SESSION_COLUMN
@@ -180,32 +180,35 @@ def starters(conn):
         names.append("run_starters_sessions")
     for name in names:
         for r in conn.execute(SQL[name]):
-            out.setdefault(r["handle"], []).append((r["dispatch_id"], r["run_id"], r["task_id"]))
+            out.setdefault(r["handle"], []).append((r["dispatch_id"], r["run_id"], r["task_id"], r["at"]))
     return out
 
 
 def started_by(row, found):
     """The worker in another run whose terminal (or session) started this run: its first coordinator
-    handle that is a worker's, and the newest dispatch with that handle. None for a run started by hand."""
+    handle that is a worker's, and the newest dispatch with that handle created no later than the run (a
+    terminal reused for a later dispatch did not start it). None for a run started by hand."""
     handles = _json(row["coordinator_handles"]) or []
+    key = row["created_key"]
     for handle in list(handles) + [row["coordinator_handle"]]:
-        rows = [s for s in found.get(handle, ()) if s[1] != row["id"]] if handle else []
+        rows = [s for s in found.get(handle, ()) if s[1] != row["id"] and (s[3] is None or key is None or s[3] <= key)] \
+            if handle else []
         if rows:
-            dispatch_id, run_id, task_id = rows[-1]
+            dispatch_id, run_id, task_id, _at = rows[-1]
             return {"run_id": run_id, "dispatch_id": dispatch_id, "task_id": task_id}
     return None
 
 
-def runs(conn):
-    """Every run, newest created_at first."""
+def runs(conn, found=None):
+    """Every run, newest created_at first. `found`: starters(conn), when the caller already has it."""
     rows = conn.execute(SQL["run_summary"] + ORDER_RUNS).fetchall()
-    found = starters(conn)
+    found = starters(conn) if found is None else found
     return [_run(r, found) for r in rows]
 
 
-def run(conn, run_id):
+def run(conn, run_id, found=None):
     row = conn.execute(SQL["run_summary"] + " WHERE r.id = ?", (run_id,)).fetchone()
-    return _run(row, starters(conn)) if row else None
+    return _run(row, starters(conn) if found is None else found) if row else None
 
 
 def active_run_id(conn):
@@ -358,12 +361,12 @@ class Resolver:
     """Maps message handles to {"kind", "id"} per the Handles section of docs/API.md."""
 
     def __init__(self, conn):
-        self.term_dispatch = {}
+        self.term_dispatch, self.term_run = {}, {}
         for r in conn.execute(SQL["resolver_terminals"]):
-            self.term_dispatch[r[1]] = r[0]
-        self.assignee_dispatch = {}
+            self.term_dispatch[r[1]], self.term_run[r[1]] = r[0], r[2]
+        self.assignee_dispatch, self.assignee_run = {}, {}
         for r in conn.execute(SQL["resolver_assignees"]):
-            self.assignee_dispatch[r[1]] = r[0]
+            self.assignee_dispatch[r[1]], self.assignee_run[r[1]] = r[0], r[2]
         self.term_runs = {}
         for r in conn.execute(SQL["resolver_coordinators"]):
             self.term_runs.setdefault(r[1], set()).add(r[0])
@@ -376,8 +379,10 @@ class Resolver:
         if handle and handle.startswith("term_"):
             owners = self.term_runs.get(handle)
             # A run started from inside a worker has that worker's terminal as its coordinator: within its
-            # own run, the terminal is the coordinator, not the other run's worker.
-            if owners and run_id in owners:
+            # own run, the terminal is the coordinator, not the other run's worker. A worker of this very run
+            # stays the worker.
+            mine = self.term_run.get(handle) if handle in self.term_dispatch else self.assignee_run.get(handle)
+            if owners and run_id in owners and mine != run_id:
                 return {"kind": "coordinator", "id": run_id}
             if handle in self.term_dispatch:
                 return {"kind": "dispatch", "id": self.term_dispatch[handle]}
