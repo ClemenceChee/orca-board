@@ -1,7 +1,7 @@
 """The redaction patterns as data (orca_board/redact.json): every pattern compiles in Python, is written
 in the syntax Python's re and JavaScript's RegExp share, and redact() gives the recorded answers.
 
-orca-panel/test/redact.test.ts is the JavaScript side: the same patterns compile there (with the u flag)
+tests/plugin/redact.test.ts is the JavaScript side: the same patterns compile there (with the u flag)
 and give the same answers on the same cases. Syntax that differs between the two engines, and how the
 file avoids it:
 

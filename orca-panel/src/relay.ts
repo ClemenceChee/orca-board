@@ -1,5 +1,6 @@
 // The full board's transport inside Orca. Plugin frames have no network, so the board page
-// (orca_board/static/index.html) asks this worker for the board API instead of fetching it:
+// (shared/static/index.html, a copy of orca_board/static/index.html) asks this worker for the
+// board API instead of fetching it:
 //
 //   board.get          one GET of an allowlisted endpoint; large answers come back in chunks
 //   board.get.chunk    the next chunk of such an answer

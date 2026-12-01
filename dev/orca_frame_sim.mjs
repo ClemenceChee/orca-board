@@ -15,8 +15,11 @@
 // $ORCA_USER_DATA_PATH/orchestration.db, as the worker does in Orca. Worker pushes reach the page over a local event stream. Not a security boundary
 // and not Orca: it only shows that the page, the adapter and the relay work together.
 //
-//   /orca_board/static/index.html                         the sidebar panel
+//   /orca-panel/shared/static/index.html                  the sidebar panel
 //   /orca-panel/editor/index.html?file=orca-panel/mock.orcaboard   the .orcaboard tab with that file
+//
+// Both show the plugin's copy of the board page: after editing orca_board/static/index.html, run
+// python3 dev/sync_plugin.py (or open /orca_board/static/index.html for the original).
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
@@ -144,7 +147,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end('<!doctype html><title>Orca frame simulator</title><ul>' +
-        '<li><a href="/orca_board/static/index.html">Sidebar panel (orca_board/static/index.html)</a></li>' +
+        '<li><a href="/orca-panel/shared/static/index.html">Sidebar panel (orca-panel/shared/static/index.html)</a></li>' +
         '<li><a href="/orca-panel/editor/index.html?file=orca-panel/mock.orcaboard">.orcaboard tab (orca-panel/mock.orcaboard)</a></li></ul>')
     }
     const path = normalize(join(ROOT, decodeURIComponent(url.pathname)))

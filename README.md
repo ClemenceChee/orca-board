@@ -45,9 +45,10 @@ Pick the path that matches how you run Orca.
 
 ### 1. Orca desktop app: install the plugin, done
 
-In Orca, open **Settings → Plugins → Add plugin → From a Git URL…**, enter
-`https://github.com/Contextum-AI/orca-board` and approve it. Open **Podwatch** in the right sidebar: your runs are
-there. The plugin reads this desktop's Orca data itself, read-only, so there is no Python, no server and no port to
+In Orca, open **Settings → Plugins → ⋯ → Catalog sources…**, add `https://github.com/Contextum-AI/orca-board.git`
+with ref `main`, then search for **Podwatch** in **Settings → Plugins**, install it and approve it (once Orca's plugin
+directory lists Podwatch, the search finds it without the catalog). Open **Podwatch** in the right sidebar: your
+runs are there. The plugin reads this desktop's Orca data itself, read-only, so there is no Python, no server and no port to
 set up. It also adds a compact panel and a `.orcaboard` file type that opens the board as a tab, and **Show in
 Orca** on workers and the coordinator takes you to that agent's terminal.
 [Orca plugin guide](https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md).
@@ -113,10 +114,11 @@ Details: [architecture and the read-only guarantee](https://github.com/Contextum
 
 - **Server**: `uvx orca-board@latest` (uvx caches the version it ran first), `uv tool upgrade orca-board`,
   `pipx upgrade orca-board` or `pip install -U orca-board`, then restart it (or its service).
-- **Plugin**: in a terminal on the desktop, `orca plugin update contextum-ai.board-panel` (or `--all`). On Linux,
-  where `orca` can be the GNOME screen reader, use `orca-ide` instead. A Git URL install follows version tags, so it
-  moves when a new `vX.Y.Z` is out (`#main` follows main). Without a terminal, remove the plugin and add it again
-  from the Git URL.
+- **Plugin**: Orca updates a catalog install by itself, 12 hours after a release is listed; to update now, run
+  `orca plugin update contextum-ai.board-panel` in a terminal on the desktop (on Linux, where `orca` can be the GNOME
+  screen reader, use `orca-ide`). Installed from the Git URL (0.4.4 or earlier)? That install cannot update to
+  0.4.5, because the plugin moved into `orca-panel/`: add the catalog as above and install Podwatch again; your
+  Board sources stay ([details](https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md#update)).
 - **From 0.3**: the plugin keeps your saved Board sources. If it says `This desktop = http://127.0.0.1:8510`, change it
   to `This desktop = local` to use the built-in reader (the setup card suggests it when that server has never
   answered), and stop the local server if nothing else needs it.
@@ -151,7 +153,7 @@ This project follows a [code of conduct](https://github.com/Contextum-AI/orca-bo
 
 ```sh
 python3 -m unittest -v                        # the Python suite; needs no Orca install
-node --test 'orca-panel/test/**/*.test.ts'    # the Orca plugin (Node 24)
+node --test 'tests/plugin/**/*.test.ts'    # the Orca plugin (Node 24)
 ```
 
 ## License

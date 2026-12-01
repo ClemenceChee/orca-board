@@ -62,8 +62,9 @@ Escape closes it.
 
 ## 3. Point it at your Orca
 
-**In the Orca desktop app**, install the plugin: **Settings → Plugins → Add plugin → From a Git URL…**, enter
-`https://github.com/Contextum-AI/orca-board`, approve it, and open **Podwatch** in the right sidebar. Details in
+**In the Orca desktop app**, install the plugin: **Settings → Plugins → ⋯ → Catalog sources…**, add
+`https://github.com/Contextum-AI/orca-board.git` with ref `main`, then install **Podwatch** from **Settings →
+Plugins**, approve it, and open it in the right sidebar. Details in
 the [Orca plugin guide](guides/orca-panel.md).
 
 **In a browser**, stop the demo (Ctrl+C) and start the board without `--demo`. It reads `~/.orca/orchestration.db`,

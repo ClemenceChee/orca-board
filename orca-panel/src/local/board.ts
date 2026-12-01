@@ -2,7 +2,7 @@
 // node:sqlite. The SQL is not here: it is orca_board/sql/*.sql, the same files the Python server runs
 // (data.ts). This file adds only what board_sql.py adds around them (run, since and id filters, ORDER BY)
 // and shapes rows exactly as it does, so both readers give the same JSON (tests/golden/*.json, checked by
-// orca-panel/test/local.test.ts). SELECT only; the connection is opened read-only (reader.ts).
+// tests/plugin/local.test.ts). SELECT only; the connection is opened read-only (reader.ts).
 import type { SqlName } from './data.ts'
 
 export const BODY_CAP = 4000

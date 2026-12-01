@@ -9,8 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.4.5] - 2026-12-01
 
-Show in Orca: jump from the board to an agent's terminal. Updating asks once for the new workspace access. The compact panel stops showing finished workers as working. The run rail folds runs that are over into an Ended group.
+Show in Orca: jump from the board to an agent's terminal. Updating asks once for the new workspace access. The compact panel stops showing finished workers as working. The run rail folds runs that are over into an Ended group. The plugin is now the `orca-panel/` folder (62 files, 1.1 MB, was the whole repository: 160 files, 5.8 MB), so it installs from a catalog, no longer from the Git URL.
 
+- plugin: the plugin folder is `orca-panel/`, no longer the repository root. Orca's plugin directory held 0.4.4 for a
+  maintainer's review for size, with the whole repository counted as the plugin: the Python server, tests, docs, the
+  demo GIF and screenshots. The manifest moved to `orca-panel/orca-plugin.json`, the listing images to
+  `orca-panel/assets/` (re-saved with 256 colours, 1.2 MB to 0.4 MB; the icon is unchanged), and the plain-Node tests
+  to `tests/plugin/`, outside the plugin. The board page, d3, the SQL and the redaction patterns the plugin shares
+  with the server are byte-for-byte copies in `orca-panel/shared/`, written by `dev/sync_plugin.py`;
+  `tests/test_plugin_folder.py` fails when a copy is stale, when the manifest names a file the folder lacks, when
+  its version is not the package's, or when the folder passes 1.5 MB or 80 files.
+- plugin: install from a catalog. Orca installs a plugin in a subfolder only from a catalog, so a Git URL install
+  (**Add plugin → From a Git URL…**, `orca plugin install Contextum-AI/orca-board`) stops at 0.4.4. Install Podwatch
+  from Orca's plugin directory once it is listed, or add this repository as a catalog (**Settings → Plugins → ⋯ →
+  Catalog sources…**, `https://github.com/Contextum-AI/orca-board.git`, ref `main`; or `orca plugin catalog add
+  Contextum-AI/orca-board`) and install `contextum-ai.board-panel` from it; `orca-catalog.json` pins each release to
+  its commit and file hash. A catalog install updates itself. An existing Git install keeps its Board sources when
+  the catalog install replaces it, and asks for approval once more.
 - board: a new folded **Ended** group in the run rail, between Stale 12h+ and Done, for runs that left tasks open
   but are over: their coordinator moved on to a newer run (a later run of the same source shares a coordinator
   handle, so waves 0 to 4 of one coordinator end when it starts wave 5), its terminals are all closed, or it is

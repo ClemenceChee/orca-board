@@ -379,11 +379,12 @@ test('the page loads d3 by a relative path and has one inline script, as the ser
   assert.deepEqual(calls, [], 'every API call goes through net.fetch / net.EventSource')
 })
 
-test('the editor boot script points at the real board page in the plugin folder', () => {
+test('the editor boot script points at the board page in the plugin folder, a copy of the real one', () => {
   const require = createRequire(import.meta.url)
-  const boot = require('../editor/boot.js')
-  const resolved = new URL(boot.BOARD_PAGE, new URL('../editor/index.html', import.meta.url))
-  assert.equal(resolved.href, PAGE.href)
+  const boot = require('../../orca-panel/editor/boot.js')
+  const resolved = new URL(boot.BOARD_PAGE, new URL('../../orca-panel/editor/index.html', import.meta.url))
+  assert.equal(resolved.href, new URL('../../orca-panel/shared/static/index.html', import.meta.url).href)
+  assert.equal(readFileSync(resolved, 'utf8'), readFileSync(PAGE, 'utf8'), 'run python3 dev/sync_plugin.py')
 })
 
 test('a board server with sources of its own is expanded into them, without listing a source twice', async () => {

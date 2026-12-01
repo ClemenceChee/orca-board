@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { boardOrigin, MAX_SOURCES, parseSources } from '../src/relay.ts'
+import { boardOrigin, MAX_SOURCES, parseSources } from '../../orca-panel/src/relay.ts'
 
 const EXAMPLES = new URL('../../examples/', import.meta.url)
 const read = (name: string) => readFileSync(new URL(name, EXAMPLES), 'utf8')

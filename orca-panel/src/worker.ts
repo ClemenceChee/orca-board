@@ -5,8 +5,8 @@
 //
 // Two kinds of view ask it for data:
 // - the compact components panel (src/panel.tsx): board.snapshot / board.watch, shaped here;
-// - the full board page (orca_board/static/index.html, as the html panel and the .orcaboard
-//   editor): board.get / board.stream.*, relayed as the server sent them (src/relay.ts).
+// - the full board page (shared/static/index.html, a copy of orca_board/static/index.html, as the
+//   html panel and the .orcaboard editor): board.get / board.stream.*, relayed as the server sent them (src/relay.ts).
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { BoardMessage, BoardOverview, BoardSnapshot, BoardSourceView } from './protocol'
 import { callerId, DEFAULT_BASE_URL, parseSources, Relay, RelayError, silenceWatch, silent, STREAM_SILENCE_MS, unreachable, type BoardSource, type LocalAvailability, type Target } from './relay.ts'

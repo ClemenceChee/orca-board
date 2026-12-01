@@ -1,0 +1,2935 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Podwatch</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --bg: #f4f5f7; --surface: #ffffff; --surface2: #eceef2; --text: #1b1f24; --muted: #5d6672;
+  --border: #d5d9df; --edge: #a3abb5; --dep: #7c8794; --accent: #3b5bdb; --coord: #24303f; --coord-text: #f4f6f9;
+  --s-pending: #8a94a0; --s-ready: #6f7fd6; --s-dispatched: #2f7fe0; --s-completed: #1f9d55;
+  --s-failed: #d64545; --s-blocked: #d4861b; --s-other: #8a94a0;
+  --flash-ok: #c9f2d8; --flash-bad: #ffd4d4;
+  --m-dispatch: #2f7fe0; --m-done: #1f9d55; --m-amber: #e09b00; --m-hb: rgba(120,128,138,.45); --m-neutral: #8b7bb8;
+  --gate: #f0a500; --gate-done: #9aa3ad;
+  --p-working: #1f9d55; --p-resting: #8a94a0; --p-prompt: #e09b00; --p-gone: #c3c8cf;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1116; --surface: #171b22; --surface2: #1f252e; --text: #e5e8ed; --muted: #9aa4b1;
+    --border: #2c333d; --edge: #4d5762; --dep: #7d8996; --accent: #7c95ff; --coord: #2a3647; --coord-text: #eef2f7;
+    --s-pending: #6f7985; --s-ready: #8191ea; --s-dispatched: #4b95f0; --s-completed: #34b26a;
+    --s-failed: #ea5a5a; --s-blocked: #e09a35; --s-other: #6f7985;
+    --flash-ok: #1d4d33; --flash-bad: #5a2222;
+    --m-dispatch: #4b95f0; --m-done: #34b26a; --m-amber: #f0b429; --m-hb: rgba(150,158,170,.35); --m-neutral: #a596d6;
+    --gate: #f5b52e; --gate-done: #5d6773;
+    --p-working: #34b26a; --p-resting: #6f7985; --p-prompt: #f0b429; --p-gone: #3d4550;
+  }
+}
+/* Inside Orca (a plugin frame that defines --orca-background, see the transport below) the page's
+   surfaces and fonts follow Orca's theme; status, message and gate colours stay the board's own. */
+:root.in-orca {
+  --font: var(--orca-font-sans, system-ui, sans-serif); --mono: var(--orca-font-mono, ui-monospace, monospace);
+  --bg: var(--orca-background); --surface: var(--orca-card, var(--orca-background));
+  --surface2: var(--orca-muted, var(--orca-background)); --text: var(--orca-foreground, currentColor);
+  --muted: var(--orca-muted-foreground, var(--orca-foreground, currentColor));
+  --border: var(--orca-border, var(--orca-muted-foreground, currentColor));
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  font: 13px/1.4 var(--font); color: var(--text); background: var(--bg);
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; width: 100%;
+}
+button, select, input { font: inherit; color: inherit; }
+button {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* header */
+header {
+  display: flex; align-items: center; gap: 12px; padding: 8px 14px; min-width: 0;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.brand { font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+#runTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#runTitle b { color: var(--text); font-weight: 600; }
+.spacer { flex: 1; }
+.badge-h { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; font-size: 12px; }
+.badge-h i { width: 8px; height: 8px; border-radius: 50%; background: var(--s-pending); display: inline-block; }
+.badge-h.demo { color: var(--muted); border-style: dashed; font-size: 11px; }
+#conn.live i { background: var(--s-completed); }
+#conn.connecting i, #conn.reconnecting i { background: var(--m-amber); }
+#conn.offline i { background: var(--s-failed); }
+#conn.replay i { background: var(--accent); }
+#health.bad { border-color: var(--s-failed); color: var(--s-failed); }
+
+/* app body */
+#app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 0; min-width: 0; }
+@media (max-width: 1100px) { #app { grid-template-columns: 200px minmax(0, 1fr); } }
+#rail { border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto; overflow-x: hidden; min-width: 0; }
+.rail-h { padding: 10px 12px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+#runs { list-style: none; margin: 0; padding: 0 6px 10px; }
+#runs button {
+  display: block; width: 100%; text-align: left; border: 1px solid transparent; background: transparent;
+  border-radius: 8px; padding: 7px 8px; margin-bottom: 2px;
+}
+#runs button:hover { background: var(--surface2); }
+#runs button.cur { background: var(--surface2); border-color: var(--accent); }
+.run-top { display: flex; gap: 7px; align-items: flex-start; }
+.run-obj { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: transparent; border: 1px solid var(--border); }
+.dot.running { background: var(--s-completed); border-color: var(--s-completed); animation: blink 1.6s ease-in-out infinite; }
+.dot.gate { background: var(--gate); border-color: var(--gate); animation: blink 1.2s ease-in-out infinite; }
+.dot.attention { background: var(--s-failed); border-color: var(--s-failed); }
+.dot.done { border-color: var(--s-completed); }
+.dot.stale, .dot.abandoned, .dot.ended { border-style: dashed; }
+.dot.abandoned, .dot.ended { opacity: .6; }
+/* state groups in the run rail: a small heading per state; Done and Stale fold */
+#runs .grp-h { margin: 6px 0 2px; padding: 0 8px; font-size: 11px; color: var(--muted); }
+#runs .grp-h > * { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+#runs .grp-h.fold > button { cursor: pointer; }
+#runs .grp-h.fold > button:hover { background: transparent; color: var(--text); }
+#runs .grp-label { font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+#runs .grp-n { font-variant-numeric: tabular-nums; }
+#runs .grp-chev { margin-left: auto; text-decoration: underline; text-underline-offset: 2px; }
+#runs .g-gate .grp-label { color: var(--gate); }
+#runs .g-attention .grp-label { color: var(--s-failed); }
+#runs .g-running .grp-label { color: var(--s-completed); }
+.st-tag { font-weight: 600; color: var(--text); }
+.st-tag.t-gate { color: var(--gate); }
+.st-tag.t-attention { color: var(--s-failed); }
+.st-tag.t-running { color: var(--s-completed); }
+.st-tag.t-idle, .st-tag.t-stale, .st-tag.t-abandoned, .st-tag.t-ended, .st-tag.t-done { color: var(--muted); font-weight: 400; }
+#runs li.r-stale .run-obj, #runs li.r-abandoned .run-obj, #runs li.r-ended .run-obj, #runs li.r-done .run-obj { font-weight: 500; color: var(--muted); }
+.run-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 3px 0 0 15px; color: var(--muted); font-size: 11px; align-items: center; }
+.run-meta code { font-family: var(--mono); font-size: 11px; }
+.cnt { display: inline-flex; align-items: center; gap: 3px; }
+/* board sources (with several, in Orca or from a server with --source): a heading per source with its status, then its runs */
+#runs .src-h { display: flex; align-items: center; gap: 6px; padding: 8px 8px 3px; font-size: 11px; color: var(--muted); }
+#runs .src-h i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--s-pending); }
+#runs .src-h.live i { background: var(--s-completed); }
+#runs .src-h.reconnecting i { background: var(--m-amber); }
+#runs .src-h.unreachable i { background: var(--s-failed); }
+#runs .src-label { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#runs .src-state { margin-left: auto; white-space: nowrap; }
+#runs .src-err { padding: 0 8px 6px 22px; font-size: 11px; color: var(--s-failed); word-break: break-word; }
+#runs .src-err.setup { color: var(--muted); }
+#runs .src-h { margin-top: 8px; padding: 7px 8px 5px; border-top: 1px solid var(--border); font-size: 11px;
+  text-transform: uppercase; letter-spacing: .05em; }
+#runs .src-h:first-child { margin-top: 0; border-top: 0; }
+#runs .src-h .src-label { font-size: 12px; }
+#runs .src-count { color: var(--muted); white-space: nowrap; text-transform: none; letter-spacing: 0; }
+#runs .src-h.shared .src-label { color: var(--accent); }
+.src-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: -2px 0 4px 23px; font-size: 11px; }
+.src-badges .sep { color: var(--muted); }
+#runs .src-badges button, .src-badges button {
+  display: inline; width: auto; margin: 0; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; font-size: 11px; line-height: 16px; color: var(--muted);
+}
+.src-badges button.on { border-color: var(--accent); color: var(--text); font-weight: 600; }
+.src-badges.in-header { display: inline-flex; flex-wrap: nowrap; margin: 0; }
+#runSrc { flex: none; min-width: 0; }
+.cnt::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--c, var(--s-other)); }
+
+/* stage */
+#stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#board { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#board:active { cursor: grabbing; }
+.tools { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; }
+.tools.corner { top: auto; left: auto; right: 10px; bottom: 10px; }
+#legend {
+  position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: calc(100% - 130px);  /* room for Show done */
+  background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--border); border-radius: 8px;
+  padding: 5px 9px; font-size: 11px; color: var(--muted); pointer-events: none;
+}
+#legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+#legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); display: inline-block; }
+#legend i.sq { border-radius: 2px; }
+#empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+/* first run in Orca: how to start a board server, instead of an error */
+#empty .setup {
+  pointer-events: auto; user-select: text; max-width: min(420px, calc(100% - 24px)); padding: 14px 16px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--border); color: var(--text); font-size: 12px; line-height: 1.45;
+}
+#empty .setup h2 { font-size: 13px; margin: 0 0 6px; }
+#empty .setup p { margin: 6px 0; color: var(--muted); }
+#empty .setup pre { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--surface2); font-family: var(--mono); font-size: 12px; }
+#empty .setup a { color: inherit; word-break: break-all; }
+
+/* stats strip: run totals across the top of the stage */
+#stats {
+  position: absolute; top: 10px; left: 58px; right: 10px; display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+}
+#stats.dim { opacity: .55; }
+.stat {
+  background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 10px 7px; min-width: 0;
+}
+.stat .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.stat .v { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.stat .v b { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.stat .v span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.stat .sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.stat .sub i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: 4px; vertical-align: 0; }
+.stat .sub i.dia { border-radius: 1px; transform: rotate(45deg); }
+.seg { display: flex; gap: 2px; height: 6px; margin: 4px 0 3px; }
+.seg i { display: block; min-width: 4px; border-radius: 3px; }
+.seg.empty { background: var(--surface2); border-radius: 3px; }
+.stat.act { cursor: pointer; }
+.stat.act:hover, .stat.act:focus-visible { border-color: var(--accent); }
+.stat .k .go { float: right; color: var(--accent); text-transform: none; letter-spacing: 0; }
+.stat.warn { border-color: color-mix(in srgb, var(--m-amber) 70%, var(--border)); }
+
+/* svg */
+.link { fill: none; stroke: var(--edge); stroke-width: 1.5; }
+.link.spawn { stroke-dasharray: 2 4; stroke-width: 2; }
+.dep { fill: none; stroke: var(--dep); stroke-width: 1.3; stroke-dasharray: 6 4; opacity: .85; }
+.dep.met { opacity: .45; }
+.node.dim .stripe { fill: var(--s-pending); }
+.node.chip .card { fill: var(--surface2); stroke: var(--edge); stroke-dasharray: 4 3; }
+.node.chip.open .card { fill: var(--surface); }
+.node.chip .stripe, .node.chip .meta, .node.chip .badge, .node.chip .retry, .node.chip .gate { display: none; }
+.node.chip .title { font-weight: 600; fill: var(--muted); }
+.node .badge text.lt { fill: var(--s-dispatched); font-weight: 700; font-family: var(--font); }
+.faded { fill-opacity: .3; stroke-opacity: .3; }
+.hflag rect { fill: var(--m-amber); }
+.hflag text { font-size: 9.5px; font-weight: 700; fill: #1b1f24; }
+.hflag.bad rect { fill: var(--s-failed); }
+.hflag.bad text { fill: #fff; }
+#arrow path { fill: var(--dep); }
+.node { cursor: pointer; outline: none; }
+.node .card { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+.node:hover .card { stroke: var(--accent); }
+.node.selected .card { stroke: var(--accent); stroke-width: 2.5; }
+.node:focus-visible .card { stroke: var(--accent); stroke-width: 2.5; }
+.node .halo { fill: none; stroke: var(--s-dispatched); stroke-width: 2; opacity: 0; }
+.node.running .halo { animation: pulse 1.8s ease-out infinite; }
+.node .stripe { fill: var(--sc, var(--s-other)); }
+.node .title { font-weight: 600; font-size: 12px; fill: var(--text); }
+.node .meta { font-size: 11px; fill: var(--muted); }
+.node .badge rect { fill: var(--surface2); }
+.node .badge text { font-size: 10.5px; fill: var(--text); font-family: var(--mono); }
+.node .retry rect { fill: var(--s-blocked); }
+.node .retry text { font-size: 10px; font-weight: 700; fill: #fff; }
+.pdot { fill: var(--p-gone); }
+.pdot.working { fill: var(--p-working); } .pdot.resting { fill: var(--p-resting); } .pdot.prompt { fill: var(--p-prompt); }
+.st-pending { --sc: var(--s-pending); } .st-ready { --sc: var(--s-ready); } .st-dispatched { --sc: var(--s-dispatched); }
+.st-completed { --sc: var(--s-completed); } .st-failed { --sc: var(--s-failed); } .st-blocked { --sc: var(--s-blocked); }
+.st-other { --sc: var(--s-other); }
+.node.coord .card { fill: var(--coord); stroke: var(--coord); }
+.node.coord .title, .node.coord .meta { fill: var(--coord-text); }
+.node.coord .meta { opacity: .8; }
+.node.coord .stripe { fill: var(--accent); }
+.node.coord .badge rect { fill: rgba(255,255,255,.12); }
+.node.coord .badge text { fill: var(--coord-text); }
+.node .body { transform-box: fill-box; transform-origin: center; }
+.node .body.flash-ok .card { animation: flashok 1.4s ease-out; }
+.node .body.shake { animation: shake .55s ease-in-out; }
+.node .body.shake .card { animation: flashbad 1.4s ease-out; }
+.gate line { stroke: var(--gate); stroke-width: 1.5; }
+.gate .diamond { fill: var(--gate); stroke: var(--surface); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; }
+.gate.pending .diamond { animation: throb 1.2s ease-in-out infinite; }
+.gate.resolved line { stroke: var(--gate-done); }
+.gate.resolved .diamond { fill: var(--gate-done); }
+.gate.settle .diamond { animation: settle .9s ease-out; }
+.gate .gcount { font-size: 9px; font-weight: 700; fill: var(--text); }
+.particle { stroke: var(--surface); stroke-width: 1; }
+.trail { fill: none; stroke-width: 2; opacity: .5; }
+.m-dispatch { --mc: var(--m-dispatch); } .m-done { --mc: var(--m-done); } .m-amber { --mc: var(--m-amber); }
+.m-hb { --mc: var(--m-hb); } .m-neutral { --mc: var(--m-neutral); }
+.particle, .ripple { fill: var(--mc); }
+.trail { stroke: var(--mc); }
+.ripple { fill: none; stroke: var(--mc); stroke-width: 2; }
+
+@keyframes pulse { 0% { opacity: .85; stroke-width: 2; } 75% { opacity: 0; stroke-width: 12; } 100% { opacity: 0; stroke-width: 12; } }
+@keyframes flashok { 0%, 25% { fill: var(--flash-ok); stroke: var(--s-completed); } 100% { fill: var(--surface); } }
+@keyframes flashbad { 0%, 25% { fill: var(--flash-bad); stroke: var(--s-failed); } 100% { fill: var(--surface); } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 15% { transform: translateX(-7px); } 30% { transform: translateX(6px); }
+  45% { transform: translateX(-5px); } 60% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
+@keyframes throb { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.35); } }
+@keyframes settle { 0% { transform: scale(1.5); } 60% { transform: scale(.9); } 100% { transform: scale(1); } }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .node.running .halo { animation: none; opacity: .7; stroke-width: 3; }
+  .node .body.shake, .gate.pending .diamond, .gate.settle .diamond, .dot.running, .dot.gate { animation: none; }
+  .gate.pending .diamond { stroke: var(--text); }
+}
+
+/* side panel */
+#panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 48%); overflow-y: auto; overflow-x: hidden;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: -6px 0 18px rgba(0,0,0,.08);
+  padding: 12px 14px 24px; word-break: break-word;
+}
+#panel[hidden] { display: none; }
+.p-head { display: flex; gap: 8px; align-items: flex-start; }
+.p-head h2 { flex: 1; margin: 0; font-size: 15px; line-height: 1.3; }
+.p-close { padding: 0 8px; font-size: 16px; line-height: 22px; }
+/* "Show in Orca" (only inside Orca, when the plugin can focus a terminal there) and its result */
+.jump { padding: 0 8px; font-size: 11.5px; line-height: 20px; white-space: nowrap; }
+.card-p .jump { float: right; margin: -2px 0 4px 8px; }
+#toast {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: min(440px, 90%); z-index: 5;
+  background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--s-completed); border-radius: 8px;
+  padding: 6px 12px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+}
+#toast.bad { border-left-color: var(--m-amber); }
+#toast[hidden] { display: none; }
+.jumpable .node.task .badge, .jumpable .node.coord .badge { cursor: pointer; }
+.jumpable .node.task .badge:hover rect, .jumpable .node.coord .badge:hover rect { stroke: var(--accent); }
+.p-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 4px; color: var(--muted); font-size: 12px; }
+#panel h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 14px 0 5px; }
+#panel pre {
+  margin: 0; padding: 7px 9px; background: var(--surface2); border-radius: 6px; font: 11.5px/1.45 var(--mono);
+  white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto;
+}
+#panel pre.err { color: var(--s-failed); }
+.chip {
+  display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; white-space: nowrap;
+  background: color-mix(in srgb, var(--sc, var(--mc, var(--s-other))) 18%, transparent);
+  color: var(--text); border: 1px solid color-mix(in srgb, var(--sc, var(--mc, var(--s-other))) 55%, transparent);
+}
+code, .mono { font-family: var(--mono); font-size: 11px; }
+.kv { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; font-size: 12px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; min-width: 0; word-break: break-word; }
+.card-p { border: 1px solid var(--border); border-radius: 8px; padding: 8px 9px; margin-bottom: 7px; }
+.card-p.cur { border-color: var(--s-dispatched); }
+.opts { margin: 4px 0 0; padding-left: 18px; }
+.opts li.chosen { font-weight: 700; color: var(--s-completed); }
+.gq { font-weight: 600; margin-bottom: 3px; }
+.msg { border-left: 3px solid var(--mc, var(--border)); padding: 3px 0 4px 8px; margin-bottom: 6px; }
+.msg-h { display: flex; flex-wrap: wrap; gap: 4px 7px; align-items: center; color: var(--muted); font-size: 11px; }
+.msg-s { font-weight: 600; margin-top: 1px; }
+.msg details summary { cursor: pointer; color: var(--muted); font-size: 11px; }
+.none { color: var(--muted); font-style: italic; }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-align: left; font-weight: 600; }
+.linkbtn:hover { text-decoration: underline; }
+.p-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 2px; font-size: 12px; color: var(--muted); }
+.hf { border-left: 3px solid var(--m-amber); }
+.hf.bad { border-left-color: var(--s-failed); }
+.hf .reason { margin: 4px 0 5px; }
+.chip.hfc { --mc: var(--m-amber); } .chip.hfc.bad { --mc: var(--s-failed); }
+table.prof { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+table.prof th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; padding: 3px 4px; border-bottom: 1px solid var(--border); }
+table.prof td { padding: 3px 4px 1px; vertical-align: top; }
+table.prof .n { text-align: right; white-space: nowrap; }
+table.prof tr.cur td { color: var(--muted); font-size: 11px; padding-top: 0; padding-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+table.prof td.pat { word-break: break-word; }
+table.prof td.pat small { display: block; color: var(--muted); }
+
+/* bottom */
+footer { border-top: 1px solid var(--border); background: var(--surface); display: grid; grid-template-rows: auto 112px; min-width: 0; }
+#replaybar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); min-width: 0; }
+#scrub { flex: 1; min-width: 60px; accent-color: var(--accent); }
+#tlabel { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 34%; }
+#ticker { list-style: none; margin: 0; padding: 2px 0; overflow-y: auto; overflow-x: hidden; min-width: 0; }
+
+/* Orca's right sidebar is narrow: there the runs and the stats become scrolling strips so the tree keeps
+   the room. Only inside an Orca frame; a narrow browser window keeps the layout above. */
+@media (max-width: 640px) {
+  :root.orca-frame #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  :root.orca-frame #rail { border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; }
+  :root.orca-frame .rail-h { display: none; }
+  :root.orca-frame #runs { display: flex; gap: 4px; padding: 4px 6px; }
+  :root.orca-frame #runs li { flex: 0 0 min(220px, 70%); }
+  :root.orca-frame #runs li.src-h { flex: 0 0 auto; max-width: 70%; margin: 0; padding: 4px 8px; border-top: 0;
+    border-left: 2px solid var(--border); align-self: flex-start; text-transform: none; letter-spacing: 0; }
+  :root.orca-frame #runs li.src-h.shared { border-left-color: var(--accent); }
+  :root.orca-frame #runs li.src-err { flex: 0 0 min(260px, 80%); }
+  :root.orca-frame #runs li.grp-h { flex: 0 0 auto; margin: 0; align-self: center; }
+  :root.orca-frame #runs button { margin: 0; }
+  :root.orca-frame #stats { left: 52px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 124px; overflow-x: auto; }
+  :root.orca-frame #legend { display: none; }
+  :root.orca-frame #panel { width: 100%; }
+  :root.orca-frame footer { grid-template-rows: auto 84px; }
+}
+#ticker li {
+  display: flex; gap: 8px; align-items: center; padding: 1px 12px; white-space: nowrap; min-width: 0; font-size: 12px; cursor: default;
+}
+#ticker li.sel { cursor: pointer; }
+#ticker li.sel:hover { background: var(--surface2); }
+#ticker li.new { animation: tickin .6s ease-out; }
+#ticker .t { font-family: var(--mono); font-size: 11px; color: var(--muted); flex: none; }
+#ticker .chip { flex: none; }
+#ticker .who { color: var(--muted); flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
+#ticker .subj { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@keyframes tickin { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { #ticker li.new { animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Podwatch</div>
+  <div id="runTitle"></div>
+  <div id="runSrc" hidden></div>
+  <div class="spacer"></div>
+  <span id="demo" class="badge-h demo" hidden title="orca-board --demo: a built-in synthetic run, not read from Orca">demo data</span>
+  <span id="health" class="badge-h" hidden></span>
+  <span id="conn" class="badge-h connecting" role="status" aria-live="polite"><i></i><span>connecting</span></span>
+</header>
+<div id="app">
+  <nav id="rail" aria-label="Runs">
+    <div class="rail-h">Runs</div>
+    <ul id="runs"></ul>
+  </nav>
+  <main id="stage">
+    <svg id="board" role="img" aria-label="Task tree of the focused run">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0L10,5L0,10Z"></path>
+        </marker>
+      </defs>
+      <g id="viewport"><g id="links"></g><g id="deps"></g><g id="nodes"></g><g id="particles"></g></g>
+    </svg>
+    <div class="tools"><button id="fitBtn" title="Fit the tree to the view">Fit</button></div>
+    <div class="tools corner"><button id="doneBtn" aria-pressed="false" title="Show finished tasks at full strength instead of folding them into chips">Show done</button></div>
+    <div id="stats" hidden role="group" aria-label="Run statistics"></div>
+    <div id="legend" aria-hidden="true"></div>
+    <div id="empty">Loading…</div>
+    <aside id="panel" hidden aria-label="Details"></aside>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+  </main>
+</div>
+<footer>
+  <div id="replaybar">
+    <button id="replayBtn" title="Replay this run from /api/history">Replay</button>
+    <button id="playBtn" disabled>Play</button>
+    <select id="speed" title="Replay speed" disabled>
+      <option value="1">1×</option><option value="10">10×</option><option value="60" selected>60×</option>
+      <option value="300">300×</option><option value="1800">1800×</option>
+    </select>
+    <input id="scrub" type="range" min="0" max="0" value="0" disabled aria-label="Replay position">
+    <span id="tlabel">live</span>
+    <button id="liveBtn" class="on" title="Back to live updates">Live</button>
+  </div>
+  <ol id="ticker" aria-label="Event ticker"></ol>
+</footer>
+<script src="vendor/d3.min.js"></script>
+<script>
+(() => {
+'use strict';
+
+// ------------------------------------------------------------ helpers
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = String(text);
+  return e;
+};
+const params = new URLSearchParams(location.search);
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const motion = () => !reduceMotion.matches;
+const TASK_STATUSES = ['pending', 'ready', 'dispatched', 'completed', 'failed', 'blocked'];
+const stClass = (s) => 'st-' + (TASK_STATUSES.includes(s) ? s : 'other');
+const msgClass = (type) => type === 'dispatch' ? 'm-dispatch'
+  : type === 'worker_done' ? 'm-done'
+  : (type === 'question' || type === 'escalation' || type === 'decision_gate') ? 'm-amber'
+  : type === 'heartbeat' ? 'm-hb' : 'm-neutral';
+const cmp = (a, b) => (a == null ? '' : String(a)) < (b == null ? '' : String(b)) ? -1
+  : (a == null ? '' : String(a)) > (b == null ? '' : String(b)) ? 1 : 0;
+const tms = (t) => { const d = parseT(t); return d ? d.getTime() : -Infinity; };
+const cmpT = (a, b) => tms(a) - tms(b);
+const asArray = (v) => Array.isArray(v) ? v : [];
+const fmtT = (t) => { const d = parseT(t); return d ? d.toLocaleTimeString([], { hour12: false }) : ''; };
+const fmtDT = (t) => { const d = parseT(t); return d ? d.toLocaleString([], { hour12: false }) : (t ? String(t) : '—'); };
+const shortId = (id) => id ? String(id).replace(/^[a-z]+_/, '').slice(-6) : '';
+const trunc = (s, n) => { s = s == null ? '' : String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const wtShort = (w) => w ? String(w).split(/[\\/:]/).filter(Boolean).pop() || String(w) : '';
+const taskTitle = (t) => t ? (t.title || t.display_name || t.id) : '';
+
+// board-logic:begin
+// Focus on active work, run times and health flags: plain functions of the board state (no DOM, no d3),
+// so live view and replay (the state at the scrubber position) behave the same. The board only shows what
+// they find; it never acts. Node tests load this block on its own (tests/plugin/logic.test.ts).
+const COORD = '__coord';
+const FINAL_STATES = ['succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown', 'done'];
+// Orca leaves worker_presence at 'working' after a dispatch settles, so presence only counts while the state is live.
+const isRunning = (d) => !!d && (d.state === 'starting' || d.state === 'ready' || (d.presence === 'working' && !FINAL_STATES.includes(d.state)));
+const parseT = (t) => {
+  if (!t) return null;
+  const s = String(t);
+  const d = new Date(/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s.replace(' ', 'T') : s.replace(' ', 'T') + 'Z');
+  return isNaN(d) ? null : d;
+};
+const tMs = (t) => { const d = parseT(t); return d ? d.getTime() : null; };
+const list = (v) => (v instanceof Map ? [...v.values()] : Array.isArray(v) ? v : []);
+const fmtDur = (s) => {
+  if (s == null || !isFinite(s) || s < 0) return '—';
+  s = Math.round(s);
+  if (s < 60) return s + 's';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + 'm ' + String(s % 60).padStart(2, '0') + 's';
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+  return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+};
+// Short run time for a card: "45s", "12m", "3h 05m", "2d 4h".
+const fmtShort = (s) => (s == null || !isFinite(s) || s < 0 ? '' : s < 60 ? Math.round(s) + 's'
+  : s < 3600 ? Math.floor(s / 60) + 'm' : fmtDur(s).replace(/ \d+s$/, ''));
+// The same as board_sql.title_pattern: 'Probe #3' and 'Probe #12' are one kind of task.
+const titlePattern = (title) => {
+  if (title == null) return null;
+  const s = String(title).toLowerCase().replace(/[0-9]+/g, '#').split(/\s+/).filter(Boolean).join(' ').slice(0, 80);
+  return s || null;
+};
+// Nearest rank: the value at rank ceil(p/100 * n), as /api/profiles computes it.
+const percentile = (values, p) => {
+  const v = values.filter((x) => x != null && isFinite(x)).sort((a, b) => a - b);
+  return v.length ? v[Math.max(0, Math.ceil((p / 100) * v.length) - 1)] : null;
+};
+const secs = (a, b) => (a == null || b == null ? null : Math.max(0, (b - a) / 1000));
+
+// One worker: from its dispatch to completed_at (else its last update once it has settled), or to
+// `now` while it runs.
+function workerSpan(d, now) {
+  const start = tMs(d.dispatched_at) ?? tMs(d.created_at);
+  const live = isRunning(d);
+  const end = live ? null : (tMs(d.completed_at) ?? tMs(d.updated_at));
+  return { start, end, live, run_s: start == null ? null : secs(start, live ? now : (end ?? now)) };
+}
+
+// One task: `phase` is running (a worker is live), done (completed or failed) or waiting. run_s runs
+// from its first worker's dispatch to completed_at (or now); wait_s is the time before the first
+// worker; waiting_s is how long a waiting task has waited so far (since it was made, or since its
+// last worker ended); gate_s adds up the time its decision gates were (or are) open.
+function taskSpan(t, ds, gates, now) {
+  const created = tMs(t.created_at);
+  const ws = list(ds).map((d) => workerSpan(d, now)).filter((w) => w.start != null).sort((a, b) => a.start - b.start);
+  const live = ws.some((w) => w.live);
+  const closed = t.status === 'completed' || t.status === 'failed';
+  const lastEnd = ws.length ? Math.max(...ws.map((w) => (w.live ? now : (w.end ?? w.start)))) : null;
+  const end = closed && !live ? (tMs(t.completed_at) ?? lastEnd) : null;
+  const phase = live ? 'running' : closed ? 'done' : 'waiting';
+  const first = ws.length ? ws[0].start : null;
+  const out = { phase, start: first, end, run_s: null, wait_s: null, waiting_s: null, gate_s: null, gates_open: 0 };
+  if (first != null) {
+    out.run_s = secs(first, live ? now : (end ?? lastEnd ?? now));
+    out.wait_s = secs(created, first);
+  } else if (created != null) out.wait_s = secs(created, end ?? now);
+  if (phase === 'waiting') out.waiting_s = secs(lastEnd ?? created, now);
+  let g = 0, any = false;
+  for (const x of list(gates)) {
+    const a = tMs(x.created_at);
+    if (a == null) continue;
+    const open = x.status === 'pending';
+    const b = open ? now : (tMs(x.resolved_at) ?? a);
+    g += Math.max(0, b - a) / 1000; any = true;
+    if (open) out.gates_open++;
+  }
+  out.gate_s = any ? g : null;
+  return out;
+}
+
+// Seconds a live worker has run at `now` (ms): from dispatched_at (else created_at). Null when it is not live.
+function liveSeconds(d, now) {
+  if (!isRunning(d)) return null;
+  const start = tMs(d.dispatched_at) ?? tMs(d.created_at);
+  return start == null ? null : Math.max(0, (now - start) / 1000);
+}
+
+// The tree's parent of each task: parent_id, else the task of the worker that started this task's
+// worker. Cycles are cut. `spawned` holds the tasks whose parent comes from a worker.
+function effectiveParents(tasks, dispatches, dispByTask) {
+  const T = tasks instanceof Map ? tasks : new Map(list(tasks).map((t) => [t.id, t]));
+  const D = dispatches instanceof Map ? dispatches : new Map(list(dispatches).map((d) => [d.id, d]));
+  const parentOf = new Map(), spawned = new Set();
+  for (const t of T.values()) {
+    let p = null;
+    if (t.parent_id && t.parent_id !== t.id && T.has(t.parent_id)) p = t.parent_id;
+    else {
+      for (const d of (dispByTask && dispByTask.get(t.id)) || []) {
+        const c = d.creator_dispatch_id ? D.get(d.creator_dispatch_id) : null;
+        if (c && c.task_id && c.task_id !== t.id && T.has(c.task_id)) { p = c.task_id; spawned.add(t.id); break; }
+      }
+    }
+    parentOf.set(t.id, p);
+  }
+  for (const id of parentOf.keys()) {
+    const seen = new Set([id]);
+    let p = parentOf.get(id);
+    while (p) {
+      if (seen.has(p)) { parentOf.set(id, null); spawned.delete(id); break; }
+      seen.add(p); p = parentOf.get(p);
+    }
+  }
+  return { parentOf, spawned };
+}
+
+// Done: completed with no live worker. Failed is never done here, so focus never hides a failed task.
+const isDone = (t, ds) => !!t && t.status === 'completed' && !list(ds).some(isRunning);
+
+// What focus on active work does to the tree. `ids` are the task ids, `parentOf` their tree parents (null:
+// the coordinator), `done` the set of done ids, `expanded` the chip ids the viewer opened.
+// - focus off ("Show done"): nothing changes.
+// - focus on: under each parent, the child subtrees that are done all through fold into one chip
+//   ("4 done"); their lines go with them. An opened chip shows them, dimmed, and stays as the handle to
+//   fold them again; subtrees inside it fold the same way. A done task above something that is not done
+//   stays, dimmed, so nothing active loses its path to the coordinator.
+// Returns { hidden, dim, chips: [{ id, parent, members, roots, expanded }], memberOf: id -> chip id }.
+function focusPlan(ids, parentOf, done, focus, expanded) {
+  const out = { hidden: new Set(), dim: new Set(), chips: [], memberOf: new Map() };
+  if (!focus) return out;
+  const kids = new Map([[COORD, []]]);
+  for (const id of ids) if (!kids.has(id)) kids.set(id, []);
+  for (const id of ids) {
+    const p = parentOf.get(id) && kids.has(parentOf.get(id)) ? parentOf.get(id) : COORD;
+    kids.get(p).push(id);
+  }
+  const fin = new Map();
+  const finished = (id) => {  // done, and everything under it done
+    if (fin.has(id)) return fin.get(id);
+    fin.set(id, false);
+    const v = done.has(id) && kids.get(id).every(finished);
+    fin.set(id, v);
+    return v;
+  };
+  const subtree = (id, acc) => { acc.push(id); for (const k of kids.get(id)) subtree(k, acc); return acc; };
+  for (const id of ids) if (done.has(id)) out.dim.add(id);
+  const visit = (p) => {
+    const ks = kids.get(p) || [];
+    const roots = ks.filter(finished);
+    let folded = null;
+    if (roots.length) {
+      const members = [];
+      for (const r of roots) subtree(r, members);
+      const id = 'chip:' + p;
+      const open = !!(expanded && expanded.has(id));
+      out.chips.push({ id, parent: p, members, roots, expanded: open });
+      if (!open) {
+        folded = new Set(roots);
+        for (const m of members) { out.hidden.add(m); out.memberOf.set(m, id); }
+      }
+    }
+    for (const k of ks) if (!folded || !folded.has(k)) visit(k);
+  };
+  visit(COORD);
+  return out;
+}
+const DEFAULT_THRESHOLDS = { stalled_s: 300, gate_wait_s: 600, retry_storm: 3, fanout_children: 12, fanout_depth: 3,
+  long_running_min_samples: 5, long_running_percentile: 95 };
+const HEALTH_ORDER = ['stalled', 'gate', 'long', 'retries', 'fanout'];  // most urgent first
+const HEALTH_LABEL = { stalled: 'stalled', long: 'long-running', retries: 'retry storm', fanout: 'fan-out', gate: 'waiting on you' };
+const FROM_TEXT = { configured: 'set on the board server', heartbeats: '3× the usual gap between heartbeats',
+  history: '95th percentile of earlier runs', default: 'default' };
+// The thresholds and baselines in use: from /api/profiles when the board server sent them, else the defaults.
+function healthConfig(profile) {
+  const p = profile && typeof profile === 'object' ? profile : {};
+  return {
+    th: Object.assign({}, DEFAULT_THRESHOLDS, p.thresholds || {}),
+    from: Object.assign({}, p.derived_from || {}),
+    base: { agent: (p.baselines && p.baselines.agent) || {}, pattern: (p.baselines && p.baselines.pattern) || {} },
+    history: p.history || {},
+  };
+}
+
+// Health flags of the board state at time `now` (ms). Input: { tasks, dispatches, gates, messages,
+// parentOf, now, profile }. Each flag: { kind, label, target (task id or COORD), dispatch, reason,
+// numbers }. Rules (thresholds in docs/reference/configuration.md):
+// - stalled: a live worker that is 'working' with no heartbeat, message or update for over stalled_s;
+// - long: a live worker running longer than the P95 of finished workers of the same task title
+//   pattern (else the same agent), when that P95 has at least long_running_min_samples samples;
+// - retries: a task dispatched more than retry_storm times over (retry_storm retries or more);
+// - fanout: more than fanout_children child tasks under one parent, or a worker deeper than fanout_depth;
+// - gate: a decision gate pending for over gate_wait_s, waiting on the human.
+function healthFlags(input) {
+  const { th, from, base, history } = healthConfig(input.profile);
+  const now = input.now;
+  const tasks = input.tasks instanceof Map ? input.tasks : new Map(list(input.tasks).map((t) => [t.id, t]));
+  const flags = [];
+  const lim = (key, fmt) => fmt(th[key]) + ' (' + (FROM_TEXT[from[key]] || 'default') + ')';
+  const add = (kind, target, dispatch, reason, numbers) => flags.push({ kind, label: HEALTH_LABEL[kind], target, dispatch, reason, numbers });
+  const title = (t) => (t ? (t.title || t.display_name || null) : null);
+
+  const lastSign = new Map();
+  for (const m of list(input.messages)) {
+    if (!m || !m.from || m.from.kind !== 'dispatch') continue;
+    const t = tMs(m.created_at);
+    if (t != null && t <= now && t > (lastSign.get(m.from.id) ?? -Infinity)) lastSign.set(m.from.id, t);
+  }
+  const byTask = new Map();
+  for (const d of list(input.dispatches)) {
+    if (!byTask.has(d.task_id)) byTask.set(d.task_id, []);
+    byTask.get(d.task_id).push(d);
+    if (!isRunning(d)) continue;
+    const start = tMs(d.dispatched_at) ?? tMs(d.created_at);
+    if (d.presence === 'working' || d.presence == null) {
+      const seen = [start, tMs(d.updated_at), tMs(d.presence_at), lastSign.get(d.id)].filter((x) => x != null && x <= now);
+      const last = seen.length ? Math.max(...seen) : null;
+      const quiet = secs(last, now);
+      if (quiet != null && quiet > th.stalled_s) {
+        add('stalled', tasks.has(d.task_id) ? d.task_id : COORD, d.id,
+          'No heartbeat, message or update for ' + fmtDur(quiet) + '; the limit is ' + lim('stalled_s', fmtDur) + '.',
+          { quiet_s: Math.round(quiet), limit_s: th.stalled_s, last_sign: last == null ? null : new Date(last).toISOString() });
+      }
+    }
+    const ran = secs(start, now);
+    const pat = titlePattern(title(tasks.get(d.task_id)));
+    const agent = d.agent || 'unknown';
+    const pb = pat != null ? base.pattern[pat] : null, ab = base.agent[agent];
+    const ok = (b) => b && b.p95_s != null && (b.samples || 0) >= th.long_running_min_samples;
+    const b = ok(pb) ? pb : ok(ab) ? ab : null;
+    if (b && ran != null && ran > b.p95_s) {
+      const what = b === pb ? 'the ' + b.samples + ' finished "' + pat + '" workers' : 'the ' + b.samples + ' finished ' + agent + ' workers';
+      add('long', tasks.has(d.task_id) ? d.task_id : COORD, d.id,
+        'Running for ' + fmtDur(ran) + '; ' + th.long_running_percentile + '% of ' + what + ' in the last runs took ' + fmtDur(b.p95_s) + ' or less.',
+        { running_s: Math.round(ran), p95_s: b.p95_s, samples: b.samples, compared_with: b === pb ? 'title pattern' : 'agent', key: b === pb ? pat : agent });
+    }
+    if (d.depth != null && d.depth > th.fanout_depth) {
+      add('fanout', tasks.has(d.task_id) ? d.task_id : COORD, d.id,
+        'A worker at depth ' + d.depth + ' (workers starting workers); the limit is ' + lim('fanout_depth', String) + '.',
+        { depth: d.depth, limit: th.fanout_depth });
+    }
+  }
+  for (const [tid, ds] of byTask) {
+    if (!tasks.has(tid) || ds.length - 1 < th.retry_storm) continue;
+    add('retries', tid, null, 'Dispatched ' + ds.length + ' times (' + (ds.length - 1) + ' retries); the limit is '
+      + lim('retry_storm', (n) => n + ' retr' + (n === 1 ? 'y' : 'ies')) + '.', { dispatches: ds.length, retries: ds.length - 1, limit: th.retry_storm });
+  }
+  const kids = new Map();
+  for (const t of tasks.values()) {
+    const p = (input.parentOf && input.parentOf.get(t.id)) || COORD;
+    kids.set(p, (kids.get(p) || 0) + 1);
+  }
+  for (const [p, n] of kids) {
+    if (n <= th.fanout_children) continue;
+    const runs = from.fanout_children === 'history' && history.earlier_runs ? ' over ' + history.earlier_runs + ' runs' : '';
+    add('fanout', p, null, n + ' child tasks under one ' + (p === COORD ? 'coordinator' : 'task') + '; the limit is '
+      + lim('fanout_children', String) + runs + '.', { children: n, limit: th.fanout_children });
+  }
+  for (const g of list(input.gates)) {
+    if (g.status !== 'pending') continue;
+    const open = secs(tMs(g.created_at), now);
+    if (open == null || open <= th.gate_wait_s) continue;
+    const q = g.question ? String(g.question) : '';
+    add('gate', g.task_id && tasks.has(g.task_id) ? g.task_id : COORD, null,
+      'Waiting on you: the decision gate ' + (q ? '"' + (q.length > 80 ? q.slice(0, 79) + '…' : q) + '" ' : '')
+        + 'has been open for ' + fmtDur(open) + '; the limit is ' + lim('gate_wait_s', fmtDur) + '.',
+      { open_s: Math.round(open), limit_s: th.gate_wait_s, gate: g.id });
+  }
+  return flags.sort((a, b) => HEALTH_ORDER.indexOf(a.kind) - HEALTH_ORDER.indexOf(b.kind));
+}
+
+// Where a run stands, for the run rail, from its summary row alone (task counts, live workers, pending
+// gates, last activity). In rail order:
+//   gate      a decision gate waits for you (however old: only you can close it)
+//   attention nothing runs and a task failed or is blocked
+//   running   a worker is live
+//   idle      nothing runs, work is still open, and the run was active in the last STALE_AFTER_S
+//   stale     the same, but quiet for STALE_AFTER_S to ABANDONED_AFTER_S: worth a look or a restart
+//   abandoned quiet for longer than ABANDONED_AFTER_S: most likely left behind
+//   ended     tasks are left open, but the run is over: its coordinator moved on to a newer run
+//             (superseded, see supersededBy), its coordinator terminals are all closed (the server's
+//             coordinator_open is false), or it is Orca's legacy state (isLegacyRun)
+//   done      every task completed and nothing runs or waits
+// A failed run that stayed quiet past STALE_AFTER_S ages the same way, so old failures do not hold the top.
+// Gate, running and done win over ended; ended wins over attention and the time-based states.
+// `sup` is supersededBy() of the run list this run is shown in; without it nothing counts as superseded.
+const STALE_AFTER_S = 6 * 3600;
+const ABANDONED_AFTER_S = 12 * 3600;
+const RUN_STATES = ['gate', 'attention', 'running', 'idle', 'stale', 'abandoned', 'ended', 'done'];
+const RAIL_FOLDED = ['abandoned', 'ended', 'done'];
+// Orca's adopted pre-run state ("Legacy orchestration state (inspect only)"): never a live run.
+const LEGACY_RUN_ID = 'run_legacy_local';
+const isLegacyRun = (r) => !!r && String(r.raw_id != null ? r.raw_id : r.id) === LEGACY_RUN_ID;
+// Which runs a newer run superseded: run id -> the newest run created after it, from the same source
+// (source_id), that shares at least one coordinator handle with it (term_… or orca_session_id:…). One
+// coordinator terminal that ran waves 0 to 4 and now runs wave 5 supersedes waves 0 to 4 with wave 5.
+function supersededBy(runs) {
+  const rows = (Array.isArray(runs) ? runs : []).filter((r) => r && r.id != null).map((r) => ({ r, t: tMs(r.created_at),
+    h: new Set([r.coordinator_handle].concat(Array.isArray(r.coordinator_handles) ? r.coordinator_handles : [])
+      .filter((v) => typeof v === 'string' && v)) }));
+  const out = new Map();
+  for (const a of rows) {
+    if (a.t == null || !a.h.size) continue;
+    let by = null;
+    for (const b of rows) {
+      if (b === a || b.t == null || b.t <= a.t || b.r.source_id !== a.r.source_id) continue;
+      if ([...b.h].some((h) => a.h.has(h)) && (!by || b.t > by.t)) by = b;
+    }
+    if (by) out.set(a.r.id, by.r);
+  }
+  return out;
+}
+function runState(r, now, sup) {
+  const counts = r && r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
+  const n = (k) => Number(counts[k]) || 0;
+  const total = Object.values(counts).reduce((a, v) => a + (Number(v) || 0), 0);
+  const last = tMs(r && r.last_activity) ?? tMs(r && r.updated_at) ?? tMs(r && r.created_at);
+  const quiet_s = last == null ? null : Math.max(0, (now - last) / 1000);
+  const superseded_by = (r && sup && sup.get(r.id)) || null;
+  const closed = !!r && r.coordinator_open === false;
+  const out = (state) => Object.assign({ state, quiet_s, failed: n('failed'), blocked: n('blocked'), total },
+    state === 'ended' ? { open: total - n('completed'), superseded_by, closed, legacy: isLegacyRun(r) } : {});
+  if ((Number(r && r.pending_gates) || 0) > 0) return out('gate');
+  if ((Number(r && r.active_workers) || 0) > 0) return out('running');
+  if (total > 0 && n('completed') === total) return out('done');
+  if (superseded_by || closed || isLegacyRun(r)) return out('ended');
+  if (quiet_s == null || quiet_s > ABANDONED_AFTER_S) return out('abandoned');
+  if (quiet_s > STALE_AFTER_S) return out('stale');
+  if (n('failed') || n('blocked')) return out('attention');
+  return out('idle');
+}
+// Rail order: by state, then the most recent activity first. `sup` defaults to supersededBy(runs).
+function sortRuns(runs, now, sup) {
+  sup = sup || supersededBy(runs);
+  return runs.map((r) => ({ r, s: runState(r, now, sup) }))
+    .sort((a, b) => RUN_STATES.indexOf(a.s.state) - RUN_STATES.indexOf(b.s.state)
+      || (a.s.quiet_s ?? Infinity) - (b.s.quiet_s ?? Infinity)
+      || (String(b.r.id) > String(a.r.id) ? 1 : String(b.r.id) < String(a.r.id) ? -1 : 0));
+}
+// board-logic:end
+
+// ------------------------------------------------------------ transport
+// orca-adapter:begin
+// In a browser the board reads its own server with fetch and EventSource, unchanged, and shows no
+// source UI, unless that server lists more than one source (`orca-board --source`, GET /api/sources).
+// Inside Orca (the plugin's sidebar panel or .orcaboard tab) the page runs in a plugin frame that has
+// no network; window.orca is defined there, and the same calls go through the plugin's own worker
+// (orca-panel/src/relay.ts). There the board can read several board servers at once (the plugin's
+// "Board sources" setting). With several sources, in Orca or in a browser, run ids become
+// "<source id>~<run id>", the run rail groups runs by source with a status dot, and a run is drawn,
+// followed and replayed from its own source. One unreachable source shows as such and keeps being
+// retried; the others carry on. A board server that has sources of its own is expanded into them:
+// its calls carry `source=<label>`, and the server reads that source for the page.
+function boardTransport(win, relay) {
+  const orca = win.orca;
+  const orcaPlugin = orca && typeof orca === 'object' ? orca.plugin : null;
+  const inOrca = !!(orcaPlugin && typeof orcaPlugin.request === 'function' && typeof orcaPlugin.on === 'function');
+  if (!inOrca && !relay) {
+    const plain = { inOrca: false, fetch: win.fetch.bind(win), EventSource: win.EventSource, ready: null, hint: () => '', sources: null, onSources: () => {}, firstRun: () => false, fallback: () => '', localHint: () => false, canJump: () => false, focusAgent: null };
+    // One look at /api/sources: an older server (404) or one without --source stays exactly as before.
+    plain.ready = (async () => {
+      let list = [];
+      try {
+        const r = await plain.fetch('/api/sources', { cache: 'no-store' });
+        if (r && r.ok) list = asArray((await r.json()).sources);
+      } catch (e) { /* no source list: this server's own database only */ }
+      if (list.length < 2) return { run: null };
+      const multi = boardTransport(win, serverRelay(win));
+      const cfg = await multi.ready;
+      Object.assign(plain, multi);
+      return cfg;
+    })();
+    return plain;
+  }
+  const plugin = inOrca ? orcaPlugin : relay;
+  // The sidebar layout applies in any Orca frame; colours follow Orca only when Orca put its variables on the page.
+  if (inOrca) try {
+    const root = win.document.documentElement;
+    root.classList.add('orca-frame');
+    if (win.getComputedStyle(root).getPropertyValue('--orca-background').trim()) root.classList.add('in-orca');
+  } catch (e) { /* keep the board's own colours */ }
+
+  const SEP = '~', POLL_MS = 20000, RETRY_MS = [5000, 10000, 20000, 30000];
+  // An .orcaboard file may set {"run": "<run id>|active", "source": "<label>", "baseUrl": "<address>"}.
+  const cfg = { run: null, source: null, baseUrl: null };
+  const sources = [];
+  const listeners = [];
+  let lastError = '', current = null, localAvailable = false, jump = false;
+  const notify = () => { for (const fn of listeners) { try { fn(); } catch (e) { console.warn(e); } } };
+  const setStatus = (src, status, detail) => {
+    if (src.status === status && src.detail === (detail || '')) return;
+    src.status = status; src.detail = detail || ''; notify();
+  };
+  const byId = (id) => sources.find((s) => s.id === id) || null;
+  const usable = () => sources.filter((s) => s.address);
+  const compose = (src, id) => src.id + SEP + id;
+  const decompose = (value) => {
+    const s = value == null ? '' : String(value);
+    const i = s.indexOf(SEP);
+    const src = i > 0 ? byId(s.slice(0, i)) : null;
+    return src ? { src, id: s.slice(i + 1) } : null;
+  };
+  const tagRun = (src, r) => (r && typeof r === 'object' && r.id != null
+    ? Object.assign({}, r, { id: compose(src, r.id), raw_id: r.id, source_id: src.id, source_label: src.label }) : r);
+  const tagRow = (src, o) => { if (o && typeof o === 'object' && o.run_id != null) o.run_id = compose(src, o.run_id); return o; };
+  const split = (input) => {
+    const u = new URL(String(input), 'http://board.invalid');
+    const query = {};
+    u.searchParams.forEach((v, k) => { query[k] = v; });
+    return { path: u.pathname, query };
+  };
+  const target = (src) => (src.pinned ? { baseUrl: src.address } : { source: src.pid });
+  let alone = true;  // one plugin source (always so in a browser): a server's sources keep their own labels
+  const resp = (status, text) => ({ ok: status >= 200 && status < 300, status, text: async () => text, json: async () => JSON.parse(text) });
+
+  function schedule(src, ms) {
+    win.clearTimeout(src.timer);
+    src.timer = win.setTimeout(() => poll(src), ms != null ? ms : RETRY_MS[Math.min(Math.max(src.fails - 1, 0), RETRY_MS.length - 1)]);
+  }
+  function markUp(src) { src.fails = 0; src.everUp = true; setStatus(src, 'live'); schedule(src, POLL_MS); if (!src.probed) expand(src); }
+  function markDown(src, msg) { lastError = msg; src.fails++; setStatus(src, 'unreachable', msg); schedule(src); }
+  function updateRuns(src, runs, inject) {
+    src.runs = new Map(asArray(runs).map((r) => [String(r.id), tagRun(src, r)]));
+    if (inject && current && !current.closed && current.src !== src) for (const r of src.runs.values()) current.inject('run', r);
+  }
+  async function get(src, path, query) {
+    let a;
+    if (src.sub != null) query = Object.assign({}, query, { source: src.sub });
+    try { a = await plugin.request('board.get', Object.assign({ path, query }, target(src))); }
+    catch (e) { markDown(src, (e && e.message) || String(e)); throw e; }
+    if (!a || !a.status) { const msg = (a && a.error) || 'board server not reachable'; markDown(src, msg); throw new TypeError(msg); }
+    let text = a.text;
+    if (a.more) {
+      for (let i = 1; i < a.more.chunks; i++) text += (await plugin.request('board.get.chunk', { id: a.more.id, index: i })).text;
+    }
+    if (a.status >= 500) {
+      // A board server that relays a source names the problem in its error (for example "not reachable").
+      let why = '';
+      try { why = String(JSON.parse(text).error || ''); } catch (e) { /* not JSON */ }
+      markDown(src, why && src.sub != null ? why : src.label + ' (' + src.address + ') answered ' + a.status + (why ? ': ' + why : ''));
+    }
+    return { status: a.status, text };
+  }
+  // A board server with sources of its own (GET /api/sources lists more than one) becomes one entry
+  // per source: its own database keeps this entry (and its run ids), each other source gets a new
+  // one. A source the plugin already lists under the same address is not listed twice.
+  async function expand(src) {
+    if (src.probed || !src.address) return;
+    src.probed = true;
+    let r;
+    try { r = await get(src, '/api/sources', {}); } catch (e) { src.probed = false; return; }
+    if (r.status !== 200) return;  // an older board server: its own database only
+    let list = [];
+    try { list = asArray(JSON.parse(r.text).sources).filter((s) => s && typeof s.label === 'string'); } catch (e) { return; }
+    if (list.length < 2) return;
+    const local = list.find((s) => s.kind === 'local') || list[0];
+    const known = new Set(sources.map((s) => s.address).filter(Boolean));
+    const name = (s) => (alone ? s.label : src.label + ' · ' + s.label);
+    const extra = list.filter((s) => s !== local && !(s.address && known.has(String(s.address)))).map((s, k) => ({
+      id: src.id + '.' + (k + 1), pid: src.pid, label: name(s), address: src.address, pinned: src.pinned, sub: s.label,
+      shown: s.address ? String(s.address) : '', status: s.status === 'unreachable' ? 'unreachable' : 'connecting',
+      detail: s.status === 'unreachable' && s.error ? String(s.error) : '', runs: new Map(), fails: 0, timer: null, probed: true }));
+    src.sub = local.label;
+    src.label = name(local);
+    sources.splice(sources.indexOf(src) + 1, 0, ...extra);
+    for (const s of extra) schedule(s, 0);
+    notify();
+  }
+  // Keeps every source's run list and status current; a source with an open stream is kept current by it.
+  async function poll(src) {
+    if (!src.address) return;
+    if (current && !current.closed && current.src === src) { schedule(src, POLL_MS); return; }
+    if (src.status === 'unreachable') setStatus(src, 'reconnecting', src.detail);
+    try {
+      // A source a board server reads for the page: its status first, so a source that is down costs
+      // no failed request (the server keeps checking it and reports it live again).
+      if (src.shown) {
+        const st = await serverStatus(src);
+        if (st && st.status === 'unreachable') { markDown(src, 'not reachable' + (st.error ? ' (' + st.error + ')' : '')); return; }
+      }
+      const r = await get(src, '/api/snapshot', { run: 'active', messages: '0' });
+      if (r.status !== 200) { if (r.status < 500) markDown(src, src.address + ' answered ' + r.status); return; }
+      updateRuns(src, JSON.parse(r.text).runs, true);
+      markUp(src);
+    } catch (e) { /* get() marked the source and scheduled the retry */ }
+  }
+  async function serverStatus(src) {
+    let a;
+    try { a = await plugin.request('board.get', Object.assign({ path: '/api/sources', query: {} }, target(src))); } catch (e) { return null; }
+    if (!a || a.status !== 200) return null;
+    try { return asArray(JSON.parse(a.text).sources).find((s) => s && s.label === src.sub) || null; } catch (e) { return null; }
+  }
+  function merge(src, j) {
+    if (j.run) j.run = tagRun(src, j.run);
+    for (const key of ['tasks', 'dispatches', 'gates', 'messages']) for (const o of asArray(j[key])) tagRow(src, o);
+    j.runs = [].concat(...sources.map((s) => [...s.runs.values()]));
+    return j;
+  }
+  async function snapshotFrom(src, run, messages) {
+    let r;
+    if (src.shown && src.status !== 'live') {  // see poll(): a source its server reports as down is not asked
+      const st = await serverStatus(src);
+      if (st && st.status === 'unreachable') {
+        const msg = 'not reachable' + (st.error ? ' (' + st.error + ')' : '');
+        markDown(src, msg);
+        return { status: 502, text: JSON.stringify({ error: msg }) };
+      }
+    }
+    try { r = await get(src, '/api/snapshot', { run, messages }); } catch (e) { return null; }
+    if (r.status !== 200) return { status: r.status, text: r.text };
+    const j = JSON.parse(r.text);
+    updateRuns(src, j.runs, false);
+    markUp(src);
+    return { status: 200, src, j };
+  }
+  async function snapshot(query) {
+    const want = decompose(query.run);
+    const messages = query.messages;
+    if (want) {
+      const r = await snapshotFrom(want.src, want.id, messages);
+      if (!r) throw new TypeError(lastError);
+      return r.status === 200 ? resp(200, JSON.stringify(merge(r.src, r.j))) : resp(r.status, r.text);
+    }
+    // "active", or a plain run id from an .orcaboard file: ask every source, keep the newest activity.
+    const run = query.run && query.run !== 'active' ? String(query.run) : 'active';
+    const found = (await Promise.all(usable().map((src) => snapshotFrom(src, run, messages)))).filter((r) => r && r.status === 200);
+    if (!found.length) {
+      if (run !== 'active' && usable().some((s) => s.status !== 'unreachable')) return resp(404, '{"error": "unknown run"}');
+      throw new TypeError(lastError || 'no board source is reachable');
+    }
+    const act = (r) => String((r.j.run && r.j.run.last_activity) || '');
+    found.sort((a, b) => (act(a) < act(b) ? 1 : act(a) > act(b) ? -1 : 0));
+    return resp(200, JSON.stringify(merge(found[0].src, found[0].j)));
+  }
+  async function history(query) {
+    const want = decompose(query.run);
+    if (!want) throw new TypeError('unknown run');
+    const r = await get(want.src, '/api/history', { run: want.id });
+    if (r.status !== 200) return resp(r.status, r.text);
+    const j = JSON.parse(r.text);
+    if (j.run) j.run = tagRun(want.src, j.run);
+    for (const e of asArray(j.events)) tagRow(want.src, e.data);
+    return resp(200, JSON.stringify(j));
+  }
+  async function profiles(query) {
+    const want = decompose(query.run);
+    if (!want) throw new TypeError('unknown run');
+    const r = await get(want.src, '/api/profiles', Object.assign({ run: want.id }, query.window ? { window: query.window } : {}));
+    return resp(r.status, r.text);
+  }
+  async function health() {
+    // Health is advisory: a source its server already reports as down is not asked.
+    const got = (await Promise.all(usable().filter((s) => !(s.shown && s.status === 'unreachable')).map((src) => get(src, '/api/health', {}).then((r) => (r.status === 200 ? JSON.parse(r.text) : null), () => null)))).filter(Boolean);
+    if (!got.length) throw new TypeError(lastError || 'no board source is reachable');
+    const missing = [...new Set([].concat(...got.map((h) => asArray(h.missing))))];
+    const out = { ok: true, schema_ok: got.every((h) => h.schema_ok !== false), missing };
+    if (got.some((h) => h.demo === true)) out.demo = true;  // a source on orca-board --demo
+    return resp(200, JSON.stringify(out));
+  }
+  async function relayFetch(input) {
+    const { path, query } = split(input);
+    if (path === '/api/snapshot') return snapshot(query);
+    if (path === '/api/history') return history(query);
+    if (path === '/api/health') return health();
+    if (path === '/api/profiles') return profiles(query);
+    throw new TypeError('not a board API path: ' + path);
+  }
+  let streams = 0;
+  class RelayEventSource {
+    constructor(input) {
+      const { query } = split(input);
+      const want = decompose(query.run);
+      this.src = want ? want.src : usable()[0] || null;
+      this.id = 'es' + Date.now().toString(36) + (++streams) + Math.random().toString(36).slice(2, 8);
+      this.listeners = new Map();
+      this.onerror = null;
+      this.closed = false;
+      this.keepTimer = null;
+      current = this;
+      this.sub = plugin.on('board.sse', (p) => this.push(p));
+      if (!this.src) { win.setTimeout(() => this.fail('no board source'), 0); return; }
+      const open = Object.assign({ stream: this.id }, target(this.src));
+      if (this.src.sub != null) open.boardSource = this.src.sub;
+      if (query.run != null) open.run = want ? want.id : query.run;
+      if (query.since != null) open.since = query.since;
+      plugin.request('board.stream.open', open).then(() => {
+        if (this.closed) return;
+        this.keepTimer = win.setInterval(() => {
+          plugin.request('board.stream.keep', { stream: this.id })
+            .then((r) => { if (!r || !r.alive) this.fail('the stream ended'); }, () => this.fail('the stream ended'));
+        }, 15000);
+      }, (e) => this.fail((e && e.message) || String(e)));
+    }
+    addEventListener(name, fn) {
+      if (!this.listeners.has(name)) this.listeners.set(name, []);
+      this.listeners.get(name).push(fn);
+    }
+    emit(name, data) {
+      for (const fn of this.listeners.get(name) || []) {
+        if (this.closed) return;
+        fn({ type: name, data });
+      }
+    }
+    inject(name, obj) { if (!this.closed) this.emit(name, JSON.stringify(obj)); }
+    push(p) {
+      if (this.closed || !p || p.stream !== this.id) return;
+      const src = this.src;
+      for (const ev of asArray(p.events)) {
+        let data = ev.data;
+        if (ev.event === 'hello') markUp(src);
+        if (ev.event === 'run' || ev.event === 'task' || ev.event === 'dispatch' || ev.event === 'gate' || ev.event === 'message') {
+          try {
+            let o = JSON.parse(ev.data);
+            if (ev.event === 'run') { o = tagRun(src, o); src.runs.set(String(o.id), o); } else tagRow(src, o);
+            data = JSON.stringify(o);
+          } catch (e) { /* the page reports a bad payload itself */ }
+        }
+        this.emit(ev.event, data);
+        if (this.closed) return;
+      }
+      if (p.error) this.fail(String(p.error));
+    }
+    stop() {
+      this.closed = true;
+      if (current === this) current = null;
+      win.clearInterval(this.keepTimer);
+      if (this.sub && typeof this.sub.dispose === 'function') this.sub.dispose();
+    }
+    fail(msg) {
+      if (this.closed) return;
+      lastError = msg;
+      const src = this.src;
+      this.stop();
+      if (src) setStatus(src, 'reconnecting', msg);
+      if (typeof this.onerror === 'function') this.onerror({ type: 'error' });
+    }
+    close() {
+      if (this.closed) return;
+      this.stop();
+      plugin.request('board.stream.close', { stream: this.id }).catch(() => {});
+    }
+  }
+  const readFile = (d) => {
+    const text = d && d.content && d.content.kind === 'text' ? String(d.content.text || '') : '';
+    let j = {};
+    if (text.trim()) {
+      try { j = JSON.parse(text); } catch (e) { console.warn('Orca Board: this .orcaboard file is not JSON; using the defaults'); }
+    }
+    if (!j || typeof j !== 'object' || Array.isArray(j)) j = {};
+    const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    return { run: str(j.run), source: str(j.source), baseUrl: str(j.baseUrl) };
+  };
+  const doc = inOrca ? orca.document : null;
+  const ready = (async () => {
+    if (doc && typeof doc.get === 'function') {
+      try {
+        Object.assign(cfg, readFile(await doc.get()));
+        const key = JSON.stringify(cfg);
+        // Editing the file (run, source or baseUrl) restarts the board with the new settings.
+        if (typeof doc.onDidChange === 'function') doc.onDidChange((nd) => { if (JSON.stringify(readFile(nd)) !== key) win.location.reload(); });
+      } catch (e) { console.warn('Orca Board: cannot read the .orcaboard file; using the defaults', e); }
+    }
+    // "Show in Orca": the plugin's worker says whether this Orca lets it focus a terminal (an older
+    // plugin worker has no such request: no action).
+    if (inOrca) {
+      try { const j = await plugin.request('board.canJump', {}); jump = !!(j && j.jump === true); } catch (e) { jump = false; }
+    }
+    let list = [];
+    if (cfg.baseUrl) {
+      let label = cfg.baseUrl;
+      try { label = new URL(cfg.baseUrl).host; } catch (e) { /* the worker refuses it with the reason */ }
+      list = [{ id: 'file', label, address: cfg.baseUrl, pinned: true }];
+    } else {
+      try {
+        const got = await plugin.request('board.sources', {});
+        list = asArray(got && got.sources);
+        localAvailable = !!(got && got.localAvailable === true);
+      }
+      catch (e) { lastError = (e && e.message) || String(e); }
+      if (cfg.source) {
+        const want = cfg.source.toLowerCase();
+        const hit = list.filter((s) => String(s.label).toLowerCase() === want || s.id === cfg.source);
+        list = hit.length ? hit : [{ id: 'missing', label: cfg.source, address: null,
+          error: 'no board source named "' + cfg.source + '" in Settings → Plugins → Podwatch → Board sources' }];
+      }
+    }
+    for (const s of list) {
+      sources.push({ id: String(s.id), pid: String(s.id), label: String(s.label), address: s.address || null, pinned: !!s.pinned,
+        status: s.address ? 'connecting' : 'unreachable', detail: s.address ? '' : String(s.error || 'address refused'),
+        runs: new Map(), fails: 0, timer: null, probed: false, sub: null, shown: s.shown ? String(s.shown) : '',
+        fallback: s.fallback ? String(s.fallback) : '' });
+    }
+    if (!usable().length && !lastError) lastError = sources.length ? sources[0].detail : 'no board sources';
+    // Board servers with sources of their own: asked once here (a slow one is expanded when it answers).
+    alone = sources.length === 1;
+    await Promise.race([Promise.all(usable().map(expand)), new Promise((r) => win.setTimeout(r, 3000))]);
+    // Every source lists its runs from the start, also when the page opens on one source's run.
+    for (const src of usable()) if (src.status === 'connecting') schedule(src, 0);
+    // The setting changed: start over with the new list.
+    plugin.on('board.sources.changed', () => win.location.reload());
+    notify();
+    return cfg;
+  })();
+  return {
+    inOrca, fetch: relayFetch, EventSource: RelayEventSource, ready, hint: () => lastError,
+    sources: () => sources.map((s) => ({ id: s.id, label: s.label, address: s.shown || s.address, status: s.status, detail: s.detail })),
+    onSources: (fn) => { listeners.push(fn); },
+    // The only source is a board server at the default local address, and it never answered: Board sources
+    // names it (the 0.3 default, kept in an existing setting), or this Orca cannot run the plugin's built-in
+    // local source (no node:sqlite) and `local` fell back to it. The page then shows how to start a board
+    // server instead of a red error. The built-in local source itself never needs this: nothing to start.
+    firstRun: () => {
+      if (!inOrca || sources.length !== 1) return false;
+      const s = sources[0];
+      return !s.pinned && s.address === DEFAULT_LOCAL && !s.everUp && s.fails > 0;
+    },
+    // Why the built-in local source fell back to DEFAULT_LOCAL ('' when it did not).
+    fallback: () => (sources.length === 1 && sources[0].fallback) || '',
+    // The only source is a board server on this computer (loopback http, typically a Board sources line saved
+    // with 0.3) that never answered, and this Orca can run the built-in local source: the page suggests
+    // switching to it. Not after a fallback (local cannot run here), and never for a remote https source.
+    localHint: () => {
+      if (!inOrca || !localAvailable || sources.length !== 1) return false;
+      const s = sources[0];
+      return !s.pinned && !s.fallback && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(String(s.address || ''))
+        && !s.everUp && s.fails > 0;
+    },
+    // "Show in Orca": only inside Orca, and only when the plugin's worker can focus a terminal there.
+    canJump: () => jump,
+    // Asks the worker to bring Orca to an agent of the run `runId` (as the page names it). `want` is
+    // { kind, handles, worktree, title, dispatch, live }; the answer is { ok, shown, message }.
+    focusAgent: async (runId, want) => {
+      if (!jump) return { ok: false, shown: 'none', message: 'Not available here' };
+      const at = decompose(runId);
+      const input = Object.assign({}, want, at ? { source: at.src.pid, run: at.id } : {});
+      try { return await plugin.request('board.focusAgent', input); }
+      catch (e) { return { ok: false, shown: 'none', message: (e && e.message) || String(e) }; }
+    },
+  };
+}
+// The board server address a `local` Board sources entry falls back to (orca-panel/src/relay.ts DEFAULT_BASE_URL).
+const DEFAULT_LOCAL = 'http://127.0.0.1:8510';
+
+// A browser's EventSource cannot see the server's ": ping" comments, so a server that accepted the
+// connection and then stopped answering (a suspended job, a hung process) would look live forever.
+// After `quietMs` without an event the page asks `probe()` (GET /api/health with a time limit); if that
+// does not answer either, `onStale()` ends the stream and the page reconnects. In Orca the plugin's
+// relay watches the stream's bytes itself.
+function staleGuard(win, quietMs, probe, onStale) {
+  let timer = null, stopped = false, gen = 0;
+  const arm = () => {
+    if (stopped) return;
+    win.clearTimeout(timer);
+    const my = ++gen;
+    timer = win.setTimeout(() => {
+      Promise.resolve().then(probe).then((ok) => !!ok, () => false).then((ok) => {
+        if (stopped || my !== gen) return;
+        if (ok) arm(); else { stopped = true; onStale(); }
+      });
+    }, quietMs);
+  };
+  arm();
+  return { touch: arm, stop: () => { stopped = true; win.clearTimeout(timer); } };
+}
+
+// In a browser whose board server has sources: the same requests the plugin's worker answers in Orca
+// (board.get, board.stream.*), answered by this page's own server with fetch and EventSource. The
+// server reads each source for the page; the page never talks to another address (connect-src 'self').
+function serverRelay(win) {
+  const handlers = new Map(), streams = new Map();
+  const EVENTS = ['hello', 'message', 'task', 'dispatch', 'gate', 'run', 'stats'];
+  const emit = (name, p) => { for (const fn of [...(handlers.get(name) || [])]) fn(p); };
+  const qs = (query) => {
+    const u = new URLSearchParams();
+    for (const [k, v] of Object.entries(query || {})) if (v != null) u.set(k, String(v));
+    const text = u.toString();
+    return text ? '?' + text : '';
+  };
+  return {
+    on(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, new Set());
+      handlers.get(name).add(fn);
+      return { dispose: () => handlers.get(name).delete(fn) };
+    },
+    async request(name, input) {
+      input = input || {};
+      if (name === 'board.sources') return { sources: [{ id: 'b', label: 'This board', address: String(win.location.origin) }] };
+      if (name === 'board.get') {
+        try {
+          const r = await win.fetch(input.path + qs(input.query), { cache: 'no-store' });
+          return { status: r.status, text: await r.text() };
+        } catch (e) { return { status: 0, text: '', error: 'the board server does not answer (' + ((e && e.message) || e) + ')' }; }
+      }
+      if (name === 'board.stream.open') {
+        const es = new win.EventSource('/api/events' + qs({ run: input.run, since: input.since, source: input.boardSource }));
+        streams.set(input.stream, es);
+        for (const ev of EVENTS) es.addEventListener(ev, (e) => emit('board.sse', { stream: input.stream, events: [{ event: ev, data: e.data }] }));
+        es.onerror = () => {
+          es.close();
+          if (streams.get(input.stream) !== es) return;
+          streams.delete(input.stream);
+          emit('board.sse', { stream: input.stream, events: [], error: 'the event stream ended' });
+        };
+        return { stream: input.stream };
+      }
+      if (name === 'board.stream.keep') return { alive: streams.has(input.stream) };
+      if (name === 'board.stream.close') {
+        const es = streams.get(input.stream);
+        streams.delete(input.stream);
+        if (es) es.close();
+        return { closed: !!es };
+      }
+      throw new TypeError('not a board request: ' + name);
+    },
+  };
+}
+
+// Runs of several sources, for the run rail. A run id that several sources have is listed once (a
+// desktop Orca that works through a remote runtime keeps its own copy of the remote's runs): its
+// copies are kept together, and the one to draw is the copy with the newest activity on a source that
+// is not unreachable (tie: the source listed first, which is the local one). Every other run stays
+// under its own source.
+function groupRuns(runs, sources) {
+  const order = new Map(sources.map((s, i) => [s.id, i]));
+  const status = new Map(sources.map((s) => [s.id, s.status]));
+  const rank = (r) => (order.has(r.source_id) ? order.get(r.source_id) : 1e9);
+  const text = (v) => (v == null ? '' : String(v));
+  const newest = (a, b) => (text(b.created_at) > text(a.created_at) ? 1 : text(b.created_at) < text(a.created_at) ? -1
+    : text(b.raw_id) > text(a.raw_id) ? 1 : text(b.raw_id) < text(a.raw_id) ? -1 : 0);
+  const byRaw = new Map();
+  for (const r of runs) {
+    if (!order.has(r.source_id)) continue;
+    const key = text(r.raw_id != null ? r.raw_id : r.id);
+    if (!byRaw.has(key)) byRaw.set(key, []);
+    byRaw.get(key).push(r);
+  }
+  const perSource = new Map(sources.map((s) => [s.id, []]));
+  const counts = new Map(sources.map((s) => [s.id, 0]));
+  const shared = [];
+  for (const copies of byRaw.values()) {
+    copies.sort((a, b) => rank(a) - rank(b));
+    for (const r of copies) counts.set(r.source_id, counts.get(r.source_id) + 1);
+    if (copies.length === 1) { perSource.get(copies[0].source_id).push(copies[0]); continue; }
+    shared.push({ run: preferredCopy(copies, status, rank), copies });
+  }
+  for (const list of perSource.values()) list.sort(newest);
+  shared.sort((a, b) => newest(a.run, b.run));
+  return { perSource, shared, counts };
+}
+function preferredCopy(copies, status, rank) {
+  const up = copies.filter((r) => status.get(r.source_id) !== 'unreachable');
+  const pool = up.length ? up : copies;
+  return pool.reduce((best, r) => {
+    const a = String(r.last_activity || ''), b = String(best.last_activity || '');
+    return a > b || (a === b && rank(r) < rank(best)) ? r : best;
+  });
+}
+// orca-adapter:end
+const net = boardTransport(window);
+
+// ------------------------------------------------------------ state
+// "Show done" is remembered per viewer. Storage can be missing or refused (a sandboxed frame): then the
+// board starts with finished work folded each time.
+const SHOW_DONE_KEY = 'orca-board.showDone';
+function readShowDone() { try { return window.localStorage.getItem(SHOW_DONE_KEY) === '1'; } catch (e) { return false; } }
+function writeShowDone(on) { try { window.localStorage.setItem(SHOW_DONE_KEY, on ? '1' : '0'); } catch (e) { /* no storage */ } }
+// Side panel views that are not a task: the Health list and the agent profiles.
+const PANEL_VIEWS = ['__health', '__profiles'];
+const S = {
+  runs: new Map(), runId: params.get('run') || 'active', run: null,
+  tasks: new Map(), dispatches: new Map(), gates: new Map(),
+  messages: [], msgIds: new Set(), lastSeq: null, cursor: null,
+  selected: params.get('select') || null, mode: 'live', layout: null, fittedRun: null,
+  stats: null, statsAt: 0,
+  showDone: readShowDone(), expanded: new Set(), skew: 0,
+  profiles: null, profilesFor: null, profilesError: null, profileWindow: null, healthSig: '',
+};
+const MAX_MESSAGES = 4000, MAX_TICKER = 120;
+
+// ------------------------------------------------------------ header / connection
+let connTimer = null;
+function setConn(state, waitMs) {
+  const c = $('#conn');
+  c.className = 'badge-h ' + state;
+  const label = c.querySelector('span');
+  clearInterval(connTimer);
+  if (state === 'reconnecting') {
+    const until = Date.now() + waitMs;
+    const tick = () => { label.textContent = 'reconnecting in ' + Math.max(0, Math.ceil((until - Date.now()) / 1000)) + ' s'; };
+    tick(); connTimer = setInterval(tick, 1000);
+  } else {
+    label.textContent = { live: 'live', connecting: 'connecting', offline: 'offline', replay: 'replay' }[state] || state;
+  }
+}
+function renderHeader() {
+  const h = $('#runTitle'), src = $('#runSrc');
+  h.replaceChildren();
+  src.replaceChildren();
+  src.hidden = true;
+  if (!S.run) return;
+  h.append(el('b', null, S.run.objective || '(no objective)'), document.createTextNode('  ·  '),
+    el('code', null, S.run.raw_id || S.run.id));
+  const sources = net.sources ? net.sources() : null;
+  if (!sources || S.run.source_id == null) return;
+  // Several sources: which one this run is drawn from, and the other sources that have it.
+  const raw = String(S.run.raw_id != null ? S.run.raw_id : S.run.id);
+  const copies = [...S.runs.values()].filter((r) => String(r.raw_id) === raw && r.source_id != null);
+  if (!copies.some((r) => r.id === S.run.id)) copies.push(S.run);
+  const order = new Map(sources.map((s, i) => [s.id, i]));
+  copies.sort((a, b) => (order.get(a.source_id) ?? 99) - (order.get(b.source_id) ?? 99));
+  const label = new Map(sources.map((s) => [s.id, s.label]));
+  const box = sourceBadges(copies, S.run.id, label);
+  box.classList.add('in-header');
+  src.append(box);
+  src.hidden = false;
+}
+async function checkHealth() {
+  try {
+    const r = await net.fetch('/api/health');
+    const j = await r.json();
+    const h = $('#health');
+    $('#demo').hidden = !(j && j.demo === true);  // synthetic data (orca-board --demo): say so on every screenshot
+    if (j && j.schema_ok === false) {
+      h.hidden = false; h.className = 'badge-h bad';
+      h.textContent = 'schema: ' + asArray(j.missing).length + ' missing';
+      h.title = 'Missing columns: ' + asArray(j.missing).join(', ');
+    }
+  } catch (e) { /* health is advisory */ }
+}
+
+// ------------------------------------------------------------ left rail
+// The rail sorts runs by where they stand (runState) under a small heading per state. Abandoned, ended
+// and done runs fold into their heading (RAIL_FOLDED); a click opens it, and the choice is remembered per
+// viewer. The run on the board stays listed even inside a folded group.
+const RAIL_OPEN_KEY = 'orca-board.railOpen';
+const RUN_QUIET_NOTE_S = 15 * 60;
+const hrs = (sec) => Math.round(sec / 3600) + 'h';
+const RAIL_LABEL = { gate: 'Needs you', attention: 'Needs attention', running: 'Running', idle: 'Quiet',
+  stale: 'Stale ' + hrs(STALE_AFTER_S) + '+', abandoned: 'Stale ' + hrs(ABANDONED_AFTER_S) + '+', ended: 'Ended', done: 'Done' };
+const RAIL_HINT = {
+  gate: 'A decision gate waits for your answer.',
+  attention: 'Nothing runs and a task failed or is blocked.',
+  running: 'A worker is live.',
+  idle: 'Nothing runs right now, but work is open and the run was active in the last ' + hrs(STALE_AFTER_S) + '.',
+  stale: 'Work is open but nothing happened for ' + hrs(STALE_AFTER_S) + ' to ' + hrs(ABANDONED_AFTER_S) + ': worth a look.',
+  abandoned: 'Work is open but nothing happened for over ' + hrs(ABANDONED_AFTER_S) + ': most likely left behind.',
+  ended: 'The coordinator closed or moved on to a newer run; tasks were left open.',
+  done: 'Every task completed.',
+};
+const railOpen = (() => { try { return new Set(JSON.parse(window.localStorage.getItem(RAIL_OPEN_KEY) || '[]')); } catch (e) { return new Set(); } })();
+function toggleRailGroup(state) {
+  if (railOpen.has(state)) railOpen.delete(state); else railOpen.add(state);
+  try { window.localStorage.setItem(RAIL_OPEN_KEY, JSON.stringify([...railOpen])); } catch (e) { /* no storage */ }
+  renderRail();
+}
+// The rail's clock: the server's time, not the replay scrubber, since run summaries are always live.
+const railNow = () => Date.now() - S.skew;
+function renderRail() {
+  const ul = $('#runs');
+  const curId = S.run ? S.run.id : null;
+  const now = railNow();
+  const sources = net.sources ? net.sources() : null;
+  // Superseded runs, from every run on the board at once: supersededBy() keeps each source to itself.
+  const sup = supersededBy([...S.runs.values()]);
+  if (!sources) { ul.replaceChildren(...railGroups([...S.runs.values()], curId, now, null, sup)); return; }
+  // Several sources: a section per source (label, status, run count) with the runs only it has, then
+  // the runs several sources have, listed once with a badge per source.
+  const g = groupRuns([...S.runs.values()], sources);
+  const items = [];
+  for (const src of sources) {
+    const own = g.perSource.get(src.id).length, both = (g.counts.get(src.id) || 0) - own;
+    const h = el('li', 'src-h ' + src.status);
+    h.append(el('i'), el('span', 'src-label', src.label),
+      el('span', 'src-count', own + (own === 1 ? ' run' : ' runs') + (both ? ' · ' + both + ' shared' : '')),
+      el('span', 'src-state', src.status));
+    h.title = (src.address || 'address refused') + (src.detail ? '\n' + src.detail : '');
+    items.push(h);
+    if (net.firstRun && net.firstRun()) items.push(el('li', 'src-err setup', 'no board server yet; see the setup steps'));
+    else if (src.status === 'unreachable' && src.detail) items.push(el('li', 'src-err', src.detail));
+    items.push(...railGroups(g.perSource.get(src.id), curId, now, null, sup));
+  }
+  if (g.shared.length) {
+    const h = el('li', 'src-h shared');
+    h.append(el('span', 'src-label', 'On several sources'), el('span', 'src-count', String(g.shared.length)));
+    h.title = 'Runs with the same id on several sources (for example a desktop Orca that keeps copies of a remote '
+      + 'runtime\'s runs), listed once. Drawn from the copy with the newest activity; pick a source on the badge.';
+    items.push(h);
+    const label = new Map(sources.map((s) => [s.id, s.label]));
+    const shown = new Map(g.shared.map((m) => {
+      const mine = m.copies.find((r) => r.id === curId);
+      return [mine || m.run, (li) => li.append(sourceBadges(m.copies, mine ? mine.id : m.run.id, label))];
+    }));
+    items.push(...railGroups([...shown.keys()], curId, now, (r, li) => shown.get(r)(li), sup));
+  }
+  ul.replaceChildren(...items);
+}
+// One list of runs as state groups: a heading (label, count; RAIL_FOLDED groups fold) and its runs.
+function railGroups(runs, curId, now, decorate, sup) {
+  const items = [];
+  const sorted = sortRuns(runs, now, sup);
+  for (const state of RUN_STATES) {
+    const group = sorted.filter((x) => x.s.state === state);
+    if (!group.length) continue;
+    const foldable = RAIL_FOLDED.includes(state);
+    const open = !foldable || railOpen.has(state);
+    const h = el('li', 'grp-h g-' + state + (foldable ? ' fold' : ''));
+    const head = foldable ? el('button') : el('div');
+    head.append(el('span', 'grp-label', RAIL_LABEL[state]), el('span', 'grp-n', String(group.length)));
+    if (foldable) {
+      head.append(el('span', 'grp-chev', open ? 'hide' : 'show'));
+      head.setAttribute('aria-expanded', String(open));
+      head.addEventListener('click', () => toggleRailGroup(state));
+    }
+    head.title = RAIL_HINT[state];
+    h.append(head);
+    items.push(h);
+    for (const x of group) {
+      if (!open && x.r.id !== curId) continue;
+      const li = railRun(x.r, curId, x.s);
+      if (decorate) decorate(x.r, li);
+      items.push(li);
+    }
+  }
+  return items;
+}
+// One small button per source that has this run; the copy drawn is marked. Clicking another switches.
+function sourceBadges(copies, shownId, label) {
+  const box = el('div', 'src-badges');
+  copies.forEach((r, i) => {
+    if (i) box.append(el('span', 'sep', '·'));
+    const b = el('button', 'src-badge' + (r.id === shownId ? ' on' : ''), label.get(r.source_id) || r.source_label || '?');
+    b.title = r.id === shownId ? 'Drawn from ' + b.textContent : 'Show the copy on ' + b.textContent
+      + (r.last_activity ? ' (last activity ' + fmtDT(r.last_activity) + ')' : '');
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (r.id !== (S.run && S.run.id)) focusRun(r.id); });
+    box.append(b);
+  });
+  return box;
+}
+// The few words beside a run in the rail: what it waits on, or how long it has been quiet.
+function stateText(r, st) {
+  const ago = st.quiet_s == null ? '' : fmtShort(st.quiet_s);
+  const n = (v, one, many) => v + ' ' + (v === 1 ? one : many);
+  switch (st.state) {
+    case 'gate': return n(Number(r.pending_gates) || 0, 'gate open', 'gates open');
+    // A live worker sends heartbeats; a long silence suggests it hangs.
+    case 'running': return n(Number(r.active_workers) || 0, 'worker', 'workers')
+      + (st.quiet_s != null && st.quiet_s > RUN_QUIET_NOTE_S ? ' · quiet ' + ago : '');
+    case 'attention': return [st.failed && st.failed + ' failed', st.blocked && st.blocked + ' blocked']
+      .filter(Boolean).join(' · ') + (ago ? ' · ' + ago + ' ago' : '');
+    case 'done': return ago ? 'done ' + ago + ' ago' : 'done';
+    // Why it ended: the newer run its coordinator moved on to, a closed coordinator, or legacy state.
+    case 'ended': {
+      const by = st.superseded_by && String(st.superseded_by.objective || shortId(st.superseded_by.raw_id || st.superseded_by.id));
+      return st.open + ' open · ' + (by ? 'superseded by ' + (by.length > 40 ? by.slice(0, 39) + '…' : by)
+        : st.closed ? 'coordinator closed' : 'legacy state');
+    }
+    default: return ago ? 'quiet ' + ago : 'no activity';
+  }
+}
+function railRun(r, curId, st) {
+  st = st || runState(r, railNow());
+  const li = el('li', 'r-' + st.state);
+  const b = el('button');
+  if (r.id === curId) b.classList.add('cur');
+  b.title = (r.raw_id || r.id) + '\n' + RAIL_LABEL[st.state] + ': ' + RAIL_HINT[st.state]
+    + (r.last_activity ? '\nLast activity ' + fmtDT(r.last_activity) : '');
+  const top = el('div', 'run-top');
+  const dot = el('span', 'dot ' + st.state);
+  top.append(dot, el('span', 'run-obj', r.objective || '(no objective)'));
+  const meta = el('div', 'run-meta');
+  meta.append(el('span', 'st-tag t-' + st.state, stateText(r, st)), el('code', null, '…' + shortId(r.raw_id || r.id)));
+  const counts = r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
+  const total = Object.values(counts).reduce((a, n) => a + (Number(n) || 0), 0);
+  meta.append(el('span', null, total + (total === 1 ? ' task' : ' tasks')));
+  for (const k of [...TASK_STATUSES, ...Object.keys(counts).filter((x) => !TASK_STATUSES.includes(x))]) {
+    if (!counts[k]) continue;
+    const c = el('span', 'cnt', counts[k]);
+    c.style.setProperty('--c', 'var(--s-' + (TASK_STATUSES.includes(k) ? k : 'other') + ')');
+    c.title = k;
+    meta.append(c);
+  }
+  b.append(top, meta);
+  b.addEventListener('click', () => focusRun(r.id));
+  li.append(b);
+  return li;
+}
+
+// ------------------------------------------------------------ layout
+// Left to right: depth runs along x (columns), siblings stack along y (rows).
+const TW = 198, TH = 68, CW = 260, CH = 68, GAP_COL = 84, GAP_ROW = 18, CHIP_H = 34;
+const DIM_OPACITY = 0.45;
+// The clock for live run times: the server's time when live (snapshot generated_at corrects this
+// machine's clock), the scrubber position in replay.
+function boardNow() {
+  if (S.mode === 'replay') {
+    const e = R.events[Math.min(R.i, R.events.length) - 1];
+    const t = e ? tMs(e.t) : null;
+    return t != null ? t : Date.now();
+  }
+  return Date.now() - S.skew;
+}
+
+function buildLayout() {
+  const now = boardNow();
+  const dispByTask = new Map();
+  for (const d of S.dispatches.values()) {
+    if (!dispByTask.has(d.task_id)) dispByTask.set(d.task_id, []);
+    dispByTask.get(d.task_id).push(d);
+  }
+  for (const arr of dispByTask.values()) arr.sort((a, b) => cmpT(a.created_at, b.created_at) || cmp(a.id, b.id));
+
+  // effective parent: parent_id, else the task of the worker that spawned this task's worker
+  const { parentOf, spawned } = effectiveParents(S.tasks, S.dispatches, dispByTask);
+  const ids = [...S.tasks.keys()];
+  const done = new Set(ids.filter((id) => isDone(S.tasks.get(id), dispByTask.get(id))));
+  const plan = focusPlan(ids, parentOf, done, !S.showDone, S.expanded);
+
+  const gatesByTask = new Map();
+  for (const g of S.gates.values()) {
+    const k = g.task_id && S.tasks.has(g.task_id) ? g.task_id : COORD;
+    if (!gatesByTask.has(k)) gatesByTask.set(k, []);
+    gatesByTask.get(k).push(g);
+  }
+  const pickGate = (arr) => {
+    if (!arr || !arr.length) return null;
+    const pend = arr.filter((g) => g.status === 'pending').sort((a, b) => cmpT(b.created_at, a.created_at));
+    return pend[0] || [...arr].sort((a, b) => cmpT(b.resolved_at || b.created_at, a.resolved_at || a.created_at))[0];
+  };
+  const spans = new Map(ids.map((id) => [id, taskSpan(S.tasks.get(id), dispByTask.get(id), gatesByTask.get(id) || [], now)]));
+  const flags = healthFlags({ tasks: S.tasks, dispatches: S.dispatches, gates: S.gates, messages: S.messages, parentOf, now, profile: S.profiles });
+  const flagsBy = new Map();
+  for (const f of flags) { if (!flagsBy.has(f.target)) flagsBy.set(f.target, []); flagsBy.get(f.target).push(f); }
+
+  const rows = [{ id: COORD, parentId: null, created_at: '' }];
+  for (const t of S.tasks.values()) if (!plan.hidden.has(t.id)) rows.push({ id: t.id, parentId: parentOf.get(t.id) || COORD, created_at: t.created_at });
+  const chips = new Map();
+  for (const c of plan.chips) {
+    if (c.parent !== COORD && plan.hidden.has(c.parent)) continue;
+    chips.set(c.id, c);
+    rows.push({ id: c.id, parentId: c.parent, created_at: '', chip: true });
+  }
+  const root = d3.stratify().id((d) => d.id).parentId((d) => d.parentId)(rows);
+  // A chip goes after its siblings, so the active work stays on top.
+  root.sort((a, b) => (a.data.chip ? 1 : 0) - (b.data.chip ? 1 : 0) || cmpT(a.data.created_at, b.data.created_at) || cmp(a.id, b.id));
+  // d3.tree's x is the breadth axis (rows here); depth picks the column.
+  d3.tree().nodeSize([TH + GAP_ROW, TW + GAP_COL]).separation((a, b) => a.parent === b.parent ? 1 : 1.25)(root);
+
+  const nodes = [], pos = new Map(), links = [];
+  root.each((n) => {
+    const isC = n.id === COORD, chip = chips.get(n.id);
+    const w = isC ? CW : TW, h = isC ? CH : chip ? CHIP_H : TH;
+    // Node convention used everywhere below: x = horizontal centre, y = top edge.
+    const cx = isC ? CW / 2 : CW + GAP_COL + (n.depth - 1) * (TW + GAP_COL) + TW / 2;
+    const node = { id: n.id, kind: isC ? 'coord' : chip ? 'chip' : 'task', x: cx, y: n.x - h / 2, w, h, flags: chip ? [] : flagsBy.get(n.id) || [] };
+    if (chip) node.chip = chip;
+    else if (!isC) {
+      node.task = S.tasks.get(n.id);
+      const ds = dispByTask.get(n.id) || [];
+      node.disp = ds[ds.length - 1] || null;
+      node.ndisp = ds.length;
+      node.running = ds.some(isRunning);
+      node.dim = plan.dim.has(n.id);
+      node.span = spans.get(n.id);
+    }
+    const gs = chip ? [] : gatesByTask.get(n.id) || [];
+    node.gate = pickGate(gs); node.ngates = gs.length;
+    nodes.push(node); pos.set(n.id, node);
+  });
+  root.each((n) => {
+    if (!n.parent) return;
+    const t = pos.get(n.id);
+    links.push({ id: n.id, source: pos.get(n.parent.id), target: t, spawn: spawned.has(n.id), faint: !!t.dim || t.kind === 'chip' });
+  });
+  // Lines go with what is folded away: a dependency on a folded task is not drawn.
+  const deps = [];
+  for (const t of S.tasks.values()) {
+    for (const dep of asArray(t.deps)) {
+      const s = pos.get(String(dep)), tg = pos.get(t.id);
+      if (s && tg && s !== tg) deps.push({ id: s.id + '>' + tg.id, source: s, target: tg, met: s.task && s.task.status === 'completed', faint: !!tg.dim });
+    }
+  }
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const n of nodes) {
+    x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2 + (n.gate ? 12 : 0));
+    y0 = Math.min(y0, n.y - (n.flags.length ? 10 : 0)); y1 = Math.max(y1, n.y + n.h);
+  }
+  return { nodes, pos, links, deps, bounds: { x0, x1, y0, y1 }, plan, flags, spans, parentOf, dispByTask, gatesByTask, now };
+}
+
+const fitCache = new Map();
+function fitText(node, str, maxW) {
+  str = str == null ? '' : String(str);
+  const key = node.getAttribute('class') + '|' + maxW + '|' + str;
+  const hit = fitCache.get(key);
+  if (hit != null) { node.textContent = hit; return; }
+  node.textContent = str;
+  let out = str;
+  if (str && node.getComputedTextLength() > maxW) {
+    let lo = 0, hi = str.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      node.textContent = str.slice(0, mid) + '…';
+      if (node.getComputedTextLength() <= maxW) lo = mid; else hi = mid - 1;
+    }
+    out = str.slice(0, lo).trimEnd() + '…';
+    node.textContent = out;
+  }
+  if (fitCache.size > 4000) fitCache.clear();
+  fitCache.set(key, out);
+}
+function rectEdge(n, tx, ty) {
+  const cx = n.x, cy = n.y + n.h / 2, dx = tx - cx, dy = ty - cy;
+  if (!dx && !dy) return [cx, cy];
+  const s = Math.min(dx ? (n.w / 2) / Math.abs(dx) : Infinity, dy ? (n.h / 2) / Math.abs(dy) : Infinity);
+  return [cx + dx * s, cy + dy * s];
+}
+function curve(a, b, bend) {
+  const [x1, y1] = a, [x2, y2] = b;
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1, off = Math.min(70, len * bend);
+  const cx = mx - (dy / len) * off, cy = my + (dx / len) * off;
+  return `M${x1},${y1}Q${cx},${cy} ${x2},${y2}`;
+}
+function depPath(d) {
+  const s = d.source, t = d.target;
+  if (Math.abs(s.x - t.x) < 4) {
+    // Same column (siblings): arc out from the right edges, wider for nodes further apart.
+    const sy = s.y + s.h / 2 + (t.y > s.y ? 8 : -8), ty = t.y + t.h / 2 - (t.y > s.y ? 8 : -8), x = s.x + s.w / 2;
+    const k = Math.min(70, 20 + 0.14 * Math.abs(ty - sy));
+    return `M${x},${sy}C${x + k},${sy} ${x + k},${ty} ${x + 1},${ty}`;
+  }
+  const a = rectEdge(s, t.x, t.y + t.h / 2), b = rectEdge(t, s.x, s.y + s.h / 2);
+  return curve(a, b, 0.22);
+}
+const linkGen = d3.linkHorizontal();
+function linkPath(l) {
+  const s = l.source, t = l.target;
+  return linkGen({ source: [s.x + s.w / 2, s.y + s.h / 2], target: [t.x - t.w / 2, t.y + t.h / 2] });
+}
+
+// ------------------------------------------------------------ render the board
+const svg = d3.select('#board'), viewport = d3.select('#viewport');
+const zoom = d3.zoom().scaleExtent([0.2, 2.5]).on('zoom', (e) => viewport.attr('transform', e.transform));
+svg.call(zoom).on('dblclick.zoom', null);
+
+function render(animate) {
+  const L = buildLayout();
+  S.layout = L;
+  const dur = animate && motion() ? 420 : 0;
+  const T = (sel) => dur ? sel.transition().duration(dur) : sel;
+  // Folding and unfolding re-flow smoothly: new elements fade in, removed ones fade out. One that comes
+  // back while it is still fading out must stay, so its fade (and the remove() at its end) is stopped.
+  const back = (x) => x.interrupt().style('pointer-events', null);
+  const gone = (x) => dur ? x.style('pointer-events', 'none').transition().duration(dur * 0.7).style('opacity', 0).remove() : x.remove();
+  $('#empty').textContent = S.run ? '' : S.runs && S.runs.size ? 'No run to show.' : 'No runs yet. They appear here as soon as an orchestration runs in Orca.';
+  renderShowDone(L);
+
+  const lk = d3.select('#links').selectAll('path').data(L.links, (d) => d.id)
+    .join((en) => en.append('path').attr('d', linkPath).style('opacity', dur ? 0 : null), back, gone);
+  lk.attr('class', (d) => 'link' + (d.spawn ? ' spawn' : '') + (d.source.id === COORD ? ' root' : ''));
+  T(lk).attr('d', linkPath).style('opacity', (d) => d.faint ? 0.25 : 1);
+
+  const dp = d3.select('#deps').selectAll('path').data(L.deps, (d) => d.id)
+    .join((en) => en.append('path').attr('d', depPath).attr('marker-end', 'url(#arrow)').style('opacity', dur ? 0 : null), back, gone);
+  dp.attr('class', (d) => 'dep' + (d.met ? ' met' : ''));
+  T(dp).attr('d', depPath).style('opacity', (d) => d.faint ? 0.15 : d.met ? 0.45 : 0.85);
+
+  const sel = d3.select('#nodes').selectAll('g.node').data(L.nodes, (d) => d.id);
+  back(sel);
+  gone(sel.exit());
+  const en = sel.enter().append('g')
+    .attr('data-id', (d) => d.id).attr('tabindex', 0).attr('role', 'button')
+    .attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`)
+    .style('opacity', dur ? 0 : null)
+    .on('click', (e, d) => {
+      e.stopPropagation();
+      // Inside Orca, the worker line of a card (the coordinator's run line) shows that agent in Orca.
+      if (net.canJump() && e.target && e.target.closest && e.target.closest('.badge')) {
+        const want = d.kind === 'coord' ? coordWant() : d.kind === 'task' ? workerWant(taskWorker(d.id)) : null;
+        if (want) { showInOrca(want); return; }
+      }
+      activate(d);
+    })
+    .on('keydown', (e, d) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(d); } });
+  en.append('title');
+  const body = en.append('g').attr('class', 'body');
+  body.append('rect').attr('class', 'halo').attr('x', -4).attr('y', -4).attr('rx', 11);
+  body.append('rect').attr('class', 'card').attr('rx', 8);
+  body.append('rect').attr('class', 'stripe').attr('x', 0).attr('y', 0).attr('width', 5).attr('rx', 2);
+  body.append('text').attr('class', 'title').attr('x', 13).attr('y', 19);
+  body.append('text').attr('class', 'meta').attr('x', 13).attr('y', 35);
+  const bd = body.append('g').attr('class', 'badge');
+  bd.append('rect').attr('rx', 5).attr('height', 17);
+  bd.append('circle').attr('class', 'pdot').attr('r', 3.5);
+  bd.append('text');
+  bd.append('text').attr('class', 'lt').attr('text-anchor', 'end');
+  const rt = body.append('g').attr('class', 'retry');
+  rt.append('rect').attr('rx', 8).attr('width', 28).attr('height', 16).append('title');
+  rt.append('text').attr('x', 14).attr('y', 12).attr('text-anchor', 'middle');
+  const hf = en.append('g').attr('class', 'hflag');
+  hf.append('rect').attr('rx', 6).attr('height', 13);
+  hf.append('text').attr('x', 6).attr('y', 9.5);
+  hf.append('title');
+  const gt = en.append('g').attr('class', 'gate');
+  gt.append('line');
+  gt.append('path').attr('class', 'diamond').attr('d', 'M0,-9L9,0L0,9L-9,0Z');
+  gt.append('text').attr('class', 'gcount').attr('text-anchor', 'middle');
+  gt.append('title');
+
+  const all = en.merge(sel);
+  all.attr('class', (d) => {
+    const c = ['node', d.kind];
+    if (d.kind === 'task') c.push(stClass(d.task.status));
+    if (d.running) c.push('running');
+    if (d.dim) c.push('dim');
+    if (d.flags.length) c.push('flagged');
+    if (d.kind === 'chip' && d.chip.expanded) c.push('open');
+    if (d.id === S.selected) c.push('selected');
+    return c.join(' ');
+  }).attr('aria-label', (d) => d.kind === 'coord' ? 'Coordinator'
+    : d.kind === 'chip' ? d.chip.members.length + ' done, ' + (d.chip.expanded ? 'shown; activate to fold them' : 'folded; activate to show them')
+    : 'Task ' + taskTitle(d.task) + ', ' + d.task.status + (d.flags.length ? ', health: ' + d.flags.map((f) => f.label).join(', ') : ''))
+    .attr('aria-expanded', (d) => d.kind === 'chip' ? String(d.chip.expanded) : null);
+  T(all).attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`).style('opacity', (d) => d.dim ? DIM_OPACITY : 1);
+  const now = boardNow();
+
+  all.each(function (d) {
+    const g = d3.select(this);
+    g.select('.halo').attr('width', d.w + 8).attr('height', d.h + 8);
+    g.select('.card').attr('width', d.w).attr('height', d.h);
+    g.select('.stripe').attr('height', d.h);
+    let title, meta, badge, pres = null, tip;
+    if (d.kind === 'coord') {
+      const r = S.run || {};
+      title = 'Coordinator';
+      meta = r.objective || '';
+      badge = 'run …' + shortId(r.raw_id || r.id) + ' · ' + (r.active_workers || 0) + ' active';
+      tip = 'Coordinator of ' + (r.raw_id || r.id || '?') + (r.source_label ? ' (' + r.source_label + ')' : '') + '\n' + (r.objective || '');
+    } else if (d.kind === 'chip') {
+      const n = d.chip.members.length;
+      title = (d.chip.expanded ? '▾ ' : '▸ ') + n + ' done';
+      meta = '';
+      badge = null;
+      tip = n + ' finished task' + (n === 1 ? '' : 's') + (d.chip.expanded ? ' (shown, dimmed); click to fold' : '; click to show')
+        + '\n' + d.chip.members.slice(0, 12).map((id) => '· ' + taskTitle(S.tasks.get(id))).join('\n') + (n > 12 ? '\n…' : '');
+    } else {
+      const t = d.task, w = d.disp;
+      title = taskTitle(t);
+      meta = (t.status || '?') + ' · …' + shortId(t.id) + (w && w.stage ? ' · ' + w.stage : '');
+      badge = w ? ([w.agent, w.model, wtShort(w.worktree_id)].filter(Boolean).join(' · ') || 'worker …' + shortId(w.id)) : null;
+      pres = w ? (w.presence || 'gone') : null;
+      tip = taskTitle(t) + '\n' + t.id + ' · ' + t.status + spanTip(d.span)
+        + (w ? '\nworker: ' + [w.agent, w.model, w.worktree_id, w.state].filter(Boolean).join(' · ') : '')
+        + (d.flags.length ? '\n' + d.flags.map((f) => '⚠ ' + f.label + ': ' + f.reason).join('\n') : '');
+    }
+    if (net.canJump() && badge && (d.kind === 'coord' || d.disp)) tip += '\n\nClick the ' + (d.kind === 'coord' ? 'run' : 'worker') + ' line to show it in Orca';
+    g.select(':scope > title').text(tip);
+    fitText(g.select('.title').node(), title, d.w - 18 - (d.ndisp > 1 ? 34 : 0) - (d.gate ? 16 : 0));
+    fitText(g.select('.meta').node(), meta, d.w - 18);
+    const bg = g.select('.badge').style('display', badge ? null : 'none').attr('transform', `translate(10,${d.h - 25})`);
+    if (badge) {
+      bg.select('rect').attr('width', d.w - 20);
+      bg.select('circle').attr('cx', 9).attr('cy', 8.5).attr('class', 'pdot ' + (pres || '')).style('display', pres ? null : 'none');
+      // A live worker shows how long it has run, at the end of its worker line.
+      const lt = d.kind === 'task' && d.disp ? fmtShort(liveSeconds(d.disp, now)) : '';
+      const ltn = bg.select('.lt').attr('x', d.w - 26).attr('y', 12.5).text(lt);
+      const room = lt ? ltn.node().getComputedTextLength() + 8 : 0;
+      fitText(bg.select('text:not(.lt)').attr('x', pres ? 17 : 7).attr('y', 12.5).node(), badge, d.w - 20 - (pres ? 23 : 13) - room);
+    }
+    const hfl = g.select('.hflag').style('display', d.flags.length ? null : 'none');
+    if (d.flags.length) {
+      // Quiet: one small pill above the card, the most urgent flag first; the reasons are in its tooltip and the Health list.
+      const bad = d.flags.some((f) => f.kind === 'stalled' || f.kind === 'gate');
+      hfl.attr('class', 'hflag' + (bad ? ' bad' : '')).attr('transform', 'translate(12,-7)');
+      const tx = hfl.select('text').text('⚠ ' + d.flags[0].label + (d.flags.length > 1 ? ' +' + (d.flags.length - 1) : ''));
+      hfl.select('rect').attr('width', tx.node().getComputedTextLength() + 12);
+      hfl.select('title').text(d.flags.map((f) => f.label + ': ' + f.reason).join('\n'));
+    }
+    g.select('.retry').style('display', d.ndisp > 1 ? null : 'none').attr('transform', `translate(${d.w - (d.gate ? 50 : 34)},6)`)
+      .select('text').text('×' + d.ndisp);
+    const ga = g.select('.gate');
+    if (d.gate) {
+      const pending = d.gate.status === 'pending';
+      const settling = ga.classed('settle');
+      ga.style('display', null).attr('class', 'gate ' + (pending ? 'pending' : 'resolved') + (settling ? ' settle' : ''))
+        .attr('data-gate', d.gate.id).attr('transform', `translate(${d.w - 4},${2})`);
+      ga.select('line').attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 0);
+      ga.select('.gcount').attr('x', 15).attr('y', 4).text(d.ngates > 1 ? d.ngates : '');
+      ga.select('title').text('Gate (' + d.gate.status + '): ' + (d.gate.question || '') + (d.gate.resolution ? '\n→ ' + d.gate.resolution : ''));
+    } else ga.style('display', 'none').attr('data-gate', null);
+  });
+  // retry pill tooltip
+  all.select('.retry rect title').text((d) => d.ndisp > 1 ? d.ndisp + ' dispatches (retries)' : '');
+  S.healthSig = healthSig(L.flags);
+  renderStats();
+  if (S.run && S.fittedRun !== S.run.id) { fit(false); S.fittedRun = S.run.id; }
+}
+const healthSig = (flags) => flags.map((f) => f.kind + ':' + f.target + ':' + (f.dispatch || '')).sort().join('|');
+// The run-time line of a task's tooltip: running time, final run time, or waiting time.
+function spanTip(sp) {
+  if (!sp) return '';
+  if (sp.phase === 'running') return '\nrunning for ' + fmtDur(sp.run_s);
+  if (sp.phase === 'done') return sp.run_s != null ? '\nrun time ' + fmtDur(sp.run_s) : '';
+  return '\nwaiting for ' + fmtDur(sp.waiting_s);
+}
+// Clicking a card selects it; clicking a chip shows or folds its finished tasks.
+function activate(d) {
+  if (d.kind === 'chip') {
+    if (S.expanded.has(d.id)) S.expanded.delete(d.id); else S.expanded.add(d.id);
+    render(true);
+    return;
+  }
+  select(d.id);
+}
+// Live run times count up every second without a full render.
+function tickTimes() {
+  const L = S.layout;
+  if (!L) return;
+  const now = boardNow();
+  for (const n of L.nodes) {
+    if (n.kind === 'task' && n.span && n.span.phase !== 'done') {
+      n.span = taskSpan(n.task, L.dispByTask.get(n.id), L.gatesByTask.get(n.id), now);
+      L.spans.set(n.id, n.span);
+    }
+    if (!n.running || !n.disp) continue;
+    const t = nodeG(n.id) && nodeG(n.id).querySelector('.badge .lt');
+    const text = fmtShort(liveSeconds(n.disp, now));
+    if (t && t.textContent !== text) t.textContent = text;
+  }
+  const st = document.getElementById('statTaskTimes');
+  if (st) taskTimesInto(st);
+}
+
+function fit(animate) {
+  const L = S.layout;
+  if (!L || !isFinite(L.bounds.x0)) return;
+  const box = $('#board').getBoundingClientRect();
+  const strip = $('#stats'), top = strip && !strip.hidden ? strip.offsetHeight + 14 : 0;  // keep the tree below the stats
+  const W = box.width || 800, H = (box.height || 600) - top;
+  const b = L.bounds, bw = b.x1 - b.x0 + 120, bh = b.y1 - b.y0 + 60;
+  const k = Math.max(0.42, Math.min(1.15, W / bw, H / bh));
+  // Centre when it fits; otherwise pin the coordinator column (left) and the top row in view.
+  const tx = bw * k < W ? W / 2 - k * (b.x0 + b.x1) / 2 : 30 - k * b.x0;
+  const ty = top + (bh * k < H ? H / 2 - k * (b.y0 + b.y1) / 2 : 24 - k * b.y0);
+  const t = d3.zoomIdentity.translate(tx, ty).scale(k);
+  (animate && motion() ? svg.transition().duration(450) : svg).call(zoom.transform, t);
+}
+
+// ------------------------------------------------------------ effects
+function nodeG(id) {
+  return document.querySelector('#nodes g.node[data-id="' + CSS.escape(id) + '"]');
+}
+function flash(id, cls) {
+  const g = nodeG(id);
+  const b = g && g.querySelector('.body');
+  if (!b) return;
+  b.classList.remove('flash-ok', 'shake');
+  void b.getBoundingClientRect();
+  b.classList.add(cls);
+  setTimeout(() => b.classList.remove(cls), 1500);
+}
+function settleGate(gateId) {
+  const ga = document.querySelector('#nodes g.gate[data-gate="' + CSS.escape(gateId) + '"]');
+  if (!ga) return;
+  ga.classList.add('settle');
+  setTimeout(() => ga.classList.remove('settle'), 1000);
+}
+function nodeForRef(ref, m) {
+  if (!ref || !S.layout) return null;
+  if (ref.kind === 'coordinator') return S.layout.pos.get(COORD);
+  if (ref.kind === 'dispatch') {
+    const d = S.dispatches.get(ref.id);
+    const tid = d ? d.task_id : (m.dispatch_id === ref.id ? m.task_id : null);
+    // A task folded into a chip sends and receives from the chip.
+    return tid ? S.layout.pos.get(tid) || S.layout.pos.get(S.layout.plan.memberOf.get(tid)) || null : null;
+  }
+  return null;
+}
+let particleSlot = 0, inFlight = 0;
+function particle(m) {
+  const a = nodeForRef(m.from, m), b = nodeForRef(m.to, m);
+  if (!a || !b) return;
+  // Particles from finished work still fly, faded.
+  const cls = msgClass(m.type) + (a.dim || a.kind === 'chip' ? ' faded' : '');
+  const layer = d3.select('#particles');
+  const bx = b.x, by = b.y + b.h / 2;
+  const ripple = (delay) => {
+    layer.append('circle').attr('class', 'ripple ' + cls).attr('cx', bx).attr('cy', by).attr('r', 6).attr('opacity', 0.9)
+      .transition().delay(delay).duration(700).attr('r', 26).attr('opacity', 0).remove();
+  };
+  if (!motion()) { ripple(0); return; }
+  if (inFlight > 40) return;
+  const now = performance.now();
+  const delay = Math.max(0, particleSlot - now);
+  particleSlot = Math.max(now, particleSlot) + 150;
+  let d;
+  if (a === b) {
+    const x = a.x + a.w / 2, y = a.y + 10;
+    d = `M${x},${y}C${x + 50},${y - 40} ${x + 50},${y + 50} ${x},${y + a.h - 20}`;
+  } else {
+    d = curve([a.x, a.y + a.h / 2], [bx, by], 0.18);
+  }
+  const trail = layer.append('path').attr('class', 'trail ' + cls).attr('d', d);
+  const len = trail.node().getTotalLength();
+  trail.attr('stroke-dasharray', `0 ${len}`);
+  const r = m.type === 'heartbeat' ? 3 : 5.5;
+  const dot = layer.append('circle').attr('class', 'particle ' + cls).attr('r', r).attr('opacity', 0);
+  const p0 = trail.node().getPointAtLength(0);
+  dot.attr('cx', p0.x).attr('cy', p0.y);
+  const dur = Math.max(700, Math.min(1600, len * 2.2));
+  inFlight++;
+  trail.transition().delay(delay).duration(dur).ease(d3.easeCubicInOut)
+    .attrTween('stroke-dasharray', () => (t) => `${t * len} ${len}`)
+    .transition().duration(500).attr('opacity', 0).remove();
+  dot.transition().delay(delay).duration(dur).ease(d3.easeCubicInOut)
+    .attr('opacity', 1)
+    .attrTween('cx', () => (t) => trail.node().getPointAtLength(t * len).x)
+    .attrTween('cy', () => (t) => trail.node().getPointAtLength(t * len).y)
+    .on('end interrupt', () => { inFlight--; })
+    .remove();
+  ripple(delay + dur);
+}
+
+// ------------------------------------------------------------ batching
+let renderPending = false;
+const fxQueue = [];
+let railDirty = false, headerDirty = false;
+function schedule(fx) {
+  if (fx) fxQueue.push(fx);
+  if (renderPending) return;
+  renderPending = true;
+  const run = () => {
+    renderPending = false;
+    render(true);
+    renderPanel();
+    if (railDirty) { renderRail(); railDirty = false; }
+    if (headerDirty) { renderHeader(); headerDirty = false; }
+    const q = fxQueue.splice(0);
+    if (q.length > 80) q.splice(0, q.length - 80);
+    q.forEach((f) => { try { f(); } catch (e) { console.warn('effect failed', e); } });
+  };
+  // rAF pauses in hidden tabs; fall back to a timer so state never stalls
+  if (document.hidden) setTimeout(run, 250); else requestAnimationFrame(run);
+}
+
+// ------------------------------------------------------------ ticker
+function refLabel(ref) {
+  if (!ref) return '?';
+  if (ref.kind === 'coordinator') return 'coordinator';
+  if (ref.kind === 'dispatch') {
+    const d = S.dispatches.get(ref.id), t = d && S.tasks.get(d.task_id);
+    return t ? trunc(taskTitle(t), 22) : 'worker …' + shortId(ref.id);
+  }
+  return trunc(ref.id, 18);
+}
+function tick(item, fresh) {
+  const ol = $('#ticker');
+  const li = el('li', fresh ? 'new' : null);
+  li.append(el('span', 't', fmtT(item.t)));
+  const chip = el('span', 'chip ' + (item.cls || ''), item.label);
+  li.append(chip);
+  if (item.who) li.append(el('span', 'who', item.who));
+  li.append(el('span', 'subj', item.text || ''));
+  if (item.select) { li.classList.add('sel'); li.addEventListener('click', () => select(item.select)); }
+  li.title = (item.who ? item.who + '  ' : '') + (item.text || '');
+  ol.prepend(li);
+  while (ol.children.length > MAX_TICKER) ol.lastElementChild.remove();
+}
+function selectFor(m) {
+  const n = nodeForRef(m.from, m) || nodeForRef(m.to, m);
+  return n ? n.id : (m.task_id && S.tasks.has(m.task_id) ? m.task_id : null);
+}
+function tickMessage(m, fresh) {
+  tick({ t: m.created_at, cls: msgClass(m.type), label: m.type || 'message',
+    who: refLabel(m.from) + ' → ' + refLabel(m.to), text: m.subject || '', select: selectFor(m) }, fresh);
+}
+
+// ------------------------------------------------------------ applying changes
+function applyRun(r) {
+  if (!r || !r.id) return;
+  S.runs.set(r.id, r);
+  if (S.run && r.id === S.run.id) { S.run = r; headerDirty = true; }
+  else if (S.run && r.raw_id != null && r.raw_id === S.run.raw_id) headerDirty = true;  // another source's copy
+  railDirty = true;
+  schedule();
+}
+function applyTask(t, fx) {
+  if (!t || !t.id || (S.run && t.run_id && t.run_id !== S.run.id)) return;
+  const old = S.tasks.get(t.id);
+  S.tasks.set(t.id, t);
+  if (fx && (!old || old.status !== t.status)) {
+    tick({ t: t.completed_at || (old && S.mode === 'live' ? new Date().toISOString() : t.created_at), cls: stClass(t.status), label: 'task',
+      text: trunc(taskTitle(t), 60) + ' → ' + t.status, select: t.id }, true);
+    if (old && t.status === 'completed') schedule(() => flash(t.id, 'flash-ok'));
+    else if (old && t.status === 'failed') schedule(() => flash(t.id, 'shake'));
+    else schedule();
+  } else schedule();
+}
+function applyDispatch(d, fx) {
+  if (!d || !d.id || (S.run && d.run_id && d.run_id !== S.run.id)) return;
+  const old = S.dispatches.get(d.id);
+  S.dispatches.set(d.id, d);
+  if (fx && (!old || old.state !== d.state)) {
+    tick({ t: d.updated_at || d.created_at, cls: isRunning(d) ? 'm-dispatch' : (d.last_error ? 'st-failed' : 'm-neutral'),
+      label: 'worker', who: [d.agent, d.model].filter(Boolean).join(' · '),
+      text: (S.tasks.has(d.task_id) ? trunc(taskTitle(S.tasks.get(d.task_id)), 40) + ': ' : '') + (d.state || '?') + (d.last_error ? ' (' + d.last_error + ')' : ''),
+      select: d.task_id }, true);
+  }
+  schedule();
+}
+function applyGate(g, fx) {
+  if (!g || !g.id || (S.run && g.run_id && g.run_id !== S.run.id)) return;
+  const old = S.gates.get(g.id);
+  S.gates.set(g.id, g);
+  if (fx && (!old || old.status !== g.status)) {
+    tick({ t: g.resolved_at || g.created_at, cls: g.status === 'pending' ? 'm-amber' : 'm-done', label: 'gate',
+      text: (g.status === 'pending' ? 'pending: ' : 'resolved: ') + trunc(g.question, 70) + (g.resolution ? ' → ' + g.resolution : ''),
+      select: g.task_id && S.tasks.has(g.task_id) ? g.task_id : COORD }, true);
+    if (old && old.status === 'pending' && g.status !== 'pending') { schedule(() => settleGate(g.id)); return; }
+  }
+  schedule();
+}
+function applyMessage(m, fx) {
+  if (!m || m.id == null || S.msgIds.has(m.id) || (S.run && m.run_id && m.run_id !== S.run.id)) return;
+  S.msgIds.add(m.id);
+  const arr = S.messages;
+  if (!arr.length || (arr[arr.length - 1].sequence || 0) <= (m.sequence || 0)) arr.push(m);
+  else { let i = arr.length; while (i > 0 && (arr[i - 1].sequence || 0) > (m.sequence || 0)) i--; arr.splice(i, 0, m); }
+  if (arr.length > MAX_MESSAGES) { const cut = arr.splice(0, arr.length - MAX_MESSAGES); cut.forEach((x) => S.msgIds.delete(x.id)); }
+  if (typeof m.sequence === 'number') S.lastSeq = Math.max(S.lastSeq || 0, m.sequence);
+  if (fx) { tickMessage(m, true); schedule(() => particle(m)); } else schedule();
+}
+
+function resetBoard() {
+  S.tasks = new Map(); S.dispatches = new Map(); S.gates = new Map();
+  S.messages = []; S.msgIds = new Set(); S.lastSeq = null;
+  d3.select('#particles').selectAll('*').interrupt().remove();
+  inFlight = 0; particleSlot = 0;
+  $('#ticker').replaceChildren();
+}
+
+// ------------------------------------------------------------ stats strip
+const STAT_STATUSES = ['completed', 'dispatched', 'ready', 'pending', 'blocked', 'failed'];
+// Message types grouped exactly as the particles colour them (see msgClass and the legend).
+const MSG_GROUPS = [
+  ['m-dispatch', 'dispatch', '--m-dispatch'], ['m-done', 'worker_done', '--m-done'],
+  ['m-amber', 'question / escalation / gate', '--m-amber'], ['m-neutral', 'status & other', '--m-neutral'],
+  ['m-hb', 'heartbeat', '--m-hb'],
+];
+function segBar(parts) {
+  const bar = el('div', 'seg');
+  const total = parts.reduce((a, p) => a + p.n, 0);
+  if (!total) { bar.classList.add('empty'); return bar; }
+  for (const p of parts) {
+    if (!p.n) continue;
+    const s = el('i');
+    s.style.flexGrow = String(p.n); s.style.background = p.color; s.title = p.label + ': ' + p.n;
+    bar.append(s);
+  }
+  return bar;
+}
+function statTile(key, hero, unit, bar, subParts, title) {
+  const t = el('div', 'stat');
+  if (title) t.title = title;
+  const v = el('div', 'v');
+  v.append(el('b', null, hero), el('span', null, unit));
+  t.append(el('div', 'k', key), v);
+  if (bar) t.append(bar);
+  const sub = el('div', 'sub');
+  for (const p of subParts) {
+    if (p == null) continue;
+    if (typeof p === 'string') { sub.append(document.createTextNode(p)); continue; }
+    const i = el('i', p.dia ? 'dia' : null); i.style.setProperty('--c', p.color);  // icon + label, never colour alone
+    sub.append(i, document.createTextNode(p.text));
+  }
+  t.append(sub);
+  return t;
+}
+const liveIdle = () => S.stats && S.stats.time.idle_s != null ? S.stats.time.idle_s + (Date.now() - S.statsAt) / 1000 : null;
+function renderStats() {
+  const box = $('#stats');
+  const st = S.stats;
+  if (!st || !S.run) { box.hidden = true; return; }
+  box.hidden = false;
+  const live = S.mode === 'live';
+  box.classList.toggle('dim', !live);
+  box.title = live ? '' : 'Totals for the whole run, not the replay position (health and task times follow the replay position)';
+  const T = st.tasks, W = st.workers, M = st.messages, G = st.gates, Tm = st.time;
+  const top = (obj, n) => Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, n);
+
+  const known = STAT_STATUSES.map((s) => ({ n: T.by_status[s] || 0, color: `var(--s-${s})`, label: s }));
+  const otherSt = Object.entries(T.by_status).filter(([s]) => !STAT_STATUSES.includes(s)).reduce((a, [, n]) => a + n, 0);
+  known.push({ n: otherSt, color: 'var(--s-other)', label: 'other' });
+  const open = T.total - T.done - T.failed;
+  const tasks = statTile('Tasks', T.done, '/ ' + T.total + ' done', segBar(known), [
+    T.failed ? { color: 'var(--s-failed)', text: T.failed + ' failed' } : null,
+    T.failed && open ? ' · ' : null, open ? open + ' open' : (T.failed ? null : 'all done')]);
+
+  const agents = top(W.by_agent, 3).map(([a, n]) => a + ' ' + n).join(' · ') || 'no workers yet';
+  const extras = [W.retries ? W.retries + ' retr' + (W.retries === 1 ? 'y' : 'ies') : null,
+    W.spawned ? W.spawned + ' spawned' : null].filter(Boolean).join(' · ');
+  const workers = statTile('Workers', W.active, 'active · ' + W.total + ' total', null,
+    [W.active ? { color: 'var(--p-working)', text: agents } : agents], (extras ? extras + '\n' : '') + 'Open the agent profiles');
+  if (extras) workers.append(el('div', 'sub', extras));
+  actTile(workers, '__profiles', 'profiles ›', 'Workers: open the agent profiles');
+
+  const groups = MSG_GROUPS.map(([cls, label, v]) => ({
+    n: Object.entries(M.by_type).filter(([t]) => msgClass(t) === cls).reduce((a, [, n]) => a + n, 0),
+    color: `var(${v})`, label }));
+  const messages = statTile('Messages', M.total, 'total', segBar(groups),
+    [top(M.by_type, 2).map(([t, n]) => t + ' ' + n).join(' · ') || 'none yet']);
+
+  const gates = statTile('Gates', G.pending, 'pending · ' + G.total + ' total', null, [
+    G.pending ? { color: 'var(--gate)', dia: true, text: 'waiting on a decision' }
+      : G.total ? 'median decision ' + fmtDur(G.median_resolve_s) : 'no gates']);
+
+  const idle = el('span', null, 'idle ' + fmtDur(liveIdle()));
+  idle.id = 'statIdle';
+  const time = statTile('Run time', fmtDur(Tm.elapsed_s), 'elapsed', null, [],
+    'Elapsed = run start to last activity. Started ' + fmtDT(Tm.started_at) + ' · first worker after '
+      + fmtDur(Tm.first_dispatch_s) + ' · median worker ' + fmtDur(Tm.median_worker_s));
+  time.querySelector('.sub').append(idle);
+  const tt = el('div', 'sub');
+  tt.id = 'statTaskTimes';
+  taskTimesInto(tt);
+  time.append(tt);
+
+  const flags = S.layout ? S.layout.flags : [];
+  const byKind = new Map();
+  for (const f of flags) byKind.set(f.label, (byKind.get(f.label) || 0) + 1);
+  const kinds = [...byKind].sort((a, b) => b[1] - a[1]).map(([k, n]) => n + ' ' + k);
+  const health = statTile('Health', flags.length, flags.length === 1 ? 'flag' : 'flags', null,
+    [flags.length ? { color: 'var(--m-amber)', text: kinds.slice(0, 2).join(' · ') } : 'nothing flagged'],
+    flags.length ? kinds.join('\n') : 'No health flags');
+  if (flags.length) health.classList.add('warn');
+  actTile(health, '__health', 'list ›', 'Health: ' + flags.length + ' flags; open the list');
+
+  const had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.view : null;
+  box.replaceChildren(tasks, workers, messages, gates, health, time);
+  if (had) { const again = box.querySelector('[data-view="' + had + '"]'); if (again) again.focus(); }
+}
+// A stats tile that opens a side panel view (Health, Profiles).
+function actTile(tile, view, more, label) {
+  tile.classList.add('act');
+  tile.dataset.view = view;
+  tile.tabIndex = 0;
+  tile.setAttribute('role', 'button');
+  tile.setAttribute('aria-label', label);
+  tile.querySelector('.k').append(el('span', 'go', more));
+  tile.addEventListener('click', () => select(view));
+  tile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(view); } });
+}
+// Median run time of the done tasks and the longest of all (a running one counts with its time so far).
+function taskTimesText() {
+  const L = S.layout;
+  if (!L) return { text: '', title: '' };
+  let longest = null, longId = null;
+  const done = [];
+  for (const [id, sp] of L.spans) {
+    if (sp.run_s == null) continue;
+    if (sp.phase === 'done') done.push(sp.run_s);
+    if (longest == null || sp.run_s > longest) { longest = sp.run_s; longId = id; }
+  }
+  const t = longId && S.tasks.get(longId);
+  return { text: 'tasks: median ' + fmtDur(percentile(done, 50)) + ' · longest ' + fmtDur(longest),
+    title: 'Median run time of the done tasks; longest of all tasks' + (t ? ' (' + taskTitle(t) + ')' : '') };
+}
+function taskTimesInto(node) {
+  const x = taskTimesText();
+  if (node.textContent !== x.text) node.textContent = x.text;
+  node.title = x.title;
+}
+let clockN = 0;
+setInterval(() => {  // idle and live run times count up between events without re-rendering
+  const s = document.getElementById('statIdle');
+  if (s && S.mode === 'live') s.textContent = 'idle ' + fmtDur(liveIdle());
+  if (S.mode !== 'live' || !S.layout) return;
+  tickTimes();
+  // Stalled workers and gates waiting too long appear with time alone: look every 5 s.
+  if (++clockN % 5 === 0) {
+    const L = S.layout;
+    const flags = healthFlags({ tasks: S.tasks, dispatches: S.dispatches, gates: S.gates, messages: S.messages,
+      parentOf: L.parentOf, now: boardNow(), profile: S.profiles });
+    if (healthSig(flags) !== S.healthSig) schedule();
+  }
+}, 1000);
+
+function applySnapshot(j) {
+  S.runs = new Map(asArray(j.runs).map((r) => [r.id, r]));
+  S.run = j.run || null;
+  S.runId = S.run ? S.run.id : null;
+  resetBoard();
+  S.cursor = j.cursor || null;
+  for (const t of asArray(j.tasks)) S.tasks.set(t.id, t);
+  for (const d of asArray(j.dispatches)) S.dispatches.set(d.id, d);
+  for (const g of asArray(j.gates)) S.gates.set(g.id, g);
+  const msgs = asArray(j.messages).slice().sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
+  for (const m of msgs) { S.messages.push(m); S.msgIds.add(m.id); }
+  S.lastSeq = msgs.length ? msgs[msgs.length - 1].sequence : (S.cursor ? S.cursor.message_seq : null);
+  if (S.cursor && typeof S.cursor.message_seq === 'number') S.lastSeq = Math.max(S.lastSeq || 0, S.cursor.message_seq);
+  if (S.selected && S.selected !== COORD && !PANEL_VIEWS.includes(S.selected) && !S.tasks.has(S.selected)) S.selected = null;
+  const gen = tMs(j.generated_at);
+  if (gen != null) S.skew = Date.now() - gen;
+  S.stats = j.stats || null; S.statsAt = Date.now();
+  renderStats();
+  renderRail(); renderHeader(); render(false);
+  for (const m of msgs.slice(-40)) tickMessage(m, false);
+  renderPanel();
+  syncUrl();
+}
+
+// ------------------------------------------------------------ networking
+let es = null, backoff = 1000, retryTimer = null, loadToken = 0, guard = null, apiDown = false;
+// In a browser: a stream without an event for this long is checked with GET /api/health (staleGuard).
+const STALE_MS = 45000, PROBE_MS = 10000;
+const GUIDE_URL = 'https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md#troubleshooting';
+function probeHealth() {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(false), PROBE_MS);
+    net.fetch('/api/health', { cache: 'no-store' }).then((r) => { clearTimeout(t); resolve(!!r && r.ok); }, () => { clearTimeout(t); resolve(false); });
+  });
+}
+// The board has no run to draw because the API does not answer: the reason, or in Orca, when the only source
+// is a board server on this computer that never answered, the steps to start one (or to use the built-in
+// local source instead, when this Orca can run it).
+// Offered when net.localHint() says so: a Board sources line for a server here that never answered, where the
+// plugin could read this desktop itself.
+const LOCAL_HINT = 'Or switch Board sources to This desktop = local (no server needed): Settings → Plugins → Podwatch → Board sources.';
+function showNoServer() {
+  if (S.run) return;
+  const box = $('#empty');
+  const switchHint = net.localHint && net.localHint() ? LOCAL_HINT : '';
+  if (!(net.firstRun && net.firstRun())) {
+    box.textContent = 'Cannot reach the Orca Board API.' + (net.hint() ? ' ' + net.hint() : '') + (switchHint ? ' ' + switchHint : '');
+    return;
+  }
+  const card = el('div', 'setup');
+  card.setAttribute('role', 'note');
+  const link = el('a', null, GUIDE_URL);
+  link.href = GUIDE_URL; link.target = '_blank'; link.rel = 'noopener noreferrer';
+  const help = el('p', null, 'Setup and troubleshooting: ');
+  help.append(link);
+  const at = DEFAULT_LOCAL.replace('http://', '');
+  const why = net.fallback ? net.fallback() : '';
+  card.append(
+    el('h2', null, 'Start Orca Board on this computer'),
+    el('p', null, why
+      ? 'This Orca cannot read its runs itself (' + why + '), so the plugin reads them from a small board server on this computer. None answers at ' + at + ' yet.'
+      : 'Board sources reads a board server on this computer, and none answers at ' + at + ' yet.'),
+    el('p', null, 'Run this in a terminal (macOS, Linux and Windows alike):'),
+    el('pre', null, 'uvx orca-board'),
+    el('p', null, 'It needs uv (docs.astral.sh/uv); pipx run orca-board works too. Keep the terminal open, or run it as a service. '
+      + 'The board connects by itself once the server answers.'));
+  if (switchHint) card.append(el('p', 'switch-local', switchHint));
+  card.append(help);
+  box.replaceChildren(card);
+}
+async function loadSnapshot(runId) {
+  const my = ++loadToken;
+  const r = await net.fetch('/api/snapshot?run=' + encodeURIComponent(runId || 'active') + '&messages=500', { cache: 'no-store' });
+  if (r.status === 404 && runId !== 'active') return loadSnapshot('active');
+  if (!r.ok) throw new Error('snapshot HTTP ' + r.status);
+  const j = await r.json();
+  if (my !== loadToken) return false;
+  apiDown = false;
+  applySnapshot(j);
+  return true;
+}
+function disconnect() {
+  if (guard) { guard.stop(); guard = null; }
+  if (es) { es.close(); es = null; }
+  clearTimeout(retryTimer); retryTimer = null;
+}
+function connect() {
+  disconnect();
+  if (S.mode !== 'live' || !S.runId) return;
+  setConn('connecting');
+  let url = '/api/events?run=' + encodeURIComponent(S.runId);
+  if (S.lastSeq != null) url += '&since=' + encodeURIComponent(S.lastSeq);
+  const src = new net.EventSource(url);
+  es = src;
+  const g = guard = net.inOrca ? null : staleGuard(window, STALE_MS, probeHealth, () => {
+    if (es !== src) return;
+    console.warn('Orca Board: no event for ' + STALE_MS / 1000 + ' s and /api/health does not answer; reconnecting');
+    src.close(); es = null; guard = null;
+    scheduleReconnect();
+  });
+  const on = (name, fn) => src.addEventListener(name, (e) => {
+    if (g) g.touch();
+    if (es !== src || S.mode !== 'live') return;
+    let data;
+    try { data = JSON.parse(e.data); } catch (err) { console.warn('bad SSE payload', name); return; }
+    fn(data);
+  });
+  let hellos = 0;
+  on('hello', () => {
+    setConn('live'); backoff = 1000;
+    // A second hello on one stream: the server reopened a source's stream after it dropped. Catch up
+    // on rows that changed meanwhile, as after a reconnect.
+    if (++hellos > 1) loadSnapshot(S.runId || 'active').catch((e) => console.warn(e));
+  });
+  on('message', (m) => applyMessage(m, true));
+  on('task', (t) => applyTask(t, true));
+  on('dispatch', (d) => applyDispatch(d, true));
+  on('gate', (g) => applyGate(g, true));
+  on('run', (r) => applyRun(r));
+  on('stats', (st) => { S.stats = st; S.statsAt = Date.now(); renderStats(); });
+  src.onerror = () => {
+    if (es !== src) return;
+    if (g) g.stop();
+    src.close(); es = null; guard = null;
+    scheduleReconnect();
+  };
+}
+function scheduleReconnect() {
+  clearTimeout(retryTimer);
+  const wait = backoff;
+  backoff = Math.min(backoff * 2, 30000);
+  setConn('reconnecting', wait);
+  retryTimer = setTimeout(async () => {
+    if (S.mode !== 'live') return;
+    try {
+      // catch up on rows that changed while the stream was down, then resume the stream
+      await loadSnapshot(S.runId || 'active');
+      connect();
+    } catch (e) {
+      setConn('offline');
+      apiDown = true; showNoServer();
+      scheduleReconnect();
+    }
+  }, wait);
+}
+async function focusRun(id) {
+  if (R.playing) pause();
+  S.mode = 'live';
+  setReplayUi(false);
+  renderStats();
+  disconnect();
+  if (S.run && id !== S.run.id) {
+    S.selected = PANEL_VIEWS.includes(S.selected) ? S.selected : null;
+    S.fittedRun = null; S.expanded = new Set(); S.profiles = null; S.profilesFor = null;
+  }
+  S.runId = id;
+  setConn('connecting');
+  try { await loadSnapshot(id); connect(); loadProfiles(); }
+  catch (e) { console.warn(e); apiDown = true; showNoServer(); scheduleReconnect(); }
+}
+function syncUrl() {
+  const p = new URLSearchParams(location.search);
+  if (S.run) p.set('run', S.run.id); else p.delete('run');
+  if (S.selected) p.set('select', S.selected); else p.delete('select');
+  const q = p.toString();
+  history.replaceState(null, '', location.pathname + (q ? '?' + q : ''));
+}
+
+// ------------------------------------------------------------ replay
+const R = { events: [], i: 0, playing: false, timer: null };
+function setReplayUi(on) {
+  $('#playBtn').disabled = !on; $('#speed').disabled = !on; $('#scrub').disabled = !on;
+  $('#liveBtn').classList.toggle('on', !on);
+  $('#replayBtn').classList.toggle('on', on);
+  if (!on) { $('#tlabel').textContent = 'live'; $('#playBtn').textContent = 'Play'; }
+}
+function applyHistoryEvent(e, fx) {
+  const data = e && e.data;
+  if (!data) return;
+  switch (e.kind) {
+    case 'task_created': {
+      const st = ['pending', 'ready', 'blocked'].includes(data.status) ? data.status : 'pending';
+      applyTask(Object.assign({}, data, { status: st, result: null, completed_at: null }), fx);
+      break;
+    }
+    case 'task_completed': applyTask(Object.assign({}, data), fx); break;
+    case 'dispatch_started': {
+      applyDispatch(Object.assign({}, data, { state: 'starting', status: 'dispatched', presence: 'working',
+        last_error: null, completed_at: null, stage: null, updated_at: data.created_at }), fx);
+      const t = S.tasks.get(data.task_id);
+      if (t && ['pending', 'ready', 'blocked', 'completed', 'failed'].includes(t.status)) applyTask(Object.assign({}, t, { status: 'dispatched' }), false);
+      break;
+    }
+    case 'dispatch_updated': applyDispatch(Object.assign({}, data), fx); break;
+    case 'gate_created': applyGate(Object.assign({}, data, { status: 'pending', resolution: null, resolved_at: null }), fx); break;
+    case 'gate_resolved': applyGate(Object.assign({}, data), fx); break;
+    case 'message': applyMessage(data, fx); break;
+    default: break;
+  }
+}
+function replayLabel() {
+  const n = R.events.length, e = R.events[Math.min(R.i, n) - 1];
+  $('#tlabel').textContent = R.i + ' / ' + n + (e ? ' · ' + fmtDT(e.t) : '');
+  $('#scrub').value = R.i;
+}
+function seek(n) {
+  n = Math.max(0, Math.min(R.events.length, n | 0));
+  if (n < R.i) { resetBoard(); R.i = 0; }
+  for (; R.i < n; R.i++) applyHistoryEvent(R.events[R.i], false);
+  // rebuild the ticker for the position, newest first
+  $('#ticker').replaceChildren();
+  for (const m of S.messages.slice(-40)) tickMessage(m, false);
+  replayLabel();
+  schedule();
+}
+function stepDelay() {
+  const speed = Number($('#speed').value) || 60;
+  const a = R.events[R.i - 1], b = R.events[R.i];
+  const ta = a && parseT(a.t), tb = b && parseT(b.t);
+  const gap = ta && tb ? tb - ta : 300;
+  return Math.max(45, Math.min(1400, gap / speed));
+}
+function playStep() {
+  if (!R.playing) return;
+  if (R.i >= R.events.length) { pause(); return; }
+  applyHistoryEvent(R.events[R.i], true);
+  R.i++;
+  replayLabel();
+  R.timer = setTimeout(playStep, stepDelay());
+}
+function play() {
+  if (R.i >= R.events.length) seek(0);
+  R.playing = true; $('#playBtn').textContent = 'Pause';
+  clearTimeout(R.timer); R.timer = setTimeout(playStep, 120);
+}
+function pause() {
+  R.playing = false; clearTimeout(R.timer); $('#playBtn').textContent = 'Play';
+}
+async function startReplay() {
+  const id = S.run ? S.run.id : S.runId;
+  if (!id) return;
+  pause();
+  disconnect();
+  S.mode = 'replay';
+  setConn('replay');
+  setReplayUi(true);
+  renderStats();
+  $('#tlabel').textContent = 'loading history…';
+  try {
+    const r = await net.fetch('/api/history?run=' + encodeURIComponent(id), { cache: 'no-store' });
+    if (!r.ok) throw new Error('history HTTP ' + r.status);
+    const j = await r.json();
+    if (S.mode !== 'replay') return;
+    R.events = asArray(j.events);
+    if (j.run) { S.run = j.run; renderHeader(); }
+    R.i = 0; resetBoard();
+    const sc = $('#scrub'); sc.max = R.events.length; sc.value = 0;
+    seek(0);
+    play();
+  } catch (e) {
+    console.warn(e);
+    $('#tlabel').textContent = 'history failed';
+  }
+}
+function goLive() {
+  pause();
+  R.events = []; R.i = 0;
+  focusRun(S.run ? S.run.id : S.runId || 'active');
+}
+
+// ------------------------------------------------------------ side panel
+const openBodies = new Set();
+function select(id) {
+  const chip = S.layout && S.layout.plan.memberOf.get(id);
+  if (chip) S.expanded.add(chip);  // a task folded into a chip (from the ticker): show it
+  S.selected = id;
+  render(false);
+  renderPanel(true);
+  syncUrl();
+}
+function closePanel() { S.selected = null; render(false); renderPanel(); syncUrl(); }
+
+// ------------------------------------------------------------ show in Orca
+// show-in-orca:begin (tested by tests/plugin/jump-page.test.ts)
+// Inside Orca, when the plugin's worker can focus a terminal there (net.canJump()), the coordinator and
+// every worker get a "Show in Orca" action: Orca shows the agent's workspace and focuses its terminal
+// (orca-panel/src/jump.ts). A task shows its current worker, else its latest. Never in a browser.
+const strs = (list) => [...new Set(list.filter((v) => typeof v === 'string' && v))];
+function coordWant() {
+  const r = S.run || {};
+  const handles = strs([r.coordinator_handle].concat(asArray(r.coordinator_handles).slice().reverse()));
+  return handles.length ? { kind: 'coordinator', handles, live: null } : null;
+}
+function workerWant(d) {
+  if (!d) return null;
+  const handles = strs([d.terminal_handle, d.assignee_handle]);
+  if (!handles.length && !d.worktree_id) return null;
+  const t = S.tasks.get(d.task_id);
+  return { kind: 'worker', handles, worktree: d.worktree_id || null, title: t ? taskTitle(t) : null, agent: d.agent || null, dispatch: d.id, live: isRunning(d) };
+}
+// The task's current worker (running), else its latest.
+function taskWorker(taskId) {
+  const ds = [...S.dispatches.values()].filter((d) => d.task_id === taskId)
+    .sort((a, b) => cmpT(b.created_at, a.created_at) || cmp(b.id, a.id));
+  return ds.find(isRunning) || ds[0] || null;
+}
+let toastTimer = null;
+function toast(text, bad) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.className = bad ? 'bad' : '';
+  t.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { t.hidden = true; }, bad ? 6000 : 3000);
+}
+async function showInOrca(want, button) {
+  if (!want || !net.canJump()) return;
+  if (button) button.disabled = true;
+  try {
+    const a = await net.focusAgent(S.run ? S.run.id : S.runId, want);
+    toast((a && a.message) || 'No answer from Orca', !(a && a.ok));
+  } finally { if (button) button.disabled = false; }
+}
+function jumpButton(want, what) {
+  if (!want || !net.canJump()) return null;
+  const b = el('button', 'jump', 'Show in Orca');
+  b.title = 'Show ' + what + ' in Orca: its workspace, with its terminal focused';
+  b.addEventListener('click', (e) => { e.stopPropagation(); showInOrca(want, b); });
+  return b;
+}
+// show-in-orca:end
+
+function kv(pairs) {
+  const dl = el('dl', 'kv');
+  for (const [k, v] of pairs) {
+    if (v == null || v === '') continue;
+    dl.append(el('dt', null, k));
+    const dd = el('dd');
+    if (v instanceof Node) dd.append(v); else dd.textContent = String(v);
+    dl.append(dd);
+  }
+  return dl;
+}
+function pre(text, cls) { return el('pre', cls || null, text); }
+function section(p, title) { p.append(el('h3', null, title)); }
+function chipStatus(s) { return el('span', 'chip ' + stClass(s), s || '?'); }
+function renderGate(g) {
+  const c = el('div', 'card-p');
+  c.append(el('div', 'gq', g.question || '(no question)'));
+  const opts = asArray(g.options);
+  if (opts.length) {
+    const ul = el('ul', 'opts');
+    for (const o of opts) {
+      const s = typeof o === 'string' ? o : (o && (o.label || o.value || o.text)) || JSON.stringify(o);
+      const li = el('li', null, s);
+      if (g.resolution && (s === g.resolution || (o && o.value === g.resolution))) li.className = 'chosen';
+      ul.append(li);
+    }
+    c.append(ul);
+  } else if (g.options && typeof g.options === 'string') c.append(pre(g.options));
+  const st = el('span', 'chip ' + (g.status === 'pending' ? 'm-amber' : 'm-done'), g.status || '?');
+  c.append(kv([['status', st], ['resolution', g.resolution], ['opened', fmtDT(g.created_at)],
+    ['resolved', g.resolved_at ? fmtDT(g.resolved_at) : null], ['id', g.id]]));
+  return c;
+}
+function renderMessages(p, msgs) {
+  section(p, 'Messages (' + msgs.length + ')');
+  if (!msgs.length) { p.append(el('div', 'none', 'No messages.')); return; }
+  const shown = msgs.slice(-150);
+  if (shown.length < msgs.length) p.append(el('div', 'none', 'Showing the last ' + shown.length + '.'));
+  for (const m of shown) {
+    const d = el('div', 'msg ' + msgClass(m.type));
+    const h = el('div', 'msg-h');
+    h.append(el('span', 'mono', '#' + (m.sequence != null ? m.sequence : '?')), el('span', null, fmtT(m.created_at)),
+      el('span', 'chip ' + msgClass(m.type), m.type || '?'),
+      el('span', null, refLabel(m.from) + ' → ' + refLabel(m.to)));
+    if (m.priority && m.priority !== 'normal') h.append(el('span', 'chip m-amber', m.priority));
+    d.append(h);
+    if (m.subject) d.append(el('div', 'msg-s', m.subject));
+    if (m.body) {
+      const det = el('details');
+      if (openBodies.has(m.id)) det.open = true;
+      det.addEventListener('toggle', () => { if (det.open) openBodies.add(m.id); else openBodies.delete(m.id); });
+      det.append(el('summary', null, 'body' + (m.body_truncated ? ' (truncated)' : '')), pre(m.body));
+      d.append(det);
+    }
+    p.append(d);
+  }
+}
+function renderPanel(resetScroll) {
+  const p = $('#panel');
+  const id = S.selected;
+  if (!id || (id !== COORD && !PANEL_VIEWS.includes(id) && !S.tasks.has(id))) { p.hidden = true; p.replaceChildren(); return; }
+  const scroll = resetScroll ? 0 : p.scrollTop;
+  p.hidden = false;
+  p.replaceChildren();
+  const head = el('div', 'p-head');
+  const close = el('button', 'p-close', '×');
+  close.title = 'Close (Esc)';
+  close.setAttribute('aria-label', 'Close panel');
+  close.addEventListener('click', closePanel);
+  const flagsFor = (tid) => (S.layout ? S.layout.flags.filter((f) => f.target === tid) : []);
+  if (PANEL_VIEWS.includes(id)) {
+    head.append(close);
+    if (id === '__health') renderHealthPanel(p, head); else renderProfilesPanel(p, head);
+    p.scrollTop = scroll;
+    return;
+  }
+
+  if (id === COORD) {
+    const r = S.run || {};
+    head.append(el('h2', null, 'Coordinator'));
+    const cj = jumpButton(coordWant(), 'the coordinator');
+    if (cj) head.append(cj);
+    head.append(close);
+    p.append(head);
+    const sub = el('div', 'p-sub');
+    sub.append(el('code', null, r.raw_id || r.id || ''));
+    p.append(sub);
+    section(p, 'Run');
+    const counts = r.task_counts && typeof r.task_counts === 'object'
+      ? Object.entries(r.task_counts).map(([k, v]) => k + ' ' + v).join(', ') : '';
+    p.append(kv([['objective', r.objective], ['handle', r.coordinator_handle],
+      ['handles', asArray(r.coordinator_handles).join(', ')], ['tasks', counts],
+      ['active workers', r.active_workers], ['pending gates', r.pending_gates],
+      ['created', fmtDT(r.created_at)], ['updated', fmtDT(r.updated_at)], ['last activity', fmtDT(r.last_activity)]]));
+    const cf = flagsFor(COORD);
+    if (cf.length) { section(p, 'Health (' + cf.length + ')'); cf.forEach((f) => p.append(flagCard(f, false))); }
+    const gs = [...S.gates.values()].filter((g) => !g.task_id || !S.tasks.has(g.task_id));
+    if (gs.length) { section(p, 'Decision gates'); gs.forEach((g) => p.append(renderGate(g))); }
+    renderMessages(p, S.messages.filter((m) => (m.from && m.from.kind === 'coordinator') || (m.to && m.to.kind === 'coordinator')));
+    p.scrollTop = scroll;
+    return;
+  }
+
+  const t = S.tasks.get(id);
+  head.append(el('h2', null, taskTitle(t)));
+  const tj = jumpButton(workerWant(taskWorker(id)), 'its current worker');
+  if (tj) head.append(tj);
+  head.append(close);
+  p.append(head);
+  const sub = el('div', 'p-sub');
+  sub.append(chipStatus(t.status), el('code', null, t.id));
+  p.append(sub);
+  const parent = t.parent_id && S.tasks.get(t.parent_id);
+  const deps = asArray(t.deps).map((d) => { const x = S.tasks.get(String(d)); return x ? trunc(taskTitle(x), 40) : String(d); });
+  p.append(kv([['parent', parent ? taskTitle(parent) : t.parent_id], ['depends on', deps.join(', ')],
+    ['created', fmtDT(t.created_at)], ['completed', t.completed_at ? fmtDT(t.completed_at) : null]]));
+  const tf = flagsFor(id);
+  if (tf.length) { section(p, 'Health (' + tf.length + ')'); tf.forEach((f) => p.append(flagCard(f, false))); }
+  const now = boardNow();
+  const sp = taskSpan(t, [...S.dispatches.values()].filter((d) => d.task_id === id), [...S.gates.values()].filter((g) => g.task_id === id), now);
+  section(p, 'Run time');
+  const iso = (ms) => (ms == null ? null : fmtDT(new Date(ms).toISOString()));
+  p.append(kv([['state', sp.phase === 'running' ? 'running (live)' : sp.phase === 'done' ? 'done' : 'waiting'],
+    ['started', iso(sp.start)], ['ended', iso(sp.end)],
+    ['run time', sp.run_s != null ? fmtDur(sp.run_s) + (sp.phase === 'running' ? ' so far' : '') : null],
+    ['waited before', sp.start != null ? fmtDur(sp.wait_s) : null],
+    ['waiting', sp.phase === 'waiting' ? fmtDur(sp.waiting_s) + ' so far' : null],
+    ['on gates', sp.gate_s != null ? fmtDur(sp.gate_s) + (sp.gates_open ? ' (' + sp.gates_open + ' open)' : '') : null]]));
+  section(p, 'Spec');
+  p.append(t.spec ? pre(typeof t.spec === 'string' ? t.spec : JSON.stringify(t.spec, null, 2)) : el('div', 'none', 'No spec.'));
+  section(p, 'Result');
+  p.append(t.result ? pre(t.result) : el('div', 'none', 'No result yet.'));
+
+  const ds = [...S.dispatches.values()].filter((d) => d.task_id === id)
+    
+    .sort((a, b) => cmpT(b.created_at, a.created_at) || cmp(b.id, a.id));
+  section(p, 'Workers (' + ds.length + ')');
+  if (!ds.length) p.append(el('div', 'none', 'Not dispatched.'));
+  ds.forEach((d, i) => {
+    const c = el('div', 'card-p' + (i === 0 ? ' cur' : ''));
+    const wj = jumpButton(workerWant(d), 'this worker');
+    if (wj) c.append(wj);
+    const creator = d.creator_dispatch_id ? S.dispatches.get(d.creator_dispatch_id) : null;
+    const st = el('span');
+    st.append(el('span', 'chip ' + (isRunning(d) ? 'm-dispatch' : d.last_error ? 'st-failed' : 'm-neutral'), d.state || '?'));
+    if (d.stage) st.append(document.createTextNode(' ' + d.stage));
+    c.append(kv([['state', st], ['presence', d.presence], ['status', d.status], ['agent', d.agent], ['model', d.model],
+      ['worktree', d.worktree_id], ['dispatch', d.id],
+      ['spawned by', creator ? (taskTitle(S.tasks.get(creator.task_id)) || creator.id) + ' (' + creator.id + ')' : d.creator_dispatch_id],
+      ['retry of', d.retry_of_dispatch_id], ['depth', d.depth], ['terminal', d.terminal_handle],
+      ['dispatched', fmtDT(d.dispatched_at || d.created_at)], ['completed', d.completed_at ? fmtDT(d.completed_at) : null],
+      ['run time', (() => { const w = workerSpan(d, now); return w.run_s == null ? null : fmtDur(w.run_s) + (w.live ? ' so far' : ''); })()]]));
+    if (d.last_error) c.append(pre(d.last_error, 'err'));
+    p.append(c);
+  });
+
+  const gs = [...S.gates.values()].filter((g) => g.task_id === id).sort((a, b) => cmpT(b.created_at, a.created_at));
+  if (gs.length) { section(p, 'Decision gates (' + gs.length + ')'); gs.forEach((g) => p.append(renderGate(g))); }
+
+  const dids = new Set(ds.map((d) => d.id));
+  renderMessages(p, S.messages.filter((m) => m.task_id === id || (m.dispatch_id && dids.has(m.dispatch_id))
+    || (m.from && m.from.kind === 'dispatch' && dids.has(m.from.id)) || (m.to && m.to.kind === 'dispatch' && dids.has(m.to.id))));
+  p.scrollTop = scroll;
+}
+
+// ------------------------------------------------------------ health and profiles views
+const THRESHOLD_ROWS = [
+  ['stalled_s', 'stalled after', fmtDur], ['long_running_percentile', 'long-running above', (v) => 'P' + v + ' of the same kind'],
+  ['long_running_min_samples', 'long-running needs', (v) => v + ' samples'], ['retry_storm', 'retry storm at', (v) => v + ' retries'],
+  ['fanout_children', 'fan-out above', (v) => v + ' children'], ['fanout_depth', 'depth above', String],
+  ['gate_wait_s', 'gate waiting after', fmtDur]];
+function thresholdList() {
+  const { th, from } = healthConfig(S.profiles);
+  return kv(THRESHOLD_ROWS.map(([k, label, f]) => [label, f(th[k]) + (from[k] ? ' · ' + (FROM_TEXT[from[k]] || from[k]) : k === 'long_running_percentile' ? '' : ' · default')]));
+}
+function profilesNote() {
+  if (S.profiles) return null;
+  return el('div', 'none', S.profilesError ? 'Profiles and thresholds from the board server are not available ('
+    + S.profilesError + '); the defaults apply and long-running is not flagged.' : 'Loading profiles…');
+}
+const NUMBER_LABEL = { quiet_s: 'silent for', limit_s: 'limit', limit: 'limit', last_sign: 'last sign of life',
+  running_s: 'running for', p95_s: 'P95 of those', samples: 'compared with', compared_with: 'same', key: 'kind',
+  dispatches: 'dispatches', retries: 'retries', children: 'child tasks', depth: 'depth', open_s: 'open for', gate: 'gate' };
+function flagCard(f, withTask) {
+  const bad = f.kind === 'stalled' || f.kind === 'gate';
+  const c = el('div', 'card-p hf' + (bad ? ' bad' : ''));
+  const h = el('div', 'msg-h');
+  h.append(el('span', 'chip hfc' + (bad ? ' bad' : ''), '⚠ ' + f.label));
+  if (withTask) {
+    const name = f.target === COORD ? 'Coordinator' : taskTitle(S.tasks.get(f.target));
+    const b = el('button', 'linkbtn', trunc(name, 60));
+    b.addEventListener('click', () => select(f.target));
+    h.append(b);
+  }
+  c.append(h, el('div', 'reason', f.reason));
+  const nums = Object.entries(f.numbers || {}).filter(([, v]) => v != null)
+    .map(([k, v]) => [NUMBER_LABEL[k] || k.replace(/_/g, ' '), /_s$/.test(k) ? fmtDur(v) + ' (' + v + ' s)' : k === 'last_sign' ? fmtDT(v) : String(v)]);
+  if (f.dispatch) nums.push(['worker', f.dispatch]);
+  if (nums.length) c.append(kv(nums));
+  return c;
+}
+function renderHealthPanel(p, head) {
+  head.prepend(el('h2', null, 'Health'));
+  p.append(head);
+  const flags = S.layout ? S.layout.flags : [];
+  const sub = el('div', 'p-sub', flags.length + ' flag' + (flags.length === 1 ? '' : 's') + (S.mode === 'replay' ? ' at the replay position' : ' now'));
+  p.append(sub);
+  const tools = el('div', 'p-tools');
+  const go = el('button', null, 'Agent profiles ›');
+  go.addEventListener('click', () => select('__profiles'));
+  tools.append(go, document.createTextNode('The board only shows these; it never acts on them.'));
+  p.append(tools);
+  if (!flags.length) p.append(el('div', 'none', 'Nothing flagged.'));
+  for (const kind of HEALTH_ORDER) {
+    const fs = flags.filter((f) => f.kind === kind);
+    if (!fs.length) continue;
+    section(p, HEALTH_LABEL[kind] + ' (' + fs.length + ')');
+    fs.forEach((f) => p.append(flagCard(f, true)));
+  }
+  section(p, 'Thresholds');
+  const note = profilesNote();
+  if (note) p.append(note);
+  p.append(thresholdList());
+}
+const PROFILE_WINDOWS = [10, 20, 50, 100, 200];
+function renderProfilesPanel(p, head) {
+  head.prepend(el('h2', null, 'Agent profiles'));
+  p.append(head);
+  const pr = S.profiles;
+  const src = S.run && S.run.source_label ? ' of ' + S.run.source_label : '';
+  const w = pr && pr.window;
+  p.append(el('div', 'p-sub', w ? 'The last ' + w.runs + ' runs' + src + ' up to this one (' + w.included + ' found, '
+    + fmtDT(w.from).split(',')[0] + ' to ' + fmtDT(w.to).split(',')[0] + '), next to this run' : 'Run history' + src));
+  const tools = el('div', 'p-tools');
+  const pick = el('select');
+  pick.setAttribute('aria-label', 'How many runs to profile');
+  for (const n of PROFILE_WINDOWS) {
+    const o = el('option', null, 'last ' + n + ' runs'); o.value = String(n);
+    if (w && w.runs === n) o.selected = true;
+    pick.append(o);
+  }
+  if (w && !PROFILE_WINDOWS.includes(w.runs)) { const o = el('option', null, 'last ' + w.runs + ' runs'); o.value = String(w.runs); o.selected = true; pick.prepend(o); }
+  pick.addEventListener('change', () => { S.profileWindow = Number(pick.value); loadProfiles(); });
+  const back = el('button', null, '‹ Health');
+  back.addEventListener('click', () => select('__health'));
+  tools.append(pick, back);
+  p.append(tools);
+  const note = profilesNote();
+  if (note) { p.append(note); return; }
+
+  section(p, 'Per agent');
+  const t = el('table', 'prof');
+  const hr = el('tr');
+  for (const [h, n] of [['Agent'], ['Dispatches', 1], ['Failed', 1], ['Median', 1], ['P95', 1]]) { const th = el('th', n ? 'n' : null, h); hr.append(th); }
+  t.append(hr);
+  const rate = (r) => r.failure_rate == null ? '—' : Math.round(r.failure_rate * 100) + '%';
+  for (const a of asArray(pr.agents)) {
+    const tr = el('tr');
+    tr.append(el('td', null, a.agent), el('td', 'n', a.dispatches), el('td', 'n', rate(a) + (a.failed ? ' (' + a.failed + ')' : '')),
+      el('td', 'n', fmtDur(a.median_s)), el('td', 'n', fmtDur(a.p95_s)));
+    tr.title = a.samples + ' finished without failing, ' + a.finished + ' finished';
+    const cr = el('tr', 'cur');
+    const c = a.run;
+    cr.append(el('td', null, 'this run'), el('td', 'n', c ? c.dispatches : 0), el('td', 'n', c ? rate(c) + (c.failed ? ' (' + c.failed + ')' : '') : '—'),
+      el('td', 'n', c ? fmtDur(c.median_s) : '—'), el('td', 'n', c ? fmtDur(c.p95_s) : '—'));
+    t.append(tr, cr);
+  }
+  if (!asArray(pr.agents).length) p.append(el('div', 'none', 'No workers in these runs.')); else p.append(t);
+  p.append(el('div', 'none', 'Median and P95 of the run time of workers that finished without failing (dispatch to completion). Failed: share of finished workers.'));
+
+  section(p, 'Slowest kinds of task (P95)');
+  const slow = asArray(pr.slowest);
+  if (!slow.length) p.append(el('div', 'none', 'No finished workers yet.'));
+  else {
+    const st = el('table', 'prof');
+    const h2 = el('tr');
+    for (const [h, n] of [['Task title (numbers as #)'], ['Done', 1], ['Median', 1], ['P95', 1]]) h2.append(el('th', n ? 'n' : null, h));
+    st.append(h2);
+    for (const r of slow) {
+      const tr = el('tr');
+      const td = el('td', 'pat', r.pattern);
+      if (r.example && r.example.toLowerCase() !== r.pattern) td.append(el('small', null, 'e.g. ' + trunc(r.example, 60)));
+      tr.append(td, el('td', 'n', r.samples + (r.failed ? ' · ' + r.failed + ' failed' : '')), el('td', 'n', fmtDur(r.median_s)), el('td', 'n', fmtDur(r.p95_s)));
+      st.append(tr);
+    }
+    p.append(st);
+  }
+  section(p, 'Health thresholds');
+  p.append(thresholdList());
+}
+let profileTimer = null;
+async function loadProfiles() {
+  const run = S.run;
+  clearTimeout(profileTimer);
+  if (!run) return;
+  const q = '/api/profiles?run=' + encodeURIComponent(run.id) + (S.profileWindow ? '&window=' + S.profileWindow : '');
+  let got = null, err = null;
+  try {
+    const r = await net.fetch(q, { cache: 'no-store' });
+    if (r.ok) got = await r.json();
+    else err = r.status === 404 ? 'this board server does not offer them; it may be an older version' : 'HTTP ' + r.status;
+  } catch (e) { err = (e && e.message) || String(e); }
+  if (!S.run || S.run.id !== run.id) return;
+  if (got || !S.profiles) { S.profiles = got; S.profilesError = err; }
+  S.profilesFor = run.id;
+  schedule();  // new thresholds or baselines can change the health flags
+  // The numbers move slowly; the server caches them for 30 s. Refreshed while live.
+  profileTimer = setTimeout(() => { if (S.mode === 'live') loadProfiles(); }, 60000);
+}
+
+// ------------------------------------------------------------ legend, controls, start
+function buildLegend() {
+  const lg = $('#legend');
+  for (const st of TASK_STATUSES) {
+    const s = el('span'); const i = el('i', 'sq'); i.style.setProperty('--c', 'var(--s-' + st + ')');
+    s.append(i, document.createTextNode(st)); lg.append(s);
+  }
+  for (const [label, v] of [['dispatch', '--m-dispatch'], ['done', '--m-done'], ['ask / gate', '--m-amber'], ['heartbeat', '--m-hb'], ['other', '--m-neutral']]) {
+    const s = el('span'); const i = el('i'); i.style.setProperty('--c', 'var(' + v + ')');
+    s.append(i, document.createTextNode(label)); lg.append(s);
+  }
+}
+
+$('#fitBtn').addEventListener('click', () => fit(true));
+$('#doneBtn').addEventListener('click', () => {
+  S.showDone = !S.showDone;
+  writeShowDone(S.showDone);
+  render(true);
+});
+function renderShowDone(L) {
+  const b = $('#doneBtn');
+  b.classList.toggle('on', S.showDone);
+  b.setAttribute('aria-pressed', String(S.showDone));
+  const folded = L.plan.memberOf.size;
+  b.title = S.showDone ? 'Fold finished tasks into chips again' : 'Show finished tasks at full strength'
+    + (folded ? ' (' + folded + ' folded now)' : '');
+}
+$('#replayBtn').addEventListener('click', startReplay);
+$('#liveBtn').addEventListener('click', goLive);
+$('#playBtn').addEventListener('click', () => (R.playing ? pause() : play()));
+$('#scrub').addEventListener('input', (e) => { pause(); seek(Number(e.target.value)); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.selected) closePanel(); });
+window.addEventListener('resize', () => { clearTimeout(window.__fitT); window.__fitT = setTimeout(() => fit(false), 150); });
+
+buildLegend();
+function start() {
+  checkHealth();
+  focusRun(S.runId).then(() => { if (params.get('replay') === '1') startReplay(); });
+}
+net.ready.then((cfg) => {
+  if (cfg.run) S.runId = cfg.run;
+  if (net.canJump()) document.documentElement.classList.add('jumpable');
+  net.onSources(() => { renderRail(); if (apiDown) showNoServer(); });
+  renderRail(); start();
+  // Quiet times and the idle-to-stale switch move with the clock, not only with new events.
+  setInterval(() => { if (!document.hidden) renderRail(); }, 60000);
+});
+})();
+</script>
+</body>
+</html>

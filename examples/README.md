@@ -28,7 +28,7 @@ More in the [Orca plugin guide](../docs/guides/orca-panel.md#as-a-tab-orcaboard-
 
 ```sh
 python3 -m unittest tests.test_examples               # .orcaboard keys, thresholds, service files
-node --test orca-panel/test/examples.test.ts          # Board sources blocks and .orcaboard addresses
+node --test tests/plugin/examples.test.ts          # Board sources blocks and .orcaboard addresses
 python3 dev/make_examples.py                          # regenerate service/ after a printer change
 ```
 

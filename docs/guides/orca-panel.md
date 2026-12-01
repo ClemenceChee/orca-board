@@ -66,72 +66,89 @@ names starting with "Orca" for its own plugins). It adds:
 
 ## Install
 
-### From the Git URL
-
-In Orca: **Settings → Plugins → Add plugin → From a Git URL…**, then enter
-
-```text
-https://github.com/Contextum-AI/orca-board
-```
-
-Orca installs the newest version tag (`vX.Y.Z`), or the default branch when there is none, pinned to its exact
-commit. To install a branch or tag, add it after `#`, for example `https://github.com/Contextum-AI/orca-board#main`.
-
-From a terminal, the same:
-
-```sh
-orca plugin install Contextum-AI/orca-board@main
-```
+The plugin is the `orca-panel/` folder of the repository, not the whole repository (see
+[the plugin folder](#the-plugin-folder)). Orca installs a plugin from a subfolder only through a catalog, so install
+Podwatch from a catalog: Orca's plugin directory once it lists Podwatch, or this repository's own catalog until then.
 
 These commands use `orca`, Orca's CLI on macOS and Windows and inside Orca's own terminals. On Linux, where `orca`
 can be the GNOME screen reader, use `orca-ide` instead ([Orca's install docs](https://orca.dev/docs/install)).
 
+### From Orca's plugin directory
+
+In Orca: **Settings → Plugins**, search for **Podwatch** and install it. From a terminal:
+`orca plugin install contextum-ai.board-panel`. A community plugin is checked by machine; the first listing of a
+plugin that runs its own code waits for a maintainer's review.
+
+### From this repository's catalog
+
+The repository's root holds `orca-catalog.json`, a catalog with Podwatch's released versions, each pinned to its
+commit and file hash. Add it once, then install:
+
+In Orca: **Settings → Plugins → ⋯ → Catalog sources…**, add `https://github.com/Contextum-AI/orca-board.git` with ref
+`main`, then search for **Podwatch** in **Settings → Plugins**. From a terminal:
+
+```sh
+orca plugin catalog add Contextum-AI/orca-board            # prints approval_required and the --approve command
+orca plugin install contextum-ai.board-panel
+```
+
 Orca then asks you to approve the plugin (on the command line it prints `approval_required` and the command to
-re-run with `--approve <fingerprint>`). Git URL installs show as **Unverified** with the publisher `contextum-ai`,
-because the plugin is not listed in an Orca catalog.
+re-run with `--approve <fingerprint>`). It shows the publisher `contextum-ai` and this repository.
+
+**Add plugin → From a Git URL…** with `https://github.com/Contextum-AI/orca-board` no longer works from 0.4.5 on: a
+Git URL install reads `orca-plugin.json` at the repository's root, and from 0.4.5 it is in `orca-panel/`. Such an
+install takes the newest version tag, so it fails once `v0.4.5` is out; `#v0.4.4` still installs 0.4.4.
 
 ### Update
 
-Orca has no update button for a Git URL install; update from a terminal that talks to the desktop Orca:
+A catalog install updates itself (**Update plugins automatically**, on by default): Orca checks at startup and every
+6 hours, and installs a new release once it has been listed for 12 hours. To update now:
 
 ```sh
 orca plugin update contextum-ai.board-panel    # or: orca plugin update --all
 ```
 
-An install from a version tag (the default) moves to the newest version tag, so it changes only when a new
-`vX.Y.Z` is released; an install from a branch (`#main`) moves to that branch's newest commit; a commit pin stays.
-An update that asks for no new access keeps its approval; one that does stops with `approval_required` and keeps the
-running version. Without a terminal: remove the plugin in **Settings → Plugins** and add it again with **Add plugin →
-From a Git URL…**. Coming from 0.3, also see [updating from 0.3](#updating-from-03).
+An update that asks for no new access keeps its approval; one that does shows **Update needs review** and keeps the
+running version. Coming from 0.3, also see [updating from 0.3](#updating-from-03).
 
-The whole repository is the plugin folder: `orca-plugin.json` sits at its root, and its panels point at the board's
-own `orca_board/static/` files. A Git install copies the repository's committed files (about 145 files, 4 MB, most
-of it the screenshots and demo GIF in `docs/`); Orca's limit is 2,000 files and 50 MiB. Orca has no way to leave
-files out of a plugin folder.
+**Installed from the Git URL (0.4.4 or earlier)?** That install cannot update to 0.4.5. Add the catalog as above and
+run `orca plugin install contextum-ai.board-panel` (or install Podwatch in **Settings → Plugins**). It replaces the
+Git install under the same name, so your Board sources stay; approve it once more, because the plugin now comes from
+another folder of the repository.
 
 ### From a local folder
 
 From a clone of the repository:
 
 ```sh
-orca-ide plugin validate .
-orca-ide plugin dev load .
+orca-ide plugin validate orca-panel
+orca-ide plugin dev load orca-panel
 ```
 
 `dev load` fails with `approval_required` and prints what the plugin would be granted plus the exact command to
 re-run, with the fingerprint filled in:
 
 ```sh
-orca-ide plugin dev load . --approve <fingerprint>
+orca-ide plugin dev load orca-panel --approve <fingerprint>
 ```
 
 The fingerprint is bound to this plugin, its version, its files and its access; a change asks for a new one. The
 folder loads as `local.board-panel`. In Orca you can do the same with **Settings → Plugins → Development folders…**.
-Load a regular clone, not a Git worktree. A folder counts every file in it except `.git/`, `.orca/` and
-`node_modules/`, so untracked files such as Python's `__pycache__/` (left by running the tests) count too.
-`orca-ide plugin install <folder>` copies the folder instead of watching it.
+A folder counts every file in it except `.git/`, `.orca/` and `node_modules/`.
+`orca-ide plugin install ./orca-panel` copies the folder instead of watching it.
 
 `orca-ide` is Orca's command-line interface as it installs on Linux (`orca` on macOS and Windows).
+
+### The plugin folder
+
+`orca-panel/` holds the manifest (`orca-plugin.json`), the worker and compact panel (`src/`), the `.orcaboard`
+editor (`editor/`), the listing images (`assets/`) and, in `shared/`, the files the plugin shares with the board
+server: the board page and d3 (`shared/static/`), the SQL (`shared/sql/`) and the redaction patterns
+(`shared/redact.json`). Those are byte-for-byte copies of `orca_board/static/`, `orca_board/sql/` and
+`orca_board/redact.json`, which stay the files to edit: after changing one, run `python3 dev/sync_plugin.py` and
+commit both. `tests/test_plugin_folder.py` fails when a copy is stale, and keeps the folder under 1.5 MB and 80
+files (0.4.5: 62 files, 1.1 MB). Before 0.4.5 the whole repository was the plugin (160 files, 5.8 MB), which put
+it into the plugin directory's review for size.
 
 ## Board sources
 
@@ -454,9 +471,10 @@ In a browser (no plugin) the board page checks a quiet live stream the same way:
 ## Develop and check
 
 ```sh
-node --test 'orca-panel/test/**/*.test.ts'    # local reader vs tests/golden, relay allowlist and SSE relay, page adapter, compact tree
-orca-ide plugin validate .
-orca-ide plugin inspect .                      # access requested and content hash
+node --test 'tests/plugin/**/*.test.ts'    # local reader vs tests/golden, relay allowlist and SSE relay, page adapter, compact tree
+orca-ide plugin validate orca-panel
+orca-ide plugin inspect orca-panel             # access requested and content hash
+python3 dev/sync_plugin.py --check              # orca-panel/shared/ matches orca_board/
 python3 dev/mock_api.py --name Desktop &                 # board source 1, synthetic, on 127.0.0.1:8519
 python3 dev/mock_api.py --port 8520 --name Remote &     # board source 2, on 127.0.0.1:8520
 node dev/orca_frame_sim.mjs                             # the full-board views, stand-in window.orca, on :8522

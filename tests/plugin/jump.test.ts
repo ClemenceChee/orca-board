@@ -4,10 +4,10 @@
 // handles first for a run that is also on this desktop. Also the compact panel's request (src/lineage.ts).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { canJump, DESKTOP_ONLY, FINISHED, NOT_CONNECTED, pickTerminal, REMOTE_RUNTIME, focusAgent, JumpError, NEEDS_ACCESS, NOT_FOUND, readFocusInput, rowMatch, sameTerminal, samePath, worktreePath, type FocusInput, type JumpHost } from '../src/jump.ts'
-import { focusLog, handleFocus, localHandles, toSnapshot } from '../src/worker.ts'
-import { focusFor, workerLive } from '../src/lineage.ts'
-import type { BoardSource } from '../src/relay.ts'
+import { canJump, DESKTOP_ONLY, FINISHED, NOT_CONNECTED, pickTerminal, REMOTE_RUNTIME, focusAgent, JumpError, NEEDS_ACCESS, NOT_FOUND, readFocusInput, rowMatch, sameTerminal, samePath, worktreePath, type FocusInput, type JumpHost } from '../../orca-panel/src/jump.ts'
+import { focusLog, handleFocus, localHandles, toSnapshot } from '../../orca-panel/src/worker.ts'
+import { focusFor, workerLive } from '../../orca-panel/src/lineage.ts'
+import type { BoardSource } from '../../orca-panel/src/relay.ts'
 
 const H = 'term_00000000-0000-4000-8000-0000000000b1'
 const PATH = '/home/dev/orca/workspaces/widgets/catalogue-api'

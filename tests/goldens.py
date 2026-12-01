@@ -7,7 +7,7 @@ depend on the clock or the temp folder (see `normalise`), then written to tests/
 tests/golden/redact.json holds redaction inputs and outputs (REDACT_INPUTS).
 
 These files are the contract a second reader of the same database has to meet (the plugin's Node reader,
-orca-panel/src/local/, checked by orca-panel/test/local.test.ts): same request, same JSON. tests/test_golden.py checks that the Python server
+orca-panel/src/local/, checked by tests/plugin/local.test.ts): same request, same JSON. tests/test_golden.py checks that the Python server
 still gives exactly these answers. After a deliberate change to an answer, regenerate them with
 
     python3 dev/make_goldens.py
