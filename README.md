@@ -26,6 +26,9 @@ report back, what failed and where a human decision is waiting. It runs inside t
 - **Agent profiles.** Failure rates and run times per agent over recent runs.
 - **The task tree.** Tasks nest under the coordinator, with dependency edges, workers and sub-workers, retry counts,
   message particles coloured by type and amber diamonds for open decision gates.
+- **Runs started by runs.** When a worker starts a run of its own (an orchestrator inside a worker, or a bot that
+  orchestrates), the new run hangs under that worker's task as a card, and the new run shows where it came from.
+  Click either to move between them.
 - **Replay.** Play any run back from its start at 1× to 1800×, or drag the scrubber.
 - **Live updates.** New tasks, messages and results appear within about a second. Dark mode, keyboard navigation and
   reduced motion are built in.

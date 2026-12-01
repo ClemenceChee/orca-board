@@ -61,7 +61,11 @@ class GeneratorTests(unittest.TestCase):
         snap = run.snapshot()
         check_shape(self, snap)
         self.assertEqual(snap["run"]["id"], run.r1, "the live run is the active one")
-        self.assertEqual(len(snap["runs"]), 2)
+        self.assertEqual(len(snap["runs"]), 3)
+        # The theme pass was started from inside the T3 frontend worker of the live run.
+        sub = next(r for r in snap["runs"] if r["id"] == run.r3)
+        self.assertEqual(sub["started_by"], {"run_id": run.r1, "dispatch_id": "ctx_f3e4d2", "task_id": "task_f3e404"})
+        self.assertEqual([r["started_by"] for r in snap["runs"] if r["id"] != run.r3], [None, None])
         self.assertTrue(snap["run"]["objective"].startswith("Demo: "))
         check_shape(self, run.snapshot(run.r2))
         self.assertEqual(run.snapshot(n_messages=3)["messages"], snap["messages"][-3:])

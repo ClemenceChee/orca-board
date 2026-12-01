@@ -11,7 +11,7 @@ export const PLUGIN_ROOT = new URL('../../', import.meta.url)
 /** The query names, the same list as orca_board/board_sql.py SQL_NAMES (a test checks both and the folder). */
 export const SQL_NAMES = [
   'now', 'norm_ts', 'table_columns', 'run_summary', 'tasks', 'dispatches', 'gates', 'messages', 'cursor',
-  'resolver_terminals', 'resolver_assignees', 'resolver_coordinators',
+  'resolver_terminals', 'resolver_assignees', 'resolver_coordinators', 'run_starters', 'run_starters_sessions',
   'stats_task_status', 'stats_task_durations', 'stats_workers', 'stats_message_types', 'stats_gates',
   'stats_time', 'seconds_between', 'run_exists',
   'profile_window', 'profile_window_runs', 'profile_dispatch_rows', 'profile_group_stats', 'profile_fanout',

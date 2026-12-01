@@ -64,7 +64,10 @@ export function toSnapshot(base: string, data: Json): BoardSnapshot {
     objective: clip(r.objective || r.id, 200),
     activeWorkers: Number(r.active_workers) || 0,
     pendingGates: Number(r.pending_gates) || 0,
-    lastActivity: r.last_activity ?? null
+    lastActivity: r.last_activity ?? null,
+    startedBy: r.started_by && r.started_by.run_id != null
+      ? { run: String(r.started_by.run_id), dispatch: String(r.started_by.dispatch_id), task: r.started_by.task_id ?? null }
+      : null
   })
   const messages: BoardMessage[] = (data.messages ?? []).slice(-MESSAGES).map((m: Json) => ({
     seq: Number(m.sequence),

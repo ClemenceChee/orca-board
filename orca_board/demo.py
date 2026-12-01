@@ -54,6 +54,11 @@ def run_ids(name, shared):
     return r1, r2, {r1: FIXED_COORD[FIXED_R1], r2: FIXED_COORD[FIXED_R2]}
 
 
+def sub_run_id(name):
+    """The id of the demo's run started from inside a worker of the live run (one per demo name)."""
+    return "run_" + hashlib.sha256(("%s/sub" % name).encode("utf-8")).hexdigest()[:12]
+
+
 def ts(offset_s=0.0):
     """SQLite-style UTC text timestamp, offset in seconds from now."""
     d = datetime.now(timezone.utc) + timedelta(seconds=offset_s)
@@ -124,6 +129,7 @@ class DemoRun:
         self.cycle = cycle  # 0: never start over
         self.marker = marker  # /api/health says `demo: true`, and the page shows its "demo data" badge
         self.r1, self.r2, self.coord_term = run_ids(self.name, shared)
+        self.r3 = sub_run_id(self.name)
         self.lock = threading.Condition()
         self.seq = 0  # message sequence; it keeps rising across restarts, like Orca's
         self.generation = 0
@@ -157,10 +163,21 @@ class DemoRun:
         stamps += [norm(t["created_at"]) for t in self.tasks.values() if t["run_id"] == rid]
         stamps += [norm(d["created_at"]) for d in self.dispatches.values() if d["run_id"] == rid]
         out = dict(r)
+        out["started_by"] = self.started_by(r)
         # The demo's coordinators never close: coordinator_open stays True, so the demo is deterministic.
         out.update(task_counts=counts, active_workers=active, pending_gates=pending,
                    last_activity=max(stamps) if stamps else None, coordinator_open=True)
         return out
+
+    def started_by(self, r):
+        """board_sql.started_by over the demo's dispatches: the worker whose terminal started run `r`."""
+        for handle in list(r.get("coordinator_handles") or []) + [r.get("coordinator_handle")]:
+            found = [d for d in self.dispatches.values()
+                     if handle and d["run_id"] != r["id"] and handle in (d["terminal_handle"], d["assignee_handle"])]
+            if found:
+                d = max(found, key=lambda x: (x["created_at"], x["id"]))
+                return {"run_id": d["run_id"], "dispatch_id": d["id"], "task_id": d["task_id"]}
+        return None
 
     def add_task(self, tid, rid, title, status, parent=None, deps=(), spec="", result=None,
                  created=0.0, completed=None):
@@ -202,11 +219,14 @@ class DemoRun:
             self.gates[gid]["_sticky"] = True  # the simulation never resolves it
         return self.gates[gid]
 
-    def ref(self, handle):
+    def ref(self, handle, rid=None):
         if handle.startswith("run:"):
             return {"kind": "coordinator", "id": handle[4:]}
         if handle.startswith("dispatch:"):
             return {"kind": "dispatch", "id": handle[9:]}
+        run = self.runs.get(rid) if rid else None
+        if run and handle in [run.get("coordinator_handle")] + list(run.get("coordinator_handles") or []):
+            return {"kind": "coordinator", "id": rid}  # board_sql.Resolver: in its own run, a coordinator
         for d in self.dispatches.values():
             if handle in (d["terminal_handle"], d["assignee_handle"]):
                 return {"kind": "dispatch", "id": d["id"]}
@@ -218,7 +238,7 @@ class DemoRun:
     def add_message(self, rid, mtype, frm, to, subject, body="", task_id=None, dispatch_id=None,
                     created=0.0, priority="normal"):
         self.seq += 1
-        fr, tr = self.ref(frm), self.ref(to)
+        fr, tr = self.ref(frm, rid), self.ref(to, rid)
         if dispatch_id is None:
             for r in (fr, tr):
                 if r["kind"] == "dispatch":
@@ -418,6 +438,27 @@ class DemoRun:
                     created=-840, task_id="task_l1n107", priority="high")
         for i, d in enumerate(w for w in self.workers if w not in ("ctx_b2c2d1", "ctx_f3e4d2", "ctx_5q1md1")):
             add_message(R1, "heartbeat", "dispatch:" + d, c, "alive", created=-25 + i * 3)
+
+        # A run started from inside a worker: the T3 frontend worker (ctx_f3e4d2) coordinates a theme pass
+        # from its own terminal, so the board draws it under T3 and links back from its coordinator.
+        R3, coord3 = self.r3, term_for("ctx_f3e4d2")
+        self.runs[R3] = {"id": R3, "objective": name + ": theme pass for the board cards",
+                         "coordinator_handle": coord3, "coordinator_handles": [coord3],
+                         "created_at": ts(-600), "updated_at": ts(-200)}
+        add_task("task_th3m01", R3, "Pick a palette for status colours", "completed", created=-590, completed=-420,
+                 result="Palette in docs/theme.md: 8 status colours, AA contrast in both themes.")
+        add_task("task_th3m02", R3, "Apply the palette to cards and chips", "dispatched", deps=["task_th3m01"],
+                 created=-410)
+        add_dispatch("ctx_th3md1", R3, "task_th3m01", "done", "claude", "haiku-5.5", "orca-board/theme-palette",
+                     created=-585, completed=-420, presence="gone")
+        add_dispatch("ctx_th3md2", R3, "task_th3m02", "ready", "codex", "gpt-5-codex", "orca-board/theme-cards",
+                     created=-405, presence="working")
+        c3 = coord3
+        add_message(R3, "dispatch", c3, "dispatch:ctx_th3md1", "Pick a palette", created=-585)
+        add_message(R3, "worker_done", "dispatch:ctx_th3md1", c3, "Palette ready", "8 colours, AA contrast.",
+                    created=-420)
+        add_message(R3, "dispatch", c3, "dispatch:ctx_th3md2", "Apply the palette", created=-405)
+        add_message(R3, "heartbeat", "dispatch:ctx_th3md2", c3, "alive", created=-200)
 
     # ------------------------------------------------------------ simulation
 

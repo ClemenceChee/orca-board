@@ -142,7 +142,7 @@ class ProfilesSqlTests(unittest.TestCase):
         self.assertEqual({a["agent"]: a["dispatches"] for a in one["agents"]}, {"claude": 3, "codex": 1, "unknown": 1})
         self.assertEqual(one["history"]["earlier_runs"], 0)
         empty = profiles(self.conn, F.RUN_EMPTY, 20)
-        self.assertEqual(empty["window"]["included"], 3)
+        self.assertEqual(empty["window"]["included"], 4)  # RUN_DONE, RUN_ACTIVE, RUN_CHILD and itself
 
     def test_unknown_run(self):
         self.assertIsNone(board_sql.profiles(self.conn, "run_nope", 20))

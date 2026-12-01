@@ -39,12 +39,26 @@ no-store`. The checks run in this order:
 `messages.from_handle` and `messages.to_handle` take these forms:
 - `run:<run_id>`: the coordinator of that run.
 - `dispatch:<dispatch_id>`: one worker (`dispatch_contexts.id` = `worker_dispatches.dispatch_id`, `ctx_…`).
-- `term_<uuid>`: a terminal. The server resolves it in this order: `worker_dispatches.agent_terminal_handle`, then
-  `dispatch_contexts.assignee_handle` → that dispatch; `run_coordinator_handles.terminal_handle` or `runs.coordinator_handle` → the coordinator.
+- `term_<uuid>`: a terminal. The server resolves it in this order: a coordinator handle of the message's own run
+  (`run_coordinator_handles.terminal_handle` or `runs.coordinator_handle`) → that run's coordinator;
+  `worker_dispatches.agent_terminal_handle`, then `dispatch_contexts.assignee_handle` → that dispatch; a coordinator
+  handle of any other run → that coordinator. The first rule matters for a run started from inside a worker: its
+  coordinator is that worker's terminal, which is the coordinator in its own run and the worker everywhere else.
 - Anything else is `unknown`.
 
 The server adds a resolved `from` and `to` object to every message: `{"kind": "coordinator"|"dispatch"|"unknown", "id": "<run_id or dispatch_id or raw handle>"}`.
 When `message_dispatch_provenance` has a row for the message, its `dispatch_id` and `task_id` are added too.
+
+## Runs started from a worker
+
+A worker can start a run of its own, from its terminal (or, for a structured-session worker, its session). Orca
+then records that terminal (`term_…`) or `orca_session_id:<id>` as the new run's coordinator handle. `started_by`
+names that worker: the first of the run's coordinator handles (in `first_bound_at` order, then
+`runs.coordinator_handle`) that is a worker's in another run, matched against `worker_dispatches.agent_terminal_handle`,
+`dispatch_contexts.assignee_handle` and, when the column exists (newer Orca), `'orca_session_id:' ||
+dispatch_contexts.assignee_orca_session_id`; the newest such dispatch wins. A run started by hand has `null`.
+Both readers run the same SQL (`run_starters.sql`, `run_starters_sessions.sql`). The link is within one database:
+terminal and session ids are only unique inside one Orca, so a run on one Orca is never linked to a worker on another.
 
 ## Objects
 
@@ -52,6 +66,7 @@ When `message_dispatch_provenance` has a row for the message, its `dispatch_id` 
 Run      { "id", "objective", "coordinator_handle", "coordinator_handles": [str], "created_at", "updated_at",
            "task_counts": { "<status>": int }, "active_workers": int,   // worker_dispatches.state in (starting, ready, stopping)
            "pending_gates": int, "last_activity": str|null,              // max created_at over the run's messages/tasks/dispatches
+           "started_by": { "run_id", "dispatch_id", "task_id": str|null } | null,  // see "Runs started from a worker"
            "coordinator_open": bool|null }  // a term_* coordinator handle is in Orca's live terminal list; null: unknown
 Task     { "id", "run_id", "parent_id": str|null, "title": str|null, "display_name": str|null, "status",
            "deps": [task_id], "spec", "result": str|null, "created_at", "completed_at": str|null }

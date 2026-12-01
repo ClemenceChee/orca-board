@@ -1,6 +1,6 @@
 // Pure helpers for the panel: no JSX and no Orca imports, so plain Node can test them
 // (node --test src/lineage.test.ts) as well as `orca plugin test`.
-import type { BoardDispatch, BoardSnapshot, BoardSourceView, BoardTask, FocusRequest } from './protocol'
+import type { BoardDispatch, BoardRun, BoardSnapshot, BoardSourceView, BoardTask, FocusRequest } from './protocol'
 
 type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -38,7 +38,16 @@ export interface TreeItem {
   children?: TreeItem[]
 }
 
-function workerItem(d: BoardDispatch, children: Map<string, BoardDispatch[]>): TreeItem {
+/** Runs started from inside a worker, by that worker's dispatch id. */
+type Started = Map<string, BoardRun[]>
+const NONE: Started = new Map()
+
+/** A run started from inside a worker: a leaf under that worker (the board draws it as a card there). */
+function startedItem(r: BoardRun): TreeItem {
+  return { key: `subrun:${r.id}`, label: `run: ${r.objective}`, description: `started here · ${r.activeWorkers} active`, icon: 'bot' }
+}
+
+function workerItem(d: BoardDispatch, children: Map<string, BoardDispatch[]>, started: Started = NONE): TreeItem {
   const subs = children.get(d.id) ?? []
   // Orca leaves worker_presence at 'working' after a dispatch settles: show presence only while the worker runs.
   const live = workerLive(d) && d.presence ? ` · ${d.presence}` : ''
@@ -48,13 +57,16 @@ function workerItem(d: BoardDispatch, children: Map<string, BoardDispatch[]>): T
     description: `${d.status}${live}${d.lastError ? ` · ${d.lastError}` : ''}`,
     icon: d.status === 'failed' ? 'error' : 'agent'
   }
-  if (subs.length) item.children = foldDone(`dispatch:${d.id}`, subs.map((s) => [s, workerItem(s, children), workerDone(s, children)]))
+  const kids = foldDone(`dispatch:${d.id}`, subs.map((s) => [s, workerItem(s, children, started), workerDone(s, children, started)]))
+  const runs = (started.get(d.id) ?? []).map(startedItem)
+  if (kids.length || runs.length) item.children = [...runs, ...kids]
   return item
 }
 
-/** A dispatch that finished cleanly and runs nothing below it: folded into its parent's "N done" item. */
-function workerDone(d: BoardDispatch, children: Map<string, BoardDispatch[]>): boolean {
-  return !workerLive(d) && (d.status === 'completed' || d.state === 'succeeded') && (children.get(d.id) ?? []).every((s) => workerDone(s, children))
+/** A dispatch that finished cleanly, runs nothing below it and started no run: folded into its parent's "N done" item. */
+function workerDone(d: BoardDispatch, children: Map<string, BoardDispatch[]>, started: Started = NONE): boolean {
+  return !workerLive(d) && (d.status === 'completed' || d.state === 'succeeded') && !started.has(d.id) &&
+    (children.get(d.id) ?? []).every((s) => workerDone(s, children, started))
 }
 
 const DONE_PREFIX = 'done:'
@@ -89,6 +101,10 @@ export function lineage(snap: Extract<BoardSnapshot, { ok: true }>): TreeItem[] 
       byCreator.set(d.creatorDispatchId, [...(byCreator.get(d.creatorDispatchId) ?? []), d])
     } else byTask.set(d.taskId, [...(byTask.get(d.taskId) ?? []), d])
   }
+  const started: Started = new Map()
+  for (const r of snap.runs) {
+    if (r.startedBy && r.startedBy.run === snap.run.id) started.set(r.startedBy.dispatch, [...(started.get(r.startedBy.dispatch) ?? []), r])
+  }
   const gatesByTask = new Map<string, typeof snap.gates>()
   const runGates: typeof snap.gates = []
   for (const g of snap.gates) {
@@ -103,12 +119,12 @@ export function lineage(snap: Extract<BoardSnapshot, { ok: true }>): TreeItem[] 
   })
   const taskDone = (t: BoardTask): boolean =>
     t.status === 'completed' &&
-    (byTask.get(t.id) ?? []).every((d) => workerDone(d, byCreator)) &&
+    (byTask.get(t.id) ?? []).every((d) => workerDone(d, byCreator, started)) &&
     (gatesByTask.get(t.id) ?? []).every((g) => g.status !== 'pending') &&
     (subtasks.get(t.id) ?? []).every(taskDone)
   const taskItem = (t: BoardTask): TreeItem => {
     const kids = foldDone<unknown>(`task:${t.id}`, [
-      ...(byTask.get(t.id) ?? []).map((d): [unknown, TreeItem, boolean] => [d, workerItem(d, byCreator), workerDone(d, byCreator)]),
+      ...(byTask.get(t.id) ?? []).map((d): [unknown, TreeItem, boolean] => [d, workerItem(d, byCreator, started), workerDone(d, byCreator, started)]),
       ...(gatesByTask.get(t.id) ?? []).map((g): [unknown, TreeItem, boolean] => [g, gateItem(g), false]),
       ...(subtasks.get(t.id) ?? []).map((c): [unknown, TreeItem, boolean] => [c, taskItem(c), taskDone(c)])
     ])
@@ -122,13 +138,18 @@ export function lineage(snap: Extract<BoardSnapshot, { ok: true }>): TreeItem[] 
     return item
   }
   const r = snap.run
+  // A run started from inside a worker of another run: that run first, as the board draws it left of the coordinator.
+  const from: TreeItem[] = r.startedBy
+    ? [{ key: `from:${r.startedBy.run}`, label: `started from: ${snap.runs.find((x) => x.id === r.startedBy!.run)?.objective ?? r.startedBy.run}`,
+        description: `worker ${r.startedBy.dispatch}`, icon: 'bot' }]
+    : []
   return [
     {
       key: `run:${r.id}`,
       label: r.objective,
       description: `coordinator · ${r.id}`,
       icon: 'bot',
-      children: [...runGates.map(gateItem), ...foldDone<BoardTask>(`run:${r.id}`, roots.map((t) => [t, taskItem(t), taskDone(t)]))]
+      children: [...from, ...runGates.map(gateItem), ...foldDone<BoardTask>(`run:${r.id}`, roots.map((t) => [t, taskItem(t), taskDone(t)]))]
     }
   ]
 }
@@ -204,6 +225,8 @@ export function focusFor(sources: BoardSourceView[], key: string): FocusRequest 
   }
   let d: BoardDispatch | undefined
   if (kind === 'dispatch') d = snap.dispatches.find((x) => x.id === id)
+  // A started run's coordinator is the worker's own terminal: show that worker.
+  else if (kind === 'subrun') d = snap.dispatches.find((x) => x.id === snap.runs.find((r) => r.id === id)?.startedBy?.dispatch)
   else if (kind === 'task') {
     const mine = snap.dispatches.filter((x) => x.taskId === id)
     d = mine.find(workerLive) ?? mine[mine.length - 1]

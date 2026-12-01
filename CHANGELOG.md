@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+Runs started from inside a worker are drawn under that worker, and link back to the run they came from.
+
+- board: lineage across runs. A worker can start a run of its own (an orchestrator or a bot in its terminal, or a
+  structured session); Orca records that terminal or session as the new run's coordinator. Run summaries from both
+  readers now carry `started_by` (`{run_id, dispatch_id, task_id}` or null), from the new `run_starters.sql` and,
+  on Orca versions with structured sessions, `run_starters_sessions.sql`. The board draws a started run as a dashed
+  card under the starting worker's task and the parent run as a dashed card left of a started run's coordinator,
+  both clickable; the coordinator's side panel gets a Lineage section, a task's panel lists the runs its workers
+  started, and the run rail marks started runs with ↳ and their parent with "+N sub-runs". The compact panel puts a
+  started run under its worker (a finished worker that started a run no longer folds away) and starts a started
+  run's tree with "started from: …". Links stay within one source: terminal ids are unique only inside one Orca.
+- board: a message from a terminal that coordinates the message's own run now resolves to that run's coordinator
+  first. A started run's coordinator is the other run's worker terminal, so its messages showed as that worker's.
+- demo: the mock has a third run, a theme pass started from inside the T3 frontend worker. The test fixture has a
+  fourth, `run_c1c1c1c1c1c1`, started by worker D3.
+
 ## [0.4.5] - 2026-12-01
 
 Show in Orca: jump from the board to an agent's terminal. Updating asks once for the new workspace access. The compact panel stops showing finished workers as working. The run rail folds runs that are over into an Ended group. The plugin is now the `orca-panel/` folder (62 files, 1.0 MB, was the whole repository: 160 files, 5.8 MB), so it installs from a catalog, no longer from the Git URL.
