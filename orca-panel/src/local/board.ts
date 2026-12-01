@@ -97,8 +97,8 @@ export const now = (c: Conn): string => first(one(c, c.sql.now))
 
 // ------------------------------------------------------------------------------------------- runs
 
-/** Worker handle -> [dispatch id, run id, task id][] oldest first (board_sql.starters). */
-export type Starters = Map<string, [string, string, string | null][]>
+/** Worker handle -> [dispatch id, run id, task id, at][] oldest first (board_sql.starters). */
+export type Starters = Map<string, [string, string, string | null, string | null][]>
 
 /** Optional column (board_sql.SESSION_COLUMN): Orca versions without structured sessions lack it. */
 const SESSION_COLUMN = ['dispatch_contexts', 'assignee_orca_session_id'] as const
@@ -111,18 +111,19 @@ export function starters(c: Conn): Starters {
   for (const name of names) {
     for (const r of all(c, c.sql[name])) {
       const list = out.get(r.handle) ?? []
-      list.push([r.dispatch_id, r.run_id, r.task_id])
+      list.push([r.dispatch_id, r.run_id, r.task_id, r.at])
       out.set(r.handle, list)
     }
   }
   return out
 }
 
-/** The worker in another run that started this run (board_sql.started_by), or null. */
+/** The worker in another run that started this run, created no later than it (board_sql.started_by), or null. */
 export function startedBy(r: Row, found: Starters): Json | null {
   const handles = parseJson(r.coordinator_handles)
+  const key: string | null = r.created_key ?? null
   for (const handle of [...(truthy(handles) ? handles : []), r.coordinator_handle]) {
-    const rows = handle ? (found.get(handle) ?? []).filter((s) => s[1] !== r.id) : []
+    const rows = handle ? (found.get(handle) ?? []).filter((s) => s[1] !== r.id && (s[3] === null || key === null || s[3] <= key)) : []
     if (rows.length) {
       const [dispatchId, runId, taskId] = rows[rows.length - 1]
       return { run_id: runId, dispatch_id: dispatchId, task_id: taskId }
@@ -151,15 +152,15 @@ function shapeRun(r: Row, found: Starters | null = null): Json {
   }
 }
 
-export function runs(c: Conn): Json[] {
+export function runs(c: Conn, found: Starters | null = null): Json[] {
   const rows = all(c, c.sql.run_summary + ORDER_RUNS)
-  const found = starters(c)
-  return rows.map((r) => shapeRun(r, found))
+  const have = found ?? starters(c)
+  return rows.map((r) => shapeRun(r, have))
 }
 
-export function run(c: Conn, runId: string): Json | null {
+export function run(c: Conn, runId: string, found: Starters | null = null): Json | null {
   const r = one(c, c.sql.run_summary + ' WHERE r.id = ?', [runId])
-  return r ? shapeRun(r, starters(c)) : null
+  return r ? shapeRun(r, found ?? starters(c)) : null
 }
 
 /** The run with the newest last_activity (then newest created_at); the first such run in runs() order. */
@@ -301,17 +302,21 @@ export const gatesSince = (c: Conn, runId: string | null, since: string): Change
 /** Maps message handles to {kind, id} (docs/reference/api.md, Handles), as board_sql.Resolver does. */
 export class Resolver {
   private termDispatch = new Map<string, string>()
+  private termRun = new Map<string, string | null>()
   private assigneeDispatch = new Map<string, string>()
+  private assigneeRun = new Map<string, string | null>()
   private termRuns = new Map<string, Set<string>>()
 
   constructor(c: Conn) {
     for (const r of all(c, c.sql.resolver_terminals)) {
-      const [id, handle] = Object.values(r)
+      const [id, handle, runId] = Object.values(r)
       this.termDispatch.set(handle, id)
+      this.termRun.set(handle, runId ?? null)
     }
     for (const r of all(c, c.sql.resolver_assignees)) {
-      const [id, handle] = Object.values(r)
+      const [id, handle, runId] = Object.values(r)
       this.assigneeDispatch.set(handle, id)
+      this.assigneeRun.set(handle, runId ?? null)
     }
     for (const r of all(c, c.sql.resolver_coordinators)) {
       const [runId, handle] = Object.values(r)
@@ -326,8 +331,10 @@ export class Resolver {
     if (handle && handle.startsWith('term_')) {
       const own = this.termRuns.get(handle)
       // A run started from inside a worker has that worker's terminal as its coordinator: within its own run,
-      // the terminal is the coordinator, not the other run's worker (board_sql.Resolver).
-      if (own && runId !== null && own.has(runId)) return { kind: 'coordinator', id: runId }
+      // the terminal is the coordinator, not the other run's worker; a worker of this very run stays the worker
+      // (board_sql.Resolver).
+      const mine = this.termDispatch.has(handle) ? this.termRun.get(handle) : this.assigneeRun.get(handle)
+      if (own && runId !== null && own.has(runId) && mine !== runId) return { kind: 'coordinator', id: runId }
       if (this.termDispatch.has(handle)) return { kind: 'dispatch', id: this.termDispatch.get(handle)! }
       if (this.assigneeDispatch.has(handle)) return { kind: 'dispatch', id: this.assigneeDispatch.get(handle)! }
       const owners = this.termRuns.get(handle)

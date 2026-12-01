@@ -294,11 +294,12 @@ export class LocalReader {
       }
       const resolver = new B.Resolver(c)
       const cur = B.cursor(c)
+      const found = B.starters(c)
       return {
         generated_at: B.now(c),
         cursor: apiCursor(cur),
-        runs: B.runs(c),
-        run: runId ? B.run(c, runId) : null,
+        runs: B.runs(c, found),
+        run: runId ? B.run(c, runId, found) : null,
         tasks: runId ? B.tasks(c, runId) : [],
         dispatches: runId ? B.dispatches(c, runId) : [],
         gates: runId ? B.gates(c, runId) : [],

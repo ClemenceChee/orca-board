@@ -69,6 +69,13 @@ class StartedByTests(unittest.TestCase):
         self.write(("INSERT INTO run_coordinator_handles VALUES (?, ?, '2025-06-01 09:59:00')", (F.RUN_ACTIVE, F.TERM_W1)))
         self.assertIsNone(self.started()[F.RUN_ACTIVE])
 
+    def test_a_terminal_reused_after_the_run_did_not_start_it(self):
+        # TERM_W3 works again two days later, for another run: D3 still started RUN_CHILD.
+        self.write(("INSERT INTO dispatch_contexts (id, run_id, task_id, status, assignee_handle, created_at)"
+                    " VALUES ('ctx_later0000001', ?, NULL, 'dispatched', ?, '2025-06-03 09:00:00')",
+                    (F.RUN_EMPTY, F.TERM_W3)))
+        self.assertEqual(self.started()[F.RUN_CHILD], {"run_id": F.RUN_ACTIVE, "dispatch_id": F.D3, "task_id": F.T_UI})
+
     def test_one_run_asked_alone_gives_the_same_answer(self):
         conn = board_sql.connect(self.path)
         try:
@@ -90,6 +97,12 @@ class ResolverTests(unittest.TestCase):
             self.assertEqual(res.resolve(F.TERM_W3, F.RUN_CHILD), {"kind": "coordinator", "id": F.RUN_CHILD})
             self.assertEqual(res.resolve(F.TERM_W3, F.RUN_ACTIVE), {"kind": "dispatch", "id": F.D3})
             self.assertEqual(res.resolve(F.TERM_W3), {"kind": "dispatch", "id": F.D3})
+            conn.close()
+            # A worker whose terminal is also bound as a coordinator of its own run stays the worker.
+            with contextlib.closing(sqlite3.connect(path)) as w, w:
+                w.execute("INSERT INTO run_coordinator_handles VALUES (?, ?, '2025-06-01 09:59:00')", (F.RUN_ACTIVE, F.TERM_W1))
+            conn = board_sql.connect(path)
+            self.assertEqual(board_sql.Resolver(conn).resolve(F.TERM_W1, F.RUN_ACTIVE), {"kind": "dispatch", "id": F.D1})
             conn.close()
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

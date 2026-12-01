@@ -1427,7 +1427,11 @@ function toggleRailGroup(state) {
 }
 // The rail's clock: the server's time, not the replay scrubber, since run summaries are always live.
 const railNow = () => Date.now() - S.skew;
+// Runs started from inside each run's workers, counted once per rail render (railRun reads it).
+let railKids = new Map();
 function renderRail() {
+  railKids = new Map();
+  for (const c of S.runs.values()) if (c.started_by) railKids.set(c.started_by.run_id, (railKids.get(c.started_by.run_id) || 0) + 1);
   const ul = $('#runs');
   const curId = S.run ? S.run.id : null;
   const now = railNow();
@@ -1580,7 +1584,7 @@ function railRun(r, curId, st) {
     c.title = k;
     meta.append(c);
   }
-  const kids = [...S.runs.values()].filter((c) => c.started_by && c.started_by.run_id === r.id).length;
+  const kids = railKids.get(r.id) || 0;
   if (kids) {
     const k = el('span', 'run-kids', '+' + kids + (kids === 1 ? ' sub-run' : ' sub-runs'));
     k.title = kids + (kids === 1 ? ' run was' : ' runs were') + ' started from inside its workers';
