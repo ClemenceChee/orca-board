@@ -9,7 +9,8 @@ The same board, two ways in. Pick the one that fits how you run Orca:
 
 Both show the same page, `orca_board/static/index.html`, with every feature: the task tree, dependency edges,
 message particles, gate diamonds, the stats strip, the run rail, the side panel, the ticker and the replay
-scrubber, live. Inside Orca the plugin's frames load that very file from the plugin folder; only the way it reaches
+scrubber, live. Inside Orca the plugin's frames load a byte copy of that file from the plugin folder
+(`orca-panel/shared/static/index.html`, written by `dev/sync_plugin.py`); only the way it reaches
 the data differs: the plugin reads this desktop's Orca itself, and any other Orca through its board server.
 
 > [!NOTE]
@@ -397,8 +398,8 @@ this, so prefer it for the remote source.
   `orca.plugin.request('board.get', …)`; the worker pushes the live event stream back to the frame. In a browser,
   where `window.orca` does not exist, the page uses `fetch` and `EventSource` exactly as before.
 - **The built-in local source** (`orca-panel/src/local/`) answers the same endpoints inside the worker, with the same
-  JSON as the server: it runs the server's own SQL files (`orca_board/sql/*.sql`) and redaction patterns
-  (`orca_board/redact.json`) from the plugin folder, and CI holds both readers to the same golden answers
+  JSON as the server: it runs copies of the server's own SQL files (`orca_board/sql/*.sql`) and redaction patterns
+  (`orca_board/redact.json`), kept in the plugin folder's `shared/`, and CI holds both readers to the same golden answers
   (`tests/golden/`). It opens `<ORCA_USER_DATA_PATH>/orchestration.db` with `node:sqlite` read-only plus
   `PRAGMA query_only`, reads each answer and each poll of the live stream in one read transaction, polls for
   changes once a second and pings every 15 s like the server, and redacts every string (always on; there is no
