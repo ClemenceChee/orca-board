@@ -1,11 +1,11 @@
-// Mounts the board page into the .orcaboard editor frame. The board is never copied: this reads
-// orca_board/static/index.html from the plugin folder (frames may fetch their own plugin's files),
-// moves its head and body into this document, and runs its scripts in order. Relative script
-// sources resolve against the board page's own address, so vendor/d3.min.js is the same file the
-// server serves at /vendor/d3.min.js.
+// Mounts the board page into the .orcaboard editor frame. This reads shared/static/index.html from the
+// plugin folder (frames may fetch their own plugin's files): the board page, copied byte for byte from
+// orca_board/static/ by dev/sync_plugin.py. It moves the page's head and body into this document and
+// runs its scripts in order. Relative script sources resolve against the board page's own address, so
+// vendor/d3.min.js is shared/static/vendor/d3.min.js, the same bytes the server serves at /vendor/d3.min.js.
 'use strict'
 
-const BOARD_PAGE = '../../orca_board/static/index.html'
+const BOARD_PAGE = '../shared/static/index.html'
 
 function runScript(doc, from, pageUrl) {
   return new Promise((resolve, reject) => {

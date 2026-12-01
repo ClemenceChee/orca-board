@@ -38,12 +38,12 @@ front end without Orca. `python3 server.py` runs the real server against `~/.orc
 ```sh
 python3 -m unittest -v                          # the full suite; needs no Orca install
 ORCA_BOARD_TEST_LIVE=1 python3 -m unittest -v   # adds a smoke test on a copy of your real database
-node --test 'orca-panel/test/**/*.test.ts'      # the Orca plugin: local reader vs tests/golden, relay, page adapter, compact tree
+node --test 'tests/plugin/**/*.test.ts'         # the Orca plugin: local reader vs tests/golden, relay, page adapter, compact tree
 python3 dev/make_goldens.py                     # rewrite tests/golden/ after a deliberate change to an API answer
 ```
 
 `tests/golden/` holds the server's answers for the synthetic fixture; `tests/test_golden.py` fails when an answer
-changes, and `orca-panel/test/local.test.ts` fails when the plugin's local reader answers differently. If the change
+changes, and `tests/plugin/local.test.ts` fails when the plugin's local reader answers differently. If the change
 is intended, regenerate them, make the Node reader (`orca-panel/src/local/board.ts`) match, and review
 `git diff tests/golden/` with the rest of the change. The Node test builds the fixture with `python3` (set `PYTHON`
 to use another interpreter).
@@ -62,13 +62,14 @@ Run them before you open a pull request; CI runs the same commands.
 | `orca_board/units.py` | The unit `--print-systemd-unit` prints |
 | `orca_board/static/index.html` | The whole front end (HTML, CSS, JavaScript) |
 | `orca_board/static/vendor/` | d3 7.9.0 and its licence; do not edit |
+| `dev/sync_plugin.py` | Copies the page, d3, the SQL and `redact.json` into `orca-panel/shared/`; run it after changing one |
 | `server.py` | Shim so `python3 server.py` runs the package from a clone |
 | `pyproject.toml` | Packaging for `uvx` / `pipx` (hatchling) |
 | `dev/mock_api.py` | The mock: the real server on `demo.py`'s run, port 8519, no badge |
 | `dev/make_goldens.py` | Rewrites the golden API answers in `tests/golden/` |
 | `tests/` | The Python test suite |
-| `orca-plugin.json` | The Orca plugin's manifest (the repository root is the plugin folder) |
-| `orca-panel/` | The experimental Orca plugin: worker and relay, the built-in local reader (`src/local/`), compact panel, `.orcaboard` editor |
+| `orca-panel/` | The Orca plugin folder, all Orca installs: manifest `orca-plugin.json`, worker and relay, the built-in local reader (`src/local/`), compact panel, `.orcaboard` editor, listing images (`assets/`), copies of the shared files (`shared/`) |
+| `tests/plugin/` | The plugin's plain-Node tests (outside the plugin folder, so they are not installed) |
 | `dev/orca_frame_sim.mjs` | Tries the plugin's full-board views in a browser with a stand-in `window.orca` |
 | `docs/` | User documentation: getting started, guides, reference, explanation |
 
@@ -89,6 +90,17 @@ column read from Orca goes into `REQUIRED_COLUMNS` and [docs/reference/data-map.
 1. Open an issue first for anything larger than a small fix, so we can agree on the approach.
 2. Branch from `main`, make the change, run the tests.
 3. Fill in the pull request template, including how you checked the read-only rule.
+
+## Releasing
+
+1. Raise the version in `orca_board/__init__.py` and `orca-panel/orca-plugin.json` (a test checks they match), move
+   `[Unreleased]` in `CHANGELOG.md` to the new version, and merge.
+2. Tag the merge on `main` and push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). `release.yml` publishes to
+   PyPI and creates the GitHub Release; Orca's plugin directory picks up the tag on its next run.
+3. Pin the release in this repository's catalog, `orca-catalog.json`, which Git installs of the plugin go through
+   (Orca installs a plugin in a subfolder only from a catalog): check out the tag, run
+   `orca-ide plugin release-entry orca-panel`, add the printed entry first in `releases`, and merge that to `main`.
+   Catalog installs update to it 12 hours later.
 
 ## Good first issues
 

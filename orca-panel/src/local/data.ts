@@ -1,11 +1,12 @@
-// The data files the Python server and this reader share, read from the plugin folder (the plugin folder is
-// the repository root, so these are the very files orca_board/ ships): the SQL in orca_board/sql/*.sql and
-// the redaction patterns in orca_board/redact.json. Nothing here is a copy; a change to one of those files
-// changes both readers, and the golden tests (tests/golden/, orca-panel/test/local.test.ts) hold them equal.
+// The data files the Python server and this reader share, read from the plugin folder (orca-panel/): the SQL
+// in shared/sql/*.sql and the redaction patterns in shared/redact.json. They are byte-for-byte copies of
+// orca_board/sql/ and orca_board/redact.json, written by dev/sync_plugin.py and checked by
+// tests/test_plugin_folder.py, so a change to one of those files changes both readers, and the golden tests
+// (tests/golden/, tests/plugin/local.test.ts) hold them equal.
 import { readFileSync } from 'node:fs'
 
-/** The plugin folder (repository root), from this file's place in it: orca-panel/src/local/. */
-export const PLUGIN_ROOT = new URL('../../../', import.meta.url)
+/** The plugin folder (orca-panel/), from this file's place in it: src/local/. */
+export const PLUGIN_ROOT = new URL('../../', import.meta.url)
 
 /** The query names, the same list as orca_board/board_sql.py SQL_NAMES (a test checks both and the folder). */
 export const SQL_NAMES = [
@@ -28,7 +29,7 @@ export function sqlText(raw: string): string {
 
 export function loadSql(root: URL = PLUGIN_ROOT): Record<SqlName, string> {
   const out = {} as Record<SqlName, string>
-  for (const name of SQL_NAMES) out[name] = sqlText(readFileSync(new URL(`orca_board/sql/${name}.sql`, root), 'utf8'))
+  for (const name of SQL_NAMES) out[name] = sqlText(readFileSync(new URL(`shared/sql/${name}.sql`, root), 'utf8'))
   return out
 }
 
@@ -38,5 +39,5 @@ export interface RedactData {
 }
 
 export function loadRedact(root: URL = PLUGIN_ROOT): RedactData {
-  return JSON.parse(readFileSync(new URL('orca_board/redact.json', root), 'utf8')) as RedactData
+  return JSON.parse(readFileSync(new URL('shared/redact.json', root), 'utf8')) as RedactData
 }

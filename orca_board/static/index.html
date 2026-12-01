@@ -455,7 +455,7 @@ const taskTitle = (t) => t ? (t.title || t.display_name || t.id) : '';
 // board-logic:begin
 // Focus on active work, run times and health flags: plain functions of the board state (no DOM, no d3),
 // so live view and replay (the state at the scrubber position) behave the same. The board only shows what
-// they find; it never acts. Node tests load this block on its own (orca-panel/test/logic.test.ts).
+// they find; it never acts. Node tests load this block on its own (tests/plugin/logic.test.ts).
 const COORD = '__coord';
 const FINAL_STATES = ['succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown', 'done'];
 // Orca leaves worker_presence at 'working' after a dispatch settles, so presence only counts while the state is live.
@@ -2523,7 +2523,7 @@ function select(id) {
 function closePanel() { S.selected = null; render(false); renderPanel(); syncUrl(); }
 
 // ------------------------------------------------------------ show in Orca
-// show-in-orca:begin (tested by orca-panel/test/jump-page.test.ts)
+// show-in-orca:begin (tested by tests/plugin/jump-page.test.ts)
 // Inside Orca, when the plugin's worker can focus a terminal there (net.canJump()), the coordinator and
 // every worker get a "Show in Orca" action: Orca shows the agent's workspace and focuses its terminal
 // (orca-panel/src/jump.ts). A task shows its current worker, else its latest. Never in a browser.

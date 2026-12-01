@@ -7,7 +7,7 @@
 #   http://127.0.0.1:<port>     a board server on this computer (also localhost or [::1])
 #   https://<host name>[:port]  a board server elsewhere such as on your VPN
 # Placeholder: board.example.ts.net stands for your remote board's VPN or proxy name.
-# orca-panel/test/examples.test.ts checks that every block parses with no refused entry.
+# tests/plugin/examples.test.ts checks that every block parses with no refused entry.
 
 # 1. This desktop only (the default). Nothing to install or start.
 This desktop = local

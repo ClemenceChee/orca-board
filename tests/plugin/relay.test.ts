@@ -3,8 +3,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { boardOrigin, buildUrl, callerId, CHUNK_CHARS, DEFAULT_SOURCES, OLD_DEFAULT_SOURCES, failureCause, GET_ENDPOINTS, GUIDE_URL, parseSources, parseSse, Relay, RelayError, resolveTarget, silenceWatch, STREAM_LEASE_MS, STREAM_SILENCE_MS, type BoardSource } from '../src/relay.ts'
-import { Watcher } from '../src/worker.ts'
+import { boardOrigin, buildUrl, callerId, CHUNK_CHARS, DEFAULT_SOURCES, OLD_DEFAULT_SOURCES, failureCause, GET_ENDPOINTS, GUIDE_URL, parseSources, parseSse, Relay, RelayError, resolveTarget, silenceWatch, STREAM_LEASE_MS, STREAM_SILENCE_MS, type BoardSource } from '../../orca-panel/src/relay.ts'
+import { Watcher } from '../../orca-panel/src/worker.ts'
 
 const BASE = 'http://127.0.0.1:8519'
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -134,7 +134,7 @@ test('the Board sources setting: label = address per line, refused entries kept 
 
 test('Board sources: the default is the built-in local source; the old default line is kept as a board server', () => {
   assert.equal(DEFAULT_SOURCES, 'This desktop = local')
-  const manifest = JSON.parse(readFileSync(new URL('../../orca-plugin.json', import.meta.url), 'utf8'))
+  const manifest = JSON.parse(readFileSync(new URL('../../orca-panel/orca-plugin.json', import.meta.url), 'utf8'))
   const setting = manifest.contributes.settings.find((s: { key: string }) => s.key === 'sources')
   assert.equal(setting.default, DEFAULT_SOURCES, 'the manifest default is the same')
   // An existing setting with the 0.3 default is read as it is: a board server on this desktop, not rewritten.

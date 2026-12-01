@@ -1,9 +1,9 @@
 // Plain Node tests for the parts that need no Orca runtime: node --test test/
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { collectKeys, lineage, sourceTree, statusTone } from '../src/lineage.ts'
-import { fetchOverview, readSources, splitRun, sseEventNames, toSnapshot } from '../src/worker.ts'
-import { parseSources } from '../src/relay.ts'
+import { collectKeys, lineage, sourceTree, statusTone } from '../../orca-panel/src/lineage.ts'
+import { fetchOverview, readSources, splitRun, sseEventNames, toSnapshot } from '../../orca-panel/src/worker.ts'
+import { parseSources } from '../../orca-panel/src/relay.ts'
 
 const raw = {
   generated_at: 't',

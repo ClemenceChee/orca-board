@@ -1,8 +1,11 @@
 # Orca Board plugin (experimental)
 
-The code of the Orca plugin `board-panel` ("Orca Board"). The plugin folder is the repository root: its manifest is
-[`../orca-plugin.json`](../orca-plugin.json), so Orca can install it from the repository's Git URL, and its full-board
-views load the board's own page, [`../orca_board/static/index.html`](../orca_board/static/index.html), with no copy.
+The Orca plugin `board-panel` ("Podwatch"). This folder is the plugin folder, the only part of the repository Orca
+installs: its manifest is [`orca-plugin.json`](orca-plugin.json). The full-board views load the board page from
+`shared/static/index.html`, a byte-for-byte copy of [`../orca_board/static/index.html`](../orca_board/static/index.html).
+`shared/` also holds d3, the SQL and the redaction patterns; `python3 ../dev/sync_plugin.py` writes the copies after
+a change to the originals, and `tests/test_plugin_folder.py` fails while one is stale. The plain-Node tests are in
+[`../tests/plugin/`](../tests/plugin/), so they are not installed.
 
 User guide: [docs/guides/orca-panel.md](../docs/guides/orca-panel.md).
 
@@ -10,10 +13,10 @@ User guide: [docs/guides/orca-panel.md](../docs/guides/orca-panel.md).
 
 | Contribution | Entry | What it is |
 |---|---|---|
-| Panel **Orca Board** (`board`, html) | `orca_board/static/index.html` | The full board in the right sidebar |
-| Panel **Orca Board (compact)** (`compact`, components) | `orca-panel/src/panel.tsx` | A compact tree drawn with Orca's own controls |
-| Custom editor **Orca Board** (`.orcaboard`, isolated frame) | `orca-panel/editor/index.html` | The full board as a main-area tab; the file holds `{"run", "baseUrl"}` |
-| Worker (`main`) | `orca-panel/src/worker.ts` | The only part that reads board data: this desktop's database (built-in local source) and board servers |
+| Panel **Podwatch** (`board`, html) | `shared/static/index.html` | The full board in the right sidebar |
+| Panel **Podwatch (compact)** (`compact`, components) | `src/panel.tsx` | A compact tree drawn with Orca's own controls |
+| Custom editor **Podwatch** (`.orcaboard`, isolated frame) | `editor/index.html` | The full board as a main-area tab; the file holds `{"run", "baseUrl"}` |
+| Worker (`main`) | `src/worker.ts` | The only part that reads board data: this desktop's database (built-in local source) and board servers |
 | Setting **Board sources** (`sources`, multiline string) | | Where to read runs from, one `label = address` per line; default `This desktop = local` |
 
 Access requested: `trusted-worker` execution (the worker reads this desktop's `orchestration.db` read-only and makes
@@ -52,7 +55,7 @@ capability of its own.
   (live, reconnecting, unreachable) that the run rail shows. It also reads the `.orcaboard` file (`run`, `source`,
   `baseUrl`) and adds the `orca-frame` and `in-orca` classes (sidebar layout, Orca's theme colours).
 - **`editor/`** is the `.orcaboard` editor. Orca gives the editor API only to the declared editor entry, so the
-  entry cannot be the board page itself: `editor/boot.js` fetches `orca_board/static/index.html` from the plugin
+  entry cannot be the board page itself: `editor/boot.js` fetches `shared/static/index.html` from the plugin
   folder and mounts it into the editor frame.
 - **`src/panel.tsx`**, **`src/lineage.ts`** and **`src/protocol.ts`** are the compact panel, its tree and the typed
   request/event contract.
@@ -78,13 +81,14 @@ lacks.
 Run from the repository root:
 
 ```sh
-node --test 'orca-panel/test/**/*.test.ts'     # plain-Node tests: local reader vs tests/golden, relay, page adapter, compact tree
-orca-ide plugin validate .
-orca-ide plugin inspect .
-orca-ide plugin check .                        # needs the desktop app; scenarios in src/panel.check.ts
-orca-ide plugin test .                         # needs the desktop app; src/panel.test.tsx and src/worker.test.ts
-orca-ide plugin dev load .                     # prints the fingerprint, then:
-orca-ide plugin dev load . --approve <fingerprint>
+node --test 'tests/plugin/**/*.test.ts'     # plain-Node tests: local reader vs tests/golden, relay, page adapter, compact tree
+python3 dev/sync_plugin.py --check            # orca-panel/shared/ matches orca_board/
+orca-ide plugin validate orca-panel
+orca-ide plugin inspect orca-panel
+orca-ide plugin check orca-panel               # needs the desktop app; scenarios in src/panel.check.ts
+orca-ide plugin test orca-panel                # needs the desktop app; src/panel.test.tsx and src/worker.test.ts
+orca-ide plugin dev load orca-panel            # prints the fingerprint, then:
+orca-ide plugin dev load orca-panel --approve <fingerprint>
 python3 dev/mock_api.py --name Desktop & python3 dev/mock_api.py --port 8520 --name Remote &
 node dev/orca_frame_sim.mjs                    # the full-board views over two sources, stand-in window.orca
 python3 tests/fixture_db.py /tmp/fx/orchestration.db

@@ -35,9 +35,11 @@ flowchart LR
   check, CSP and redaction code.
 - **`index.html`** is the whole front end in one file: HTML, CSS and JavaScript, with d3 7.9.0 vendored in `vendor/`.
   No build step, no CDN.
-- **`orca-panel/`** is the Orca plugin ([guide](../guides/orca-panel.md)); its manifest is `orca-plugin.json`
-  at the repository root. Orca's plugin frames have no network, so the same `index.html` runs in a frame and asks the
-  plugin's worker for the API. The worker answers from the sources in its Board sources setting: the built-in
+- **`orca-panel/`** is the Orca plugin ([guide](../guides/orca-panel.md)) and the only folder Orca installs; its
+  manifest is `orca-panel/orca-plugin.json`. The board page, d3, the SQL and the redaction patterns are byte-for-byte
+  copies in `orca-panel/shared/`, written by `dev/sync_plugin.py` and checked by `tests/test_plugin_folder.py`.
+  Orca's plugin frames have no network, so the same `index.html` runs in a frame and asks the plugin's worker for
+  the API. The worker answers from the sources in its Board sources setting: the built-in
   `local` source (the default), which it reads itself from this desktop's `orchestration.db`
   (`orca-panel/src/local/`, see [two readers](#two-readers-one-set-of-sql-redaction-and-goldens)), and board servers
   (loopback `http` or `https` with a host name), allowlisted to the GET endpoints. The local source is a `fetch` the
@@ -61,7 +63,7 @@ shown). Active, pending, blocked and failed tasks keep full strength; a failed t
 task above active work stays, dimmed, so the path to it remains. Live workers show their run time on the worker line,
 ticking every second. **Show done** (off by default, remembered per viewer in `localStorage` when the frame allows it)
 draws every task at full strength. All of it is worked out in the page from the same state it draws, by plain
-functions between the `board-logic` markers in `index.html` (tested in `orca-panel/test/logic.test.ts`), with the
+functions between the `board-logic` markers in `index.html` (tested in `tests/plugin/logic.test.ts`), with the
 server's clock live and the scrubber position in replay. So it is the same in a browser and inside Orca, with one
 source or several, live and in replay, and changes re-flow with d3 transitions rather than jumping.
 
@@ -111,7 +113,7 @@ not modified.
 The plugin's Node reader keeps the same layers: `node:sqlite` opens the file with `readOnly: true` (SQLite refuses
 writes), `PRAGMA query_only=1` is set on the connection, its only SQL is the shared `orca_board/sql/` files plus
 `BEGIN`/`COMMIT` around each read (a test fails on any write statement in `orca-panel/src/local/`), it answers
-GET requests only, and `orca-panel/test/local.test.ts` checks that a write through its connection raises, also with
+GET requests only, and `tests/plugin/local.test.ts` checks that a write through its connection raises, also with
 `query_only` turned off. It opens no port. One connection per worker serves every request and stream, because
 `node:sqlite` is synchronous: each read transaction starts and ends within one turn of the event loop.
 
@@ -133,7 +135,7 @@ there is one of each thing they must agree on:
   Both readers redact every string they answer, on by default.
 - **Golden answers** in `tests/golden/`: snapshot, history, health, profiles and a short events sequence from the
   synthetic fixture (`tests/fixture_db.py`), plus redaction cases. `tests/test_golden.py` checks that the Python
-  server still gives them; `orca-panel/test/local.test.ts` builds the same fixture, asks the Node reader every
+  server still gives them; `tests/plugin/local.test.ts` builds the same fixture, asks the Node reader every
   recorded request, and compares the answers with the same normalisation (the clock-dependent `generated_at` and
   `idle_s`, the database path), plays the events sequence, and redacts the cases. `python3 dev/make_goldens.py`
   rewrites the goldens after a deliberate change; CI then fails until both readers agree with them.

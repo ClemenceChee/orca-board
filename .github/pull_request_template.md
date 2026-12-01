@@ -5,7 +5,7 @@
 ## How I tested it
 
 - [ ] `python3 -m unittest -v` passes
-- [ ] `node --test 'orca-panel/test/**/*.test.ts'` passes (if `orca-panel/` changed)
+- [ ] `node --test 'tests/plugin/**/*.test.ts'` passes (if `orca-panel/` changed)
 - [ ] Checked the change in the browser on `python3 dev/mock_api.py` (if the page changed)
 
 ## Read-only rule

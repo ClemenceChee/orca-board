@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { compileRedact } from '../src/local/redact.ts'
+import { compileRedact } from '../../orca-panel/src/local/redact.ts'
 
 type Pattern = { kind: string, pattern: string, flags: string, replacement?: string }
 const data = JSON.parse(readFileSync(new URL('../../orca_board/redact.json', import.meta.url), 'utf8')) as

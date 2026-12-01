@@ -6,7 +6,7 @@
 //   GET local/api/events                                              -> a text/event-stream Response
 //
 // The same SQL files (orca_board/sql), redaction patterns (orca_board/redact.json) and golden answers
-// (tests/golden) as the Python server; orca-panel/test/local.test.ts holds the two equal.
+// (tests/golden) as the Python server; tests/plugin/local.test.ts holds the two equal.
 //
 // Read-only, three ways, as the server: node:sqlite opens the file with readOnly (SQLite refuses every
 // write), PRAGMA query_only=1 is set on the connection, and every query is a SELECT. Each snapshot and each

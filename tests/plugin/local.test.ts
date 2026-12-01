@@ -13,11 +13,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { createLocal, detectSqlite, LocalReader, routingFetch } from '../src/local/index.ts'
-import { SQL_NAMES } from '../src/local/data.ts'
-import { candidates, locateDb } from '../src/local/paths.ts'
-import { pyRound, titlePattern } from '../src/local/board.ts'
-import { parseSse, Relay, parseSources, STREAM_SILENCE_MS } from '../src/relay.ts'
+import { createLocal, detectSqlite, LocalReader, routingFetch } from '../../orca-panel/src/local/index.ts'
+import { SQL_NAMES } from '../../orca-panel/src/local/data.ts'
+import { candidates, locateDb } from '../../orca-panel/src/local/paths.ts'
+import { pyRound, titlePattern } from '../../orca-panel/src/local/board.ts'
+import { parseSse, Relay, parseSources, STREAM_SILENCE_MS } from '../../orca-panel/src/relay.ts'
 
 const ROOT = new URL('../../', import.meta.url)
 const golden = (name: string) => JSON.parse(readFileSync(new URL(`tests/golden/${name}.json`, ROOT), 'utf8'))
@@ -85,7 +85,7 @@ test('the SQL names are the files in orca_board/sql (the same list as board_sql.
 })
 
 test('the local source never has SQL of its own: no write statement in src/local, only SELECT files', () => {
-  const dir = new URL('../src/local/', import.meta.url)
+  const dir = new URL('../../orca-panel/src/local/', import.meta.url)
   const write = /\b(insert\s+(or\s+\w+\s+)?into|update\s+\w+\s+set|delete\s+from|create\s+(table|index|view|trigger|temp)|drop\s+(table|index|view|trigger)|alter\s+table|replace\s+into|attach\s+(database\s+)?['"?:]|vacuum)\b/i
   for (const name of readdirSync(dir)) {
     const src = readFileSync(new URL(name, dir), 'utf8')
@@ -374,7 +374,7 @@ function fakeOrca(setting: unknown) {
 }
 
 test('the worker: by default This desktop is the built-in local source, read from ORCA_USER_DATA_PATH', async () => {
-  const worker = await import('../src/worker.ts')
+  const worker = await import('../../orca-panel/src/worker.ts')
   const dataDir = mkdtempSync(join(tmp, 'userdata-'))
   copyFileSync(fixture(), join(dataDir, 'orchestration.db'))
   const saved = process.env.ORCA_USER_DATA_PATH
@@ -404,7 +404,7 @@ test('the worker: by default This desktop is the built-in local source, read fro
 })
 
 test('the worker: an existing http default setting is kept; without node:sqlite local falls back to 8510', async () => {
-  const worker = await import('../src/worker.ts')
+  const worker = await import('../../orca-panel/src/worker.ts')
   const seen: string[] = []
   const realFetch = globalThis.fetch
   globalThis.fetch = (async (url: string) => (seen.push(String(url)), new Response('{"ok": true}'))) as typeof fetch

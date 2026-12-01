@@ -10,29 +10,29 @@
   },
   "repository": "https://github.com/Contextum-AI/orca-board",
   "license": "MIT",
-  "icon": "docs/plugin/icon.png",
+  "icon": "assets/icon.png",
   "cover": {
-    "path": "docs/plugin/cover.png",
+    "path": "assets/cover.png",
     "alt": "Podwatch: the live task tree of an orchestration run, with the run rail, stats strip and health flags"
   },
   "screenshots": [
     {
-      "path": "docs/plugin/board.png",
+      "path": "assets/board.png",
       "alt": "The board: runs grouped by state on the left, the stats strip on top and the task tree with workers, gates and health flags",
       "caption": "Live task tree, finished work folded"
     },
     {
-      "path": "docs/plugin/side-panel.png",
+      "path": "assets/side-panel.png",
       "alt": "The side panel of a task: its health flags (waiting on you, long-running, fan-out) and run time",
       "caption": "Why a task needs you"
     },
     {
-      "path": "docs/plugin/health.png",
+      "path": "assets/health.png",
       "alt": "The Health list: stalled, waiting-on-you and long-running tasks with their limits",
       "caption": "Health flags for the whole run"
     },
     {
-      "path": "docs/plugin/dark.png",
+      "path": "assets/dark.png",
       "alt": "The board in dark mode",
       "caption": "Dark mode"
     }
@@ -42,21 +42,21 @@
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
-  "main": "orca-panel/src/worker.ts",
+  "main": "src/worker.ts",
   "contributes": {
     "panels": [
       {
         "id": "board",
         "title": "Podwatch",
         "icon": "layers",
-        "entry": "orca_board/static/index.html",
+        "entry": "shared/static/index.html",
         "ui": "html"
       },
       {
         "id": "compact",
         "title": "Podwatch (compact)",
         "icon": "blocks",
-        "entry": "orca-panel/src/panel.tsx",
+        "entry": "src/panel.tsx",
         "ui": "components"
       }
     ],
@@ -67,7 +67,7 @@
         "extensions": [
           ".orcaboard"
         ],
-        "entry": "orca-panel/editor/index.html",
+        "entry": "editor/index.html",
         "frame": "isolated"
       }
     ],

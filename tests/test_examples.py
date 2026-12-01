@@ -2,7 +2,7 @@
 names every documented threshold with its default, and examples/service/ is what the printers print today
 (dev/make_examples.py --check).
 
-orca-panel/test/examples.test.ts is the plugin side: every block of board-sources.txt parses with the plugin's
+tests/plugin/examples.test.ts is the plugin side: every block of board-sources.txt parses with the plugin's
 own parseSources, and an .orcaboard baseUrl passes its address rules.
 """
 

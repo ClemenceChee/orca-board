@@ -1,4 +1,4 @@
-// `orca plugin test .` runs this in Node with the same runtime and checks Orca uses.
+// `orca plugin test orca-panel` runs this in Node with the same runtime and checks Orca uses.
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
 
