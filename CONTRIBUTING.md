@@ -61,8 +61,9 @@ Run them before you open a pull request; CI runs the same commands.
 | `orca_board/demo.py` | The synthetic run of `--demo` and the mock (timeline and health flags in its docstring) |
 | `orca_board/units.py` | The unit `--print-systemd-unit` prints |
 | `orca_board/static/index.html` | The whole front end (HTML, CSS, JavaScript) |
-| `orca_board/static/vendor/` | d3 7.9.0 and its licence; do not edit |
+| `orca_board/static/vendor/` | d3 v7 modules bundled by `dev/d3/build.mjs`, and their licence; do not edit by hand |
 | `dev/sync_plugin.py` | Copies the page, d3, the SQL and `redact.json` into `orca-panel/shared/`; run it after changing one |
+| `dev/d3/` | Builds `orca_board/static/vendor/d3.js` from pinned d3 modules (`npm ci && node build.mjs`); add a d3 function the page needs to `entry.js`, rebuild, then run `dev/sync_plugin.py` |
 | `server.py` | Shim so `python3 server.py` runs the package from a clone |
 | `pyproject.toml` | Packaging for `uvx` / `pipx` (hatchling) |
 | `dev/mock_api.py` | The mock: the real server on `demo.py`'s run, port 8519, no badge |

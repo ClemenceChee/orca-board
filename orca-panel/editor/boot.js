@@ -2,7 +2,7 @@
 // plugin folder (frames may fetch their own plugin's files): the board page, copied byte for byte from
 // orca_board/static/ by dev/sync_plugin.py. It moves the page's head and body into this document and
 // runs its scripts in order. Relative script sources resolve against the board page's own address, so
-// vendor/d3.min.js is shared/static/vendor/d3.min.js, the same bytes the server serves at /vendor/d3.min.js.
+// vendor/d3.js is shared/static/vendor/d3.js, the same bytes the server serves at /vendor/d3.js.
 'use strict'
 
 const BOARD_PAGE = '../shared/static/index.html'

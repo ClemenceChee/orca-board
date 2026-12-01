@@ -197,7 +197,7 @@ test('a namespaced run is drawn, replayed and followed from its own source, with
   assert.equal(nf.status, 404, 'an unknown run stays a 404, so the page falls back to "active"')
   const health = await (await net.fetch('/api/health')).json()
   assert.deepEqual(health, { ok: true, schema_ok: false, missing: ['x.y'] }, 'schema drift on any source shows')
-  await assert.rejects(net.fetch('/vendor/d3.min.js'), /not a board API path/)
+  await assert.rejects(net.fetch('/vendor/d3.js'), /not a board API path/)
 })
 
 test('profiles and thresholds come from the run\'s own source', async () => {
@@ -374,7 +374,7 @@ test('a changed Board sources setting reloads the view', async () => {
 })
 
 test('the page loads d3 by a relative path and has one inline script, as the server CSP expects', () => {
-  assert.deepEqual([...html.matchAll(/<script([^>]*)>/gi)].map((m) => m[1]), [' src="vendor/d3.min.js"', ''])
+  assert.deepEqual([...html.matchAll(/<script([^>]*)>/gi)].map((m) => m[1]), [' src="vendor/d3.js"', ''])
   const calls = html.match(/(?<![.\w])fetch\(|new EventSource\(/g) ?? []
   assert.deepEqual(calls, [], 'every API call goes through net.fetch / net.EventSource')
 })

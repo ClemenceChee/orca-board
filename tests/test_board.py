@@ -708,7 +708,7 @@ class CLITests(unittest.TestCase):
             self.assertIn("text/html", ctype)
             with open(os.path.join(STATIC, "index.html"), "rb") as fh:
                 self.assertEqual(body, fh.read())
-            status, ctype, body = get("/vendor/d3.min.js", port)
+            status, ctype, body = get("/vendor/d3.js", port)
             self.assertEqual(status, 200)
             self.assertGreater(len(body), 1000)
             status, _, _ = get("/vendor/../server.py", port)

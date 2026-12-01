@@ -31,7 +31,7 @@ Particularly relevant:
 - Any way to make the board **write** to Orca's database or run a command.
 - Script injection: database text (task titles, specs, message bodies) rendered as HTML instead of text, or anything
   that gets script past the page's Content-Security-Policy.
-- The server reading files outside the database, the page and `vendor/d3.min.js`, for example through path traversal.
+- The server reading files outside the database, the page and `vendor/d3.js`, for example through path traversal.
 - Reading board data from another web page: a way around the Host and Origin checks (DNS rebinding), CORS, or
   framing protections.
 - A secret in Orca data that reaches the browser or the API **unredacted** while redaction is on, when it has one of

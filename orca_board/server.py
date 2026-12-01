@@ -288,7 +288,7 @@ ALLOWED_HOSTS_ENV = "ORCA_BOARD_ALLOWED_HOSTS"
 STATIC_FILES = {
     "/": "index.html",
     "/index.html": "index.html",
-    "/vendor/d3.min.js": "vendor/d3.min.js",
+    "/vendor/d3.js": "vendor/d3.js",
 }
 # The endpoints that take `source=<label>` (--source); /api/sources lists the labels.
 API_PATHS = ("/api/health", "/api/snapshot", "/api/history", "/api/profiles", "/api/events")

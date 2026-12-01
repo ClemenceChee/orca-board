@@ -54,7 +54,7 @@ test('relays board.get for the full board and refuses paths off the allowlist', 
     const answer = await worker.request('board.get', { path: '/api/health', query: {}, source: 's1' })
     assert.equal(answer.status, 200)
     assert.equal(answer.text, '{"ok": true}')
-    await assert.rejects(worker.request('board.get', { path: '/vendor/d3.min.js' }))
+    await assert.rejects(worker.request('board.get', { path: '/vendor/d3.js' }))
     await assert.rejects(worker.request('board.get', { path: '/api/health', baseUrl: 'http://example.com' }))
     await assert.rejects(worker.request('board.get', { path: '/api/health', baseUrl: 'https://board.example.ts.net/path' }))
     assert.deepEqual(seen, ['http://127.0.0.1:8519/api/health'])

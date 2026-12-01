@@ -45,7 +45,7 @@ test('board.get reaches only the documented GET endpoints with their documented 
   for (const bad of [
     { path: '/api/events' }, // a stream, only through board.stream.open
     { path: '/' },
-    { path: '/vendor/d3.min.js' },
+    { path: '/vendor/d3.js' },
     { path: '/api/snapshot/../health' },
     { path: 'http://example.com/api/health' },
     { path: '//example.com/api/health' },
@@ -174,7 +174,7 @@ test('a local source is reached through the injected fetch with the same allowli
   await relay.get({ path: '/api/sources', source: 's1' })
   await relay.get({ path: '/api/health', source: 's2' })
   await assert.rejects(relay.get({ path: '/api/snapshot', query: { run: '../x' }, source: 's1' }), isRefusal)
-  await assert.rejects(relay.get({ path: '/vendor/d3.min.js', source: 's1' }), isRefusal)
+  await assert.rejects(relay.get({ path: '/vendor/d3.js', source: 's1' }), isRefusal)
   // An .orcaboard baseUrl cannot name the local source: it is a board server address only.
   await assert.rejects(relay.get({ path: '/api/health', baseUrl: 'local' }), isRefusal)
   assert.deepEqual(seen, ['local/api/snapshot?run=active&messages=0', 'local/api/sources', 'https://board.example.ts.net/api/health'])
@@ -201,7 +201,7 @@ test('every request names its source; the .orcaboard baseUrl follows the same ad
     await assert.rejects(relay.open({ stream: 's1', baseUrl }, undefined), isRefusal, String(baseUrl))
   }
   // the path allowlist is the same for every source
-  await assert.rejects(relay.get({ path: '/vendor/d3.min.js', source: 's2' }), isRefusal)
+  await assert.rejects(relay.get({ path: '/vendor/d3.js', source: 's2' }), isRefusal)
   await assert.rejects(relay.get({ path: '/api/snapshot', query: { extra: '1' }, source: 's2' }), isRefusal)
   assert.equal(seen.length, 3)
   assert.deepEqual((await relay.list()).sources.map((s) => s.label), ['Desktop', 'Remote'])

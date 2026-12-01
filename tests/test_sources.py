@@ -264,7 +264,7 @@ class AllowlistTests(unittest.TestCase):
         self.assertEqual(sources.query_for("/api/events", {"run": "all", "since": "7"}), "run=all&since=7")
         self.assertEqual(sources.query_for("/api/profiles", {"run": "run_a", "window": "20", "source": "R"}),
                          "run=run_a&window=20")
-        for path, q in [("/api/sources", {}), ("/", {}), ("/vendor/d3.min.js", {}), ("/api/nope", {}),
+        for path, q in [("/api/sources", {}), ("/", {}), ("/vendor/d3.js", {}), ("/api/nope", {}),
                         ("/api/snapshot", {"extra": "1"}), ("/api/snapshot", {"run": "../x"}),
                         ("/api/snapshot", {"messages": "5;x"}), ("/api/health", {"run": "a"}),
                         ("/api/history", {"run": "a b"}), ("/api/events", {"run": "x" * 129}),

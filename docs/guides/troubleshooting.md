@@ -53,7 +53,7 @@ the page reconnects by itself when a slot frees up.
 
 ## `400 bad path` or `414`
 
-The board serves only `/`, `/index.html`, `/vendor/d3.min.js` and `/api/*`. Paths with `..`, `%`-escapes or
+The board serves only `/`, `/index.html`, `/vendor/d3.js` and `/api/*`. Paths with `..`, `%`-escapes or
 backslashes are refused with `400`, and request lines over 2048 bytes with `414`.
 
 ## Some tabs never load or stop updating
